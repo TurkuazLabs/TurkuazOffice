@@ -81,9 +81,10 @@ export class SheetSessionService {
       return false;
     }
     this.closeConfirmationPending = true;
+    this.repository.setCloseError(null);
     try {
       if (this.pendingOperations > 0 || this.repository.recoveryBusy()) {
-        this.repository.setError(ERROR_CODES.sheetCloseBusy);
+        this.repository.setCloseError(ERROR_CODES.sheetCloseBusy);
         return false;
       }
       if (!this.repository.dirty() && !this.repository.pendingDraft()) {
@@ -97,12 +98,19 @@ export class SheetSessionService {
         this.language.text("unsavedChangesTitle"),
       );
       // A modal can trigger blur/commit. Revalidate after the dialog.
-      return confirmed && this.pendingOperations === 0 &&
+      if (!confirmed) {
+        return false;
+      }
+      const unchanged = this.pendingOperations === 0 &&
         generation === this.operationGeneration &&
         this.repository.document() === document &&
         this.repository.pendingDraft() === draft;
+      if (!unchanged) {
+        this.repository.setCloseError(ERROR_CODES.sheetCloseBusy);
+      }
+      return unchanged;
     } catch (error: unknown) {
-      this.repository.setError(this.errorCode(error));
+      this.repository.setCloseError(this.errorCode(error));
       return false;
     } finally {
       this.closeConfirmationPending = false;
@@ -110,8 +118,9 @@ export class SheetSessionService {
   }
 
   public canLeaveSheetView(): boolean {
+    this.repository.setCloseError(null);
     if (this.pendingOperations > 0 || this.repository.pendingDraft() || this.repository.recoveryBusy()) {
-      this.repository.setError(ERROR_CODES.sheetCloseBusy);
+      this.repository.setCloseError(ERROR_CODES.sheetCloseBusy);
       return false;
     }
     return true;

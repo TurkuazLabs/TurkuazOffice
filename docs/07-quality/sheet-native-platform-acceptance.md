@@ -53,6 +53,19 @@ screenshots. Mark each case PASS, FAIL or NOT RUN; missing evidence is not PASS.
 | Windows Setup install/uninstall | Actual install, launch, clean uninstall and preserved user data |
 | Linux DEB and AppImage | Actual install/launch where applicable, file permissions and data preservation |
 
+Latest observed evidence:
+- PR #83 candidate 2258d1e: Workspace CI 6/6; Windows native launch PASS.
+  Linux driver package unavailable on Ubuntu 26.04.
+- PR #84 candidate ca0dd04: Windows native launch PASS, Linux package
+  build and driver install PASS. WebDriver POST /session timed out
+  before any Sheet UI action. Frontend 246/248; two close guard test
+  failures identified. No Linux UI acceptance claimed.
+- Follow-up: independent close warning state prevents setLoading from
+  clearing the veto message; Escape test uses the real keyboard resolver.
+  Native harness uses documented wry browser capability, explicit driver
+  readiness, bounded 120s session creation and Xvfb-only software graphics.
+  Timeout root cause remains unverified; next CI must confirm.
+
 Full native acceptance remains blocked until these cases are evidenced.
 Sheet close protection is implemented but not yet native-verified; force
 termination and recovery ownership limitations remain. Writer shutdown

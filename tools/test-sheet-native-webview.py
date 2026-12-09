@@ -22,6 +22,9 @@ import urllib.request
 import zipfile
 
 BASE_URL = "http://127.0.0.1:4444"
+NATIVE_URL = "http://127.0.0.1:4445"
+REQUEST_TIMEOUT_SECONDS = 15
+SESSION_TIMEOUT_SECONDS = 120
 ELEMENT_KEY = "element-6066-11e4-a52e-4f735466cecf"
 CELL = 'input.sheet-grid__input[aria-label="A1"]'
 UNDO = 'button[aria-keyshortcuts="Control+Z Meta+Z"]'
@@ -30,14 +33,14 @@ MARKER = "Native Sheet recovery smoke"
 HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
-def request(method, path, payload=None):
+def request(method, path, payload=None, *, base_url=BASE_URL, timeout=REQUEST_TIMEOUT_SECONDS):
     data = None if payload is None else json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(
-        BASE_URL + path, data=data, method=method,
+        base_url + path, data=data, method=method,
         headers={"Content-Type": "application/json"},
     )
     try:
-        with HTTP.open(req, timeout=15) as response:
+        with HTTP.open(req, timeout=timeout) as response:
             result = json.load(response)
     except urllib.error.HTTPError as error:
         raise RuntimeError(f"WebDriver {method} {path}: HTTP {error.code}") from error
@@ -81,17 +84,23 @@ class Session:
             def ready():
                 if self.process.poll() is not None:
                     raise RuntimeError("tauri-driver exited")
-                return request("GET", "/status")
-            wait_for("driver readiness", ready, 20)
+                native = request("GET", "/status", base_url=NATIVE_URL, timeout=3)
+                proxy = request("GET", "/status", timeout=3)
+                return native.get("ready") is True and proxy.get("ready") is True
+            wait_for("native and intermediary driver readiness", ready, 30)
+            print("Creating native WebDriver session", flush=True)
             result = request("POST", "/session", {
                 "capabilities": {"alwaysMatch": {
+                    "browserName": "wry",
                     "tauri:options": {"application": str(self.application)}
-                }}
-            })
+                }, "firstMatch": [{}]}
+            }, timeout=SESSION_TIMEOUT_SECONDS)
             self.session_id = result["sessionId"]
+            print("Native WebDriver session created", flush=True)
             return self
         except BaseException:
             self.__exit__(None, None, None)
+            print(self.log.read_text(encoding="utf-8", errors="replace")[-16000:], flush=True)
             raise
 
     def __exit__(self, exc_type, exc, tb):
@@ -186,6 +195,14 @@ def run(application, evidence, driver):
         with tempfile.TemporaryDirectory(prefix="sheet-native-smoke-") as temp:
             root = Path(temp)
             environment = os.environ.copy()
+            # CI/Xvfb only: no production graphics configuration changes.
+            environment.update({
+                "GDK_BACKEND": "x11",
+                "LIBGL_ALWAYS_SOFTWARE": "1",
+                "WEBKIT_DISABLE_DMABUF_RENDERER": "1",
+                "WEBKIT_DISABLE_COMPOSITING_MODE": "1",
+                "RUST_BACKTRACE": "1",
+            })
             state = root / "state"
             for key, folder in {
                 "XDG_STATE_HOME": state, "XDG_DATA_HOME": root / "data",
@@ -231,6 +248,9 @@ def run(application, evidence, driver):
                 report["checks"].append("restart_recovery_restored_cell")
                 second.force_terminate()
             report["status"] = "passed"
+    except Exception as error:
+        report["failure"] = {"type": type(error).__name__, "message": str(error)}
+        raise
     finally:
         (evidence / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 

@@ -1345,6 +1345,9 @@ export function SheetShell(props: SheetShellProps) {
         </nav>
       <footer class="sheet-statusbar">
         <span aria-live="polite" data-error-code={sheetDiagnosticCode(props.repository.errorCode())}>{statusText()}</span>
+        <Show when={props.repository.closeError() !== null}>
+          <span role="alert" data-error-code={sheetDiagnosticCode(props.repository.closeError())}>{sheetErrorMessage(props.language, props.repository.closeError())}</span>
+        </Show>
         <Show when={props.repository.autosaveError() !== null}>
           <span role="alert" data-error-code={sheetDiagnosticCode(props.repository.autosaveError())}>{props.language.text("autosaveRecoveryFailed")}: {sheetErrorMessage(props.language, props.repository.autosaveError())}</span>
         </Show>

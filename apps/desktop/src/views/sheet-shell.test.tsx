@@ -797,7 +797,10 @@ describe("Sheet editor draft close protection", () => {
   it("tracks a changed grid draft without changing canonical dirty state", async () => {
     const repository = new SheetSessionRepository();
     repository.setDocument(DOCUMENT);
-    const root = mount(repository);
+    const controller = controllerStub();
+    const resolver = new SheetKeyboardShortcutService();
+    controller.resolveKeyboardShortcut = (input) => resolver.resolve(input);
+    const root = mount(repository, controller);
     const input = root.querySelector<HTMLInputElement>('input[aria-label="A1"]')!;
     input.focus();
     input.value = "pending draft";
@@ -822,4 +825,16 @@ describe("Sheet editor draft close protection", () => {
     button.click();
     expect(home).toHaveBeenCalledTimes(1);
   });
+});
+
+
+it("shows the close warning without replacing the native operation status", () => {
+  const repository = new SheetSessionRepository();
+  repository.setDocument(DOCUMENT);
+  repository.setCloseError(ERROR_CODES.sheetCloseBusy);
+  repository.setLoading();
+  const root = mount(repository);
+  expect(root.querySelector('[data-error-code="sheet.close_busy"]')?.textContent).toContain("A document operation");
+  expect(repository.status()).toBe("loading");
+  expect(repository.errorCode()).toBeNull();
 });

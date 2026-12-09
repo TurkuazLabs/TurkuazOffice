@@ -31,6 +31,7 @@ export class SheetSessionRepository {
   private readonly statusSignal = createSignal<SheetSessionStatus>("idle");
   private readonly dirtySignal = createSignal(false);
   private readonly pendingDraftSignal = createSignal(false);
+  private readonly closeErrorSignal = createSignal<string | null>(null);
   private readonly recoveryScanSignal = createSignal<SheetRecoveryScanView | null>(null);
   private readonly recoveryErrorSignal = createSignal<string | null>(null);
   private readonly recoveryBusySignal = createSignal(false);
@@ -66,6 +67,7 @@ export class SheetSessionRepository {
   public readonly status: Accessor<SheetSessionStatus> = this.statusSignal[0];
   public readonly dirty: Accessor<boolean> = this.dirtySignal[0];
   public readonly pendingDraft: Accessor<boolean> = this.pendingDraftSignal[0];
+  public readonly closeError: Accessor<string | null> = this.closeErrorSignal[0];
   public readonly history: Accessor<SheetHistoryAvailabilityView> = this.historySignal[0];
   public readonly recoveryScan = this.recoveryScanSignal[0];
   public readonly recoveryError = this.recoveryErrorSignal[0];
@@ -232,6 +234,10 @@ export class SheetSessionRepository {
 
   public setAutosaveError(error: string | null): void {
     this.autosaveErrorSignal[1](error);
+  }
+
+  public setCloseError(code: string | null): void {
+    this.closeErrorSignal[1](code);
   }
 
   public setPendingDraft(pending: boolean): void {

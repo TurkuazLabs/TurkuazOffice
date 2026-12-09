@@ -1351,11 +1351,13 @@ describe("Sheet application close guard", () => {
     const service = createService(repository, tool);
     const pending = service.commitCell("A1", "pending");
     expect(await service.canCloseApplication()).toBe(false);
-    expect(repository.errorCode()).toBe(ERROR_CODES.sheetCloseBusy);
+    expect(repository.closeError()).toBe(ERROR_CODES.sheetCloseBusy);
+    expect(repository.errorCode()).toBeNull();
     complete({ ...DOCUMENT, revision: 1 });
     await pending;
     expect(repository.document()?.revision).toBe(1);
     expect(repository.dirty()).toBe(true);
+    expect(repository.closeError()).toBe(ERROR_CODES.sheetCloseBusy);
   });
 
   it("rejects repeated close and revalidates when a new operation occurred during confirmation", async () => {
