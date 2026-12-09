@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/05-roadmap/roadmap.md
 Amac: Turkuaz Office milestone ve paralel modul gelistirme sirasini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.3.2
+Version: 0.3.1
 Aciklama: Mevcut milestone'lar ile modul dallari ve entegrasyon kabul kapilarini baglar
 Bagimli Oldugu Katman: Documentation
 -->
@@ -25,7 +25,7 @@ urun, desteklenen format veya yeni release vaadi degildir.
 | Sheet | P1.11 reddedilen hucre/formul taslagi; kurulum/kaldirma | PR #84 CI PASS; P1.11 NOT RUN |
 | Presentation | Slide scene modeli, typed mutation, kayipsiz serializasyon | NOT STARTED |
 | PDF | Salt-okunur yerel PDF acma, limitler, sayfa metadata/render | NOT STARTED |
-| Core | Ortak kontrat ve entegrasyon kapisi; paket/tema/locale | Gezis kurallari taslagi |
+| Core | Ortak kontrat ve entegrasyon kapisi; paket/tema/locale | Gecis kurallari taslagi |
 
 Bir modulun test basarisi diger modullerin veya suite entegrasyonunun
 basarisi degildir. Mevcut Start Center, dosya API ve installer kanonik
