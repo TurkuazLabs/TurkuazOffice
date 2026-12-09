@@ -1060,3 +1060,77 @@ describe("Sheet native file lifecycle", () => {
     expect(repository.dirty()).toBe(false);
   });
 });
+
+
+describe("Sheet multi-worksheet routing", () => {
+  const workbook: SheetDocumentView = {
+    ...DOCUMENT,
+    worksheets: [
+      { ...DOCUMENT.worksheets[0]!, cells: [{ row: 0, column: 0, value: { kind: "text", value: "first" } }], cellCount: 1 },
+      { id: "worksheet-2", name: "Sheet2", cells: [{ row: 0, column: 0, value: { kind: "text", value: "second" } }], cellCount: 1 },
+    ],
+  };
+
+  it("opens multiple sheets and routes find, selection and mutation to the active sheet", async () => {
+    const repository = new SheetSessionRepository();
+    const tool = toolWithCalls([]);
+    const targets: string[] = [];
+    tool.openDocument = async () => ({ document: workbook, path: "multi.tko" });
+    tool.setText = async (input) => {
+      targets.push(input.worksheetId);
+      return { ...workbook, revision: 1 };
+    };
+    const service = new SheetSessionService(
+      repository, tool, new SheetFormulaHelperTool(),
+      { confirmDiscard: async () => true, openTko: async () => "multi.tko" },
+      new LanguageService(),
+    );
+    expect(await service.openDocument()).toBe(true);
+    expect(repository.activeWorksheet()?.id).toBe("worksheet-1");
+    expect(await service.selectWorksheet("worksheet-2")).toBe(true);
+    expect(repository.dirty()).toBe(false);
+    expect(service.findMatches("first", "en-US", [0])).toEqual([]);
+    expect(service.findMatches("second", "en-US", [0])).toEqual([{ row: 0, column: 0 }]);
+    await service.selectCell("A1", 0, 0);
+    expect(repository.selection()?.rawValue).toBe("second");
+    await service.commitCell("A1", "edited");
+    expect(targets).toEqual(["worksheet-2"]);
+    expect(repository.activeWorksheet()?.id).toBe("worksheet-2");
+    expect(repository.document()?.worksheets).toHaveLength(2);
+  });
+
+  it("ignores delayed selection results from the previous worksheet", async () => {
+    const repository = new SheetSessionRepository();
+    repository.setDocument(workbook);
+    const tool = toolWithCalls([]);
+    let completeOld!: (value: Awaited<ReturnType<TauriSheetTool["getEvaluatedCell"]>>) => void;
+    tool.getEvaluatedCell = async (input) => {
+      if (input.worksheetId === "worksheet-1") {
+        return new Promise((resolve) => { completeOld = resolve; });
+      }
+      return { row: 0, column: 0, value: { kind: "text", value: "second" } };
+    };
+    const service = createService(repository, tool);
+    const old = service.selectCell("A1", 0, 0);
+    await service.selectWorksheet("worksheet-2");
+    await service.selectCell("A1", 0, 0);
+    completeOld({ row: 0, column: 0, value: { kind: "text", value: "stale" } });
+    await old;
+    expect(repository.selection()?.evaluatedValue).toEqual({ kind: "text", value: "second" });
+  });
+
+  it("does not apply a queued old-sheet edit after a worksheet transition", async () => {
+    const repository = new SheetSessionRepository();
+    repository.setDocument(workbook);
+    const tool = toolWithCalls([]);
+    let calls = 0;
+    tool.setText = async () => { calls += 1; return workbook; };
+    const service = createService(repository, tool);
+    const switching = service.selectWorksheet("worksheet-2");
+    const staleEdit = service.commitCell("A1", "old sheet draft");
+    await switching;
+    await staleEdit;
+    expect(calls).toBe(0);
+    expect(repository.activeWorksheet()?.id).toBe("worksheet-2");
+  });
+});

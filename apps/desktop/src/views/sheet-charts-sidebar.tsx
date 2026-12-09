@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/views/sheet-charts-sidebar.tsx
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/views/sheet-charts-sidebar.tsx
 // # 📌 Amac: Canonical Sheet grafiklerini olusturma, secme, render etme ve kaldirma yuzeyini sag panelde sunar
 // # 📌 Modul - FileType: View - TSX
 // Version: 0.11.0
@@ -30,7 +30,9 @@ export function SheetChartsSidebar(props: SheetChartsSidebarProps) {
   const [chartType, setChartType] = createSignal<SheetChartType>(SHEET_CHART_DEFAULT_TYPE);
   const [title, setTitle] = createSignal("");
 
-  const charts = () => props.repository.document()?.charts ?? [];
+  const charts = () => props.repository.document()?.charts.filter(
+    (chart) => chart.worksheetId === props.repository.activeWorksheet()?.id,
+  ) ?? [];
   const selectedChart = () =>
     charts().find((chart) => chart.id === props.repository.selectedChartId()) ?? null;
   const selectionIsValid = () => {

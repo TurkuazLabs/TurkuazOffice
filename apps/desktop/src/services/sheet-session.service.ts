@@ -46,6 +46,8 @@ export class SheetSessionService {
   private rangeSummaryGeneration = 0;
   private conditionalFormatGeneration = 0;
   private chartDataGeneration = 0;
+  private worksheetGeneration = 0;
+  private selectionGeneration = 0;
 
   public constructor(
     private readonly repository: SheetSessionRepository,
@@ -90,11 +92,6 @@ export class SheetSessionService {
         const previous = this.repository.document();
         this.repository.setLoading();
         const opened = await this.sheetTool.openDocument(path);
-        if (opened.document.worksheets.length !== 1) {
-          await this.sheetTool.closeDocument(opened.document.id, opened.document.revision, false);
-          this.repository.setError(ERROR_CODES.sheetMultipleWorksheetsUnsupported);
-          return false;
-        }
         await this.replaceDocument(previous, opened.document, opened.path);
         return true;
       } catch (error: unknown) {
@@ -153,6 +150,15 @@ export class SheetSessionService {
         throw error;
       }
     }
+    this.resetWorksheetState();
+    this.repository.setDocument(document);
+    this.repository.setFilePath(path);
+    this.repository.markClean();
+  }
+
+  private resetWorksheetState(): void {
+    this.worksheetGeneration += 1;
+    this.selectionGeneration += 1;
     this.invalidateRowQueryRequests();
     this.repository.setSelection(null);
     this.invalidateRangeSummaryRequests();
@@ -164,9 +170,34 @@ export class SheetSessionService {
     this.repository.clearChartSelection();
     this.repository.clearCellFormats();
     this.repository.clearRowQuery();
-    this.repository.setDocument(document);
-    this.repository.setFilePath(path);
-    this.repository.markClean();
+  }
+
+  public selectWorksheet(id: string): Promise<boolean> {
+    const documentId = this.repository.document()?.id;
+    return this.enqueue(async () => {
+      if (this.repository.document()?.id !== documentId || documentId === undefined) {
+        return false;
+      }
+      if (this.repository.activeWorksheet()?.id === id) {
+        return true;
+      }
+      if (!this.repository.document()?.worksheets.some((sheet) => sheet.id === id)) {
+        return false;
+      }
+      this.resetWorksheetState();
+      this.repository.setActiveWorksheet(id);
+      await this.refreshConditionalFormatMatches();
+      return true;
+    });
+  }
+
+  private enqueueWorksheet(operation: () => Promise<void>): Promise<void> {
+    const generation = this.worksheetGeneration;
+    return this.enqueue(async () => {
+      if (generation === this.worksheetGeneration) {
+        await operation();
+      }
+    });
   }
 
   public findMatches(
@@ -175,14 +206,15 @@ export class SheetSessionService {
     visibleRows: readonly number[],
   ): readonly SheetFindMatch[] {
     const document = this.repository.document();
-    return document === null ? [] : findSheetMatches(document, query, locale, visibleRows);
+    return document === null ? [] : findSheetMatches(document, query, locale, visibleRows, this.repository.activeWorksheet()?.id);
   }
 
   public async selectCell(reference: string, row: number, column: number): Promise<void> {
+    this.selectionGeneration += 1;
     this.invalidateRangeSummaryRequests();
     this.repository.clearSelectionRange();
     const document = this.requireDocument();
-    const worksheet = document.worksheets[0];
+    const worksheet = this.repository.activeWorksheet();
     if (worksheet === undefined) {
       this.repository.setError(ERROR_CODES.sheetWorksheetNotFound);
       return;
@@ -209,7 +241,7 @@ export class SheetSessionService {
   public async extendSelection(row: number, column: number): Promise<void> {
     const anchor = this.repository.selection();
     const document = this.repository.document();
-    const worksheet = document?.worksheets[0];
+    const worksheet = this.repository.activeWorksheet();
     if (anchor === null || document === null || worksheet === undefined) {
       return;
     }
@@ -248,10 +280,10 @@ export class SheetSessionService {
   }
 
   public createTableFromSelection(): Promise<void> {
-    return this.enqueue(async () => {
+    return this.enqueueWorksheet(async () => {
       const range = this.repository.selectionRange();
       const document = this.requireDocument();
-      const worksheet = document.worksheets[0];
+      const worksheet = this.repository.activeWorksheet();
       if (range === null || worksheet === undefined) {
         return;
       }
@@ -273,7 +305,7 @@ export class SheetSessionService {
   }
 
   public removeTableAtSelection(): Promise<void> {
-    return this.enqueue(async () => {
+    return this.enqueueWorksheet(async () => {
       const selection = this.repository.selection();
       const document = this.requireDocument();
       const table =
@@ -304,10 +336,10 @@ export class SheetSessionService {
     rawValue: string,
     style: SheetConditionalFormatStyleView,
   ): Promise<void> {
-    return this.enqueue(async () => {
+    return this.enqueueWorksheet(async () => {
       const selection = this.repository.selection();
       const document = this.requireDocument();
-      const worksheet = document.worksheets[0];
+      const worksheet = this.repository.activeWorksheet();
       if (selection === null || worksheet === undefined) {
         return;
       }
@@ -360,10 +392,10 @@ export class SheetSessionService {
   }
 
   public removeConditionalFormatAtSelection(): Promise<void> {
-    return this.enqueue(async () => {
+    return this.enqueueWorksheet(async () => {
       const selection = this.repository.selection();
       const document = this.requireDocument();
-      const worksheet = document.worksheets[0];
+      const worksheet = this.repository.activeWorksheet();
       if (selection === null || worksheet === undefined) {
         return;
       }
@@ -399,10 +431,10 @@ export class SheetSessionService {
 
   public createChartFromSelection(chartType: SheetChartType, title: string): Promise<void> {
     const chartSelectionGeneration = this.chartDataGeneration;
-    return this.enqueue(async () => {
+    return this.enqueueWorksheet(async () => {
       const range = this.repository.selectionRange();
       const document = this.requireDocument();
-      const worksheet = document.worksheets[0];
+      const worksheet = this.repository.activeWorksheet();
       const normalizedTitle = title.trim();
 
       if (
@@ -458,9 +490,9 @@ export class SheetSessionService {
   }
 
   public removeChart(chartId: string): Promise<void> {
-    return this.enqueue(async () => {
+    return this.enqueueWorksheet(async () => {
       const document = this.requireDocument();
-      if (!document.charts.some((chart) => chart.id === chartId)) {
+      if (!document.charts.some((chart) => chart.id === chartId && chart.worksheetId === this.repository.activeWorksheet()?.id)) {
         this.repository.setChartError(chartId, ERROR_CODES.sheetChartNotFound);
         return;
       }
@@ -486,7 +518,7 @@ export class SheetSessionService {
 
   public async selectChart(chartId: string): Promise<void> {
     const document = this.repository.document();
-    const chart = document?.charts.find((item) => item.id === chartId);
+    const chart = document?.charts.find((item) => item.id === chartId && item.worksheetId === this.repository.activeWorksheet()?.id);
     if (document === null || chart === undefined) {
       this.repository.setChartError(chartId, ERROR_CODES.sheetChartNotFound);
       return;
@@ -608,12 +640,12 @@ export class SheetSessionService {
       return Promise.resolve();
     }
 
-    return this.enqueue(async () => {
+    return this.enqueueWorksheet(async () => {
       const document = this.requireDocument();
       if (document.id !== expectedDocumentId) {
         return;
       }
-      const worksheet = document.worksheets[0];
+      const worksheet = this.repository.activeWorksheet();
       if (worksheet === undefined) {
         this.repository.setError(ERROR_CODES.sheetWorksheetNotFound);
         return;
@@ -669,7 +701,7 @@ export class SheetSessionService {
   ): Promise<void> {
     const document = this.requireDocument();
     const documentId = document.id;
-    const worksheet = document.worksheets[0];
+    const worksheet = this.repository.activeWorksheet();
     if (worksheet === undefined) {
       this.repository.setError(ERROR_CODES.sheetWorksheetNotFound);
       return;
@@ -748,7 +780,7 @@ export class SheetSessionService {
   private async refreshConditionalFormatMatches(): Promise<void> {
     const generation = this.nextConditionalFormatGeneration();
     const document = this.repository.document();
-    const worksheet = document?.worksheets[0];
+    const worksheet = this.repository.activeWorksheet();
     if (document === null || worksheet === undefined) {
       this.repository.clearConditionalFormats();
       return;
@@ -837,7 +869,7 @@ export class SheetSessionService {
 
   private queryRangeForSelection(selection: SheetSelectionView): SheetRangeView {
     const document = this.repository.document();
-    const worksheet = document?.worksheets[0];
+    const worksheet = this.repository.activeWorksheet();
     if (document !== null && worksheet !== undefined) {
       const table = document.tables.find(
         (item) =>
@@ -872,6 +904,7 @@ export class SheetSessionService {
     return (
       tables.find(
         (table) =>
+          table.worksheetId === this.repository.activeWorksheet()?.id &&
           row >= table.startRow &&
           row <= table.endRow &&
           column >= table.startColumn &&
@@ -883,11 +916,16 @@ export class SheetSessionService {
   private async refreshSelectionFormat(): Promise<void> {
     const selection = this.repository.selection();
     const document = this.repository.document();
-    const worksheet = document?.worksheets[0];
+    const worksheet = this.repository.activeWorksheet();
     if (selection === null || document === null || worksheet === undefined) {
       return;
     }
 
+    const generation = this.selectionGeneration;
+    const isCurrent = () => generation === this.selectionGeneration &&
+      this.repository.document()?.id === document.id &&
+      this.repository.activeWorksheet()?.id === worksheet.id &&
+      this.repository.document()?.revision === document.revision;
     const input = {
       documentId: document.id,
       worksheetId: worksheet.id,
@@ -896,7 +934,7 @@ export class SheetSessionService {
     try {
       const format = await this.sheetTool.getCellFormat(input);
       const current = this.repository.selection();
-      if (current?.reference !== selection.reference) {
+      if (!isCurrent() || current?.reference !== selection.reference) {
         return;
       }
       this.repository.setCellFormat(worksheet.id, selection.reference, format);
@@ -905,17 +943,19 @@ export class SheetSessionService {
         format,
       });
     } catch (error: unknown) {
-      this.repository.setError(this.errorCode(error));
+      if (isCurrent()) {
+        this.repository.setError(this.errorCode(error));
+      }
     }
   }
 
   private updateSelectedFormat(
     transform: (format: SheetCellFormatView) => SheetCellFormatView,
   ): Promise<void> {
-    return this.enqueue(async () => {
+    return this.enqueueWorksheet(async () => {
       const selection = this.repository.selection();
       const document = this.requireDocument();
-      const worksheet = document.worksheets[0];
+      const worksheet = this.repository.activeWorksheet();
       if (selection === null || selection.format === null || worksheet === undefined) {
         return;
       }
@@ -946,11 +986,16 @@ export class SheetSessionService {
   private async refreshSelectionEvaluation(): Promise<void> {
     const selection = this.repository.selection();
     const document = this.repository.document();
-    const worksheet = document?.worksheets[0];
+    const worksheet = this.repository.activeWorksheet();
     if (selection === null || document === null || worksheet === undefined) {
       return;
     }
 
+    const generation = this.selectionGeneration;
+    const isCurrent = () => generation === this.selectionGeneration &&
+      this.repository.document()?.id === document.id &&
+      this.repository.activeWorksheet()?.id === worksheet.id &&
+      this.repository.document()?.revision === document.revision;
     const input = {
       documentId: document.id,
       worksheetId: worksheet.id,
@@ -959,7 +1004,7 @@ export class SheetSessionService {
     try {
       const evaluated = await this.sheetTool.getEvaluatedCell(input);
       const current = this.repository.selection();
-      if (current?.reference !== selection.reference) {
+      if (!isCurrent() || current?.reference !== selection.reference) {
         return;
       }
       this.repository.setSelection({
@@ -968,7 +1013,7 @@ export class SheetSessionService {
         evaluationErrorCode: null,
       });
     } catch (error: unknown) {
-      if (this.repository.selection()?.reference === selection.reference) {
+      if (isCurrent() && this.repository.selection()?.reference === selection.reference) {
         this.repository.setSelectionEvaluationError(this.errorCode(error));
       }
     }

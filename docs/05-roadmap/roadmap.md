@@ -273,6 +273,15 @@ reddedilir; canonical TKO codec degismez. Home route session'i bellekte
 tutar. App shutdown guard, worksheet routing, keyboard/history,
 timer/recovery UI ve platform acceptance henuz tamamlanmadi.
 
+P1.10c: Multi-worksheet TKO open adayi, reactive active worksheet id ve
+alt sekme yuzeyi kullanir. Cell/format/formula, query/summary, table,
+conditional rule, chart ve find aktif worksheet'e yonlendirilir.
+Switch revision/dirty degistirmez; sheet-scoped selection/cache/query
+state temizlenir, siradaki eski worksheet mutation ve gecikmis selection
+response reddedilir. Workbook canonical save korunur. Add/rename/delete
+worksheet, cross-sheet formula ve worksheet-specific view-state memory
+bu dilimde desteklenmez. CI ve gercek GUI acceptance ayridir.
+
 Bu plan R2 tarihsel baseline kapsamini degistirmez. Yeni uzanti, ikinci
 container, sahte menu veya sessiz veri kaybi kabul edilmez. Persistence
 schema, eski/future schema ve bilinmeyen capability reddi P1.2'de

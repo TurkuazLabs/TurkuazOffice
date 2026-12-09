@@ -103,7 +103,7 @@ export function SheetShell(props: SheetShellProps) {
     window.removeEventListener("keydown", onShortcut);
   });
 
-  const activeWorksheet = () => props.repository.document()?.worksheets[0] ?? null;
+  const activeWorksheet = () => props.repository.activeWorksheet() ?? null;
   const selectedFormat = () => props.repository.selection()?.format ?? null;
 
   const tableAtAddress = (row: number, column: number): SheetTableView | null => {
@@ -1239,6 +1239,26 @@ export function SheetShell(props: SheetShellProps) {
         </Show>
       </div>
 
+      <div class="sheet-bottom-bar">
+        <nav class="sheet-worksheet-tabs" aria-label={props.language.text("sheetWorksheets")}>
+          <For each={props.repository.document()?.worksheets ?? []}>
+            {(worksheet) => (
+              <button
+                type="button"
+                aria-pressed={activeWorksheet()?.id === worksheet.id}
+                disabled={props.repository.status() === "loading" || editingReference() !== null || formulaEditing()}
+                onClick={async () => {
+                  if (await props.controller.selectWorksheet(worksheet.id)) {
+                    setFindOpen(false);
+                    resetQueryControls();
+                  }
+                }}
+              >
+                {worksheet.name}
+              </button>
+            )}
+          </For>
+        </nav>
       <footer class="sheet-statusbar">
         <span>{statusText()}</span>
         <span>
@@ -1283,6 +1303,7 @@ export function SheetShell(props: SheetShellProps) {
           {props.language.text("sheetCharts")}: {props.repository.document()?.charts.length ?? 0}
         </span>
       </footer>
+      </div>
     </div>
   );
 }

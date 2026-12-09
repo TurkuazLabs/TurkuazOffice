@@ -41,6 +41,7 @@ export type DesktopLabelKey =
   | "sheetToolbarLabel"
   | "sheetGridLabel"
   | "sheetNewDocument"
+  | "sheetWorksheets"
   | "sheetFind"
   | "sheetFindNext"
   | "sheetFindPrevious"

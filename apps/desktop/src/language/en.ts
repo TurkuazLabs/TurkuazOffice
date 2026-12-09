@@ -48,6 +48,7 @@ export const EN_LABELS: Readonly<Record<DesktopLabelKey, string>> = {
   sheetFindClose: "Close",
   sheetFindNoMatches: "No matches",
   sheetNewDocument: "New Sheet",
+  sheetWorksheets: "Worksheets",
   sheetReady: "Sheet ready",
   sheetLoading: "Sheet loading",
   sheetError: "Sheet operation failed",

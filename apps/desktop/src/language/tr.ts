@@ -48,6 +48,7 @@ export const TR_LABELS: Readonly<Record<DesktopLabelKey, string>> = {
   sheetFindClose: "Kapat",
   sheetFindNoMatches: "Eslesme bulunamadi",
   sheetNewDocument: "Yeni Sheet",
+  sheetWorksheets: "Çalışma sayfaları",
   sheetReady: "Sheet hazir",
   sheetLoading: "Sheet yukleniyor",
   sheetError: "Sheet işlemi tamamlanamadı",

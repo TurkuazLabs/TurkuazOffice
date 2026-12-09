@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/views/sheet-shell.test.tsx
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/views/sheet-shell.test.tsx
 // # 📌 Amac: Sheet grid ve formula bar aktif draft'larinin async read-model guncellemelerinde korunmasini dogrular
 // # 📌 Modul - FileType: Test - TSX
 // Version: 0.7.0
@@ -652,4 +652,31 @@ describe("SheetShell active drafts", () => {
     });
   });
 
+});
+
+
+describe("Sheet worksheet tabs", () => {
+  it("switches displayed cell values without changing the document revision", async () => {
+    const repository = new SheetSessionRepository();
+    repository.setDocument({
+      ...DOCUMENT,
+      worksheets: [
+        ...DOCUMENT.worksheets,
+        { id: "worksheet-2", name: "Sheet2", cellCount: 1, cells: [
+          { row: 0, column: 0, value: { kind: "text", value: "Second page" } },
+        ] },
+      ],
+    });
+    const controller = controllerStub();
+    controller.selectWorksheet = async (id) => repository.setActiveWorksheet(id);
+    const root = mount(repository, controller);
+    const tabs = root.querySelectorAll<HTMLButtonElement>(".sheet-worksheet-tabs button");
+    expect(tabs).toHaveLength(2);
+    expect(tabs[0]?.getAttribute("aria-pressed")).toBe("true");
+    tabs[1]?.click();
+    await vi.waitFor(() => expect(tabs[1]?.getAttribute("aria-pressed")).toBe("true"));
+    expect(root.querySelector<HTMLInputElement>('input[aria-label="A1"]')?.value).toBe("Second page");
+    expect(repository.document()?.revision).toBe(DOCUMENT.revision);
+    expect(repository.dirty()).toBe(false);
+  });
 });

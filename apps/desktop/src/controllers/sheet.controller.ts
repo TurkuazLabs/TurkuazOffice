@@ -50,6 +50,10 @@ export class SheetController {
     return this.service.saveDocument(saveAs);
   }
 
+  public selectWorksheet(id: string): Promise<boolean> {
+    return this.service.selectWorksheet(id);
+  }
+
   public findMatches(
     query: string,
     locale: string,

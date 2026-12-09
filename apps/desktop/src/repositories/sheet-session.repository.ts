@@ -24,6 +24,7 @@ export type SheetSessionStatus = "idle" | "loading" | "ready" | "error";
 
 export class SheetSessionRepository {
   private readonly documentSignal = createSignal<SheetDocumentView | null>(null);
+  private readonly worksheetIdSignal = createSignal<string | null>(null);
   private readonly statusSignal = createSignal<SheetSessionStatus>("idle");
   private readonly dirtySignal = createSignal(false);
   private readonly filePathSignal = createSignal<string | null>(null);
@@ -47,6 +48,11 @@ export class SheetSessionRepository {
   private readonly chartErrorCodeSignal = createSignal<string | null>(null);
 
   public readonly document: Accessor<SheetDocumentView | null> = this.documentSignal[0];
+  public readonly activeWorksheet = () => {
+    const document = this.document();
+    return document?.worksheets.find((sheet) => sheet.id === this.worksheetIdSignal[0]())
+      ?? document?.worksheets[0];
+  };
   public readonly status: Accessor<SheetSessionStatus> = this.statusSignal[0];
   public readonly dirty: Accessor<boolean> = this.dirtySignal[0];
   public readonly filePath: Accessor<string | null> = this.filePathSignal[0];
@@ -199,7 +205,18 @@ export class SheetSessionRepository {
     this.dirtySignal[1](false);
   }
 
+  public setActiveWorksheet(id: string): boolean {
+    if (!this.document()?.worksheets.some((sheet) => sheet.id === id)) {
+      return false;
+    }
+    this.worksheetIdSignal[1](id);
+    return true;
+  }
+
   public setDocument(document: SheetDocumentView): void {
+    if (this.document()?.id !== document.id) {
+      this.worksheetIdSignal[1](document.worksheets[0]?.id ?? null);
+    }
     this.documentSignal[1](document);
     this.statusSignal[1]("ready");
     this.errorCodeSignal[1](null);

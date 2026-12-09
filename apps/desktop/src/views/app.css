@@ -1,5 +1,5 @@
 /*
-# 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/views/app.css
+# 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/views/app.css
 # 📌 Amac: Turkuaz Office Desktop Writer ve Sheet shell, ribbon, grid, page ve statusbar stillerini tanimlar
 # 📌 Modul - FileType: View - CSS
 # Version: 0.12.0
@@ -2664,4 +2664,34 @@ button.start-center__module-card:focus-visible {
 .sheet-find-bar button:disabled {
   opacity: 0.55;
   cursor: not-allowed;
+}
+
+.office-shell--sheet {
+  grid-template-rows: 42px auto minmax(0, 1fr) auto;
+}
+.sheet-bottom-bar {
+  min-width: 0;
+}
+.sheet-bottom-bar .sheet-statusbar {
+  min-height: var(--to-status-height);
+}
+.sheet-worksheet-tabs {
+  display: flex;
+  overflow-x: auto;
+  gap: 4px;
+  padding: 4px 12px;
+  background: var(--to-bg-toolbar);
+  border-top: 1px solid var(--to-border-soft);
+}
+.sheet-worksheet-tabs button {
+  flex: 0 0 auto;
+  color: var(--to-text-primary);
+  background: var(--to-bg-surface);
+  border: 1px solid var(--to-border-soft);
+  border-radius: 4px;
+  padding: 4px 12px;
+}
+.sheet-worksheet-tabs button[aria-pressed="true"] {
+  border-color: var(--to-accent);
+  font-weight: 700;
 }
