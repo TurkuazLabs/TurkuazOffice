@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/language/en.ts
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/language/en.ts
 // # 📌 Amac: Turkuaz Office Desktop English UI metinlerini merkezi saglar
 // # 📌 Modul - FileType: Language - TypeScript
 // Version: 0.12.0
@@ -51,6 +51,8 @@ export const EN_LABELS: Readonly<Record<DesktopLabelKey, string>> = {
   sheetReady: "Sheet ready",
   sheetLoading: "Sheet loading",
   sheetError: "Sheet operation failed",
+  sheetMultipleWorksheetsUnsupported: "Documents with multiple worksheets cannot be opened yet.",
+  sheetSaveCleanupWarning: "Document saved; lock or recovery cleanup needs attention.",
   sheetCells: "Cells",
   sheetFormulaBarLabel: "Formula bar",
   sheetFunctions: "Functions",

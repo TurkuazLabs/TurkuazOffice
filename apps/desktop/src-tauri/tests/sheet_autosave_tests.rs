@@ -203,7 +203,13 @@ fn crash_snapshot_restores_without_attaching_or_overwriting_original() {
         .autosave_document(&edited.id, edited.revision)
         .expect("tick")
         .expect("snapshot");
-    assert!(first.scan_recovery().expect("scan own").candidates.is_empty());
+    assert!(
+        first
+            .scan_recovery()
+            .expect("scan own")
+            .candidates
+            .is_empty()
+    );
     drop(first);
 
     let mut desktop = SheetDesktopService::with_recovery_root(root.clone());

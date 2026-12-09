@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/services/sheet-session.service.ts
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/services/sheet-session.service.ts
 // # 📌 Amac: Desktop Sheet oturum ve cell edit is akisini koordine eder
 // # 📌 Modul - FileType: Service - TypeScript
 // Version: 0.11.0
@@ -51,7 +51,7 @@ export class SheetSessionService {
     private readonly repository: SheetSessionRepository,
     private readonly sheetTool: TauriSheetTool,
     private readonly formulaHelperTool: SheetFormulaHelperTool,
-    private readonly fileDialogTool: Pick<NativeFileDialogTool, "confirmDiscard">,
+    private readonly fileDialogTool: Pick<NativeFileDialogTool, "confirmDiscard"> & Partial<Pick<NativeFileDialogTool, "openTko" | "saveTko">>,
     private readonly language: LanguageService,
   ) {}
 
@@ -64,32 +64,109 @@ export class SheetSessionService {
 
   public createDocument(): Promise<boolean> {
     return this.enqueue(async () => {
-      if (!(await this.confirmDiscardIfNeeded())) {
-        return false;
-      }
-
-      this.repository.setLoading();
       try {
+        if (!(await this.confirmDiscardIfNeeded())) {
+          return false;
+        }
+        this.repository.setLoading();
+        const previous = this.repository.document();
         const document = await this.sheetTool.createDocument();
-        this.invalidateRowQueryRequests();
-        this.repository.setSelection(null);
-        this.invalidateRangeSummaryRequests();
-        this.repository.clearSelectionRange();
-        this.repository.clearFreezeState();
-        this.invalidateConditionalFormatRequests();
-        this.repository.clearConditionalFormats();
-        this.invalidateChartDataRequests();
-        this.repository.clearChartSelection();
-        this.repository.clearCellFormats();
-        this.repository.clearRowQuery();
-        this.repository.setDocument(document);
-        this.repository.markClean();
+        await this.replaceDocument(previous, document, null);
         return true;
       } catch (error: unknown) {
         this.repository.setError(this.errorCode(error));
         return false;
       }
     });
+  }
+
+  public openDocument(): Promise<boolean> {
+    return this.enqueue(async () => {
+      try {
+        const path = await this.fileDialogTool.openTko?.(this.language.text("tkoFileFilter"));
+        if (!path || !(await this.confirmDiscardIfNeeded())) {
+          return false;
+        }
+        const previous = this.repository.document();
+        this.repository.setLoading();
+        const opened = await this.sheetTool.openDocument(path);
+        if (opened.document.worksheets.length !== 1) {
+          await this.sheetTool.closeDocument(opened.document.id, opened.document.revision, false);
+          this.repository.setError(ERROR_CODES.sheetMultipleWorksheetsUnsupported);
+          return false;
+        }
+        await this.replaceDocument(previous, opened.document, opened.path);
+        return true;
+      } catch (error: unknown) {
+        this.repository.setError(this.errorCode(error));
+        return false;
+      }
+    });
+  }
+
+  public saveDocument(saveAs = false): Promise<boolean> {
+    return this.enqueue(async () => {
+      const document = this.repository.document();
+      if (document === null) {
+        return false;
+      }
+      try {
+        const path = saveAs || this.repository.filePath() === null
+          ? await this.fileDialogTool.saveTko?.(this.language.text("tkoFileFilter"))
+          : this.repository.filePath();
+        if (!path) {
+          return false;
+        }
+        this.repository.setLoading();
+        const receipt = saveAs
+          ? await this.sheetTool.saveDocumentAs(document.id, document.revision, path)
+          : await this.sheetTool.saveDocument(document.id, document.revision, path);
+        this.repository.setFilePath(receipt.path);
+        this.repository.setDocument(document);
+        if (receipt.revision === document.revision) {
+          this.repository.markClean();
+        }
+        if (!receipt.lockOwned || !receipt.previousLockReleased || !receipt.recoveryCleared) {
+          this.repository.setError(ERROR_CODES.sheetSaveCleanupWarning);
+        }
+        return true;
+      } catch (error: unknown) {
+        this.repository.setError(this.errorCode(error));
+        return false;
+      }
+    });
+  }
+
+  private async replaceDocument(
+    previous: SheetDocumentView | null,
+    document: SheetDocumentView,
+    path: string | null,
+  ): Promise<void> {
+    // Stage the next document before closing the previous one. Failure leaves the old view intact.
+    if (previous !== null && previous.id !== document.id) {
+      try {
+        const discard = this.repository.dirty() ||
+          (this.repository.filePath() === null && previous.revision === 0);
+        await this.sheetTool.closeDocument(previous.id, previous.revision, discard);
+      } catch (error: unknown) {
+        await this.sheetTool.closeDocument(document.id, document.revision, path === null);
+        throw error;
+      }
+    }
+    this.invalidateRowQueryRequests();
+    this.repository.setSelection(null);
+    this.invalidateRangeSummaryRequests();
+    this.repository.clearSelectionRange();
+    this.repository.clearFreezeState();
+    this.invalidateConditionalFormatRequests();
+    this.repository.clearConditionalFormats();
+    this.invalidateChartDataRequests();
+    this.repository.clearChartSelection();
+    this.repository.clearCellFormats();
+    this.repository.clearRowQuery();
+    this.repository.setDocument(document);
+    this.repository.setFilePath(path);
+    this.repository.markClean();
   }
 
   public findMatches(

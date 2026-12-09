@@ -167,11 +167,9 @@ impl SheetRecoveryService {
     }
 
     pub fn scan(&self) -> Result<SheetRecoveryScan, SheetRecoveryError> {
-        let paths = LocalFileTool::list_directory_bounded(
-            &self.root,
-            MAX_SHEET_RECOVERY_SCAN_ENTRIES,
-        )?
-        .ok_or(SheetRecoveryError::ScanLimitExceeded)?;
+        let paths =
+            LocalFileTool::list_directory_bounded(&self.root, MAX_SHEET_RECOVERY_SCAN_ENTRIES)?
+                .ok_or(SheetRecoveryError::ScanLimitExceeded)?;
         let mut candidates = Vec::new();
         let mut invalid_entries = 0;
         for path in paths {

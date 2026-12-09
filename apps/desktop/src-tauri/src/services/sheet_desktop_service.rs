@@ -99,7 +99,9 @@ impl SheetDesktopService {
         snapshot_id: &str,
         expected_revision: u64,
     ) -> Result<SheetDocumentView, SheetRecoveryError> {
-        let bytes = self.recovery.restore_bytes(snapshot_id, expected_revision)?;
+        let bytes = self
+            .recovery
+            .restore_bytes(snapshot_id, expected_revision)?;
         Ok(self.controller.load_tko(&bytes)?)
     }
 

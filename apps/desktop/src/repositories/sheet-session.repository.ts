@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/repositories/sheet-session.repository.ts
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/repositories/sheet-session.repository.ts
 // # 📌 Amac: Desktop Sheet oturum read-model ve durum bilgisini bellekte tutar
 // # 📌 Modul - FileType: Repo - TypeScript
 // Version: 0.11.0
@@ -26,6 +26,7 @@ export class SheetSessionRepository {
   private readonly documentSignal = createSignal<SheetDocumentView | null>(null);
   private readonly statusSignal = createSignal<SheetSessionStatus>("idle");
   private readonly dirtySignal = createSignal(false);
+  private readonly filePathSignal = createSignal<string | null>(null);
   private readonly errorCodeSignal = createSignal<string | null>(null);
   private readonly selectionSignal = createSignal<SheetSelectionView | null>(null);
   private readonly selectionRangeSignal = createSignal<SheetSelectionRangeView | null>(null);
@@ -48,6 +49,7 @@ export class SheetSessionRepository {
   public readonly document: Accessor<SheetDocumentView | null> = this.documentSignal[0];
   public readonly status: Accessor<SheetSessionStatus> = this.statusSignal[0];
   public readonly dirty: Accessor<boolean> = this.dirtySignal[0];
+  public readonly filePath: Accessor<string | null> = this.filePathSignal[0];
   public readonly errorCode: Accessor<string | null> = this.errorCodeSignal[0];
   public readonly selection: Accessor<SheetSelectionView | null> = this.selectionSignal[0];
   public readonly selectionRange: Accessor<SheetSelectionRangeView | null> =
@@ -183,6 +185,10 @@ export class SheetSessionRepository {
 
   public clearFreezeState(): void {
     this.freezeStateSignal[1]({ rows: 0, columns: 0 });
+  }
+
+  public setFilePath(path: string | null): void {
+    this.filePathSignal[1](path);
   }
 
   public markDirty(): void {

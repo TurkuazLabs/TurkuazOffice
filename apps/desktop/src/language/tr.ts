@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/language/tr.ts
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/language/tr.ts
 // # 📌 Amac: Turkuaz Office Desktop Turkce UI metinlerini merkezi saglar
 // # 📌 Modul - FileType: Language - TypeScript
 // # Version: 0.12.0
@@ -50,7 +50,9 @@ export const TR_LABELS: Readonly<Record<DesktopLabelKey, string>> = {
   sheetNewDocument: "Yeni Sheet",
   sheetReady: "Sheet hazir",
   sheetLoading: "Sheet yukleniyor",
-  sheetError: "Sheet islemi tamamlanamadi",
+  sheetError: "Sheet işlemi tamamlanamadı",
+  sheetMultipleWorksheetsUnsupported: "Birden fazla çalışma sayfası içeren belge henüz açılamıyor.",
+  sheetSaveCleanupWarning: "Belge kaydedildi; kilit veya kurtarma temizliği kontrol edilmeli.",
   sheetCells: "Hucre",
   sheetFormulaBarLabel: "Formul cubugu",
   sheetFunctions: "Fonksiyonlar",
@@ -229,8 +231,8 @@ export const TR_LABELS: Readonly<Record<DesktopLabelKey, string>> = {
   alignCenterShort: "O",
   alignRightShort: "G",
   alignJustifyShort: "Y",
-  open: "Ac",
-  saveAs: "Farkli Kaydet",
+  open: "Aç",
+  saveAs: "Farklı Kaydet",
   tkoFileFilter: "Turkuaz Office Belgesi",
   unsavedChangesTitle: "Kaydedilmemis Degisiklikler",
   unsavedChangesMessage: "Kaydedilmemis degisiklikler kaybolacak. Devam edilsin mi?",

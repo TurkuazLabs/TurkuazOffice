@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/views/sheet-menubar.tsx
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/views/sheet-menubar.tsx
 // # 📌 Amac: Modern spreadsheet uygulamalarindaki menu/ribbon akisina uygun Sheet menu satirini sunar
 // # 📌 Modul - FileType: View - TSX
 // Version: 0.12.0
@@ -20,6 +20,11 @@ interface SheetMenubarProps {
   readonly canCreateTable: boolean;
   readonly canRemoveTable: boolean;
   readonly onNewDocument: () => void;
+  readonly onOpenDocument: () => void;
+  readonly onSaveDocument: () => void;
+  readonly onSaveAs: () => void;
+  readonly fileBusy: boolean;
+  readonly hasDocument: boolean;
   readonly onFind: () => void;
   readonly onToggleProperties: () => void;
   readonly onToggleQuery: () => void;
@@ -41,9 +46,18 @@ export function SheetMenubar(props: SheetMenubarProps) {
       <details class="sheet-menu">
         <summary>{props.language.text("menuFile")}</summary>
         <div class="sheet-menu__popup">
-          <button type="button" onClick={props.onNewDocument}>
+          <button type="button" disabled={props.fileBusy} onClick={props.onNewDocument}>
             <span>{props.language.text("sheetNewDocument")}</span>
             <kbd>{SHEET_SHORTCUT_HINTS.newDocument}</kbd>
+          </button>
+          <button type="button" disabled={props.fileBusy} onClick={props.onOpenDocument}>
+            {props.language.text("open")}
+          </button>
+          <button type="button" disabled={props.fileBusy || !props.hasDocument} onClick={props.onSaveDocument}>
+            {props.language.text("save")}
+          </button>
+          <button type="button" disabled={props.fileBusy || !props.hasDocument} onClick={props.onSaveAs}>
+            {props.language.text("saveAs")}
           </button>
         </div>
       </details>

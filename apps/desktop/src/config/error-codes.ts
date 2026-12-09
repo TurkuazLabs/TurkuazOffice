@@ -10,6 +10,8 @@ export const ERROR_CODES = {
   appRootMissing: "desktop.app_root_missing",
   printUnavailable: "desktop.print_unavailable",
   sheetWorksheetNotFound: "sheet.worksheet_not_found",
+  sheetMultipleWorksheetsUnsupported: "sheet.multiple_worksheets_unsupported",
+  sheetSaveCleanupWarning: "sheet.save_cleanup_warning",
   sheetRevisionConflict: "sheet.revision_conflict",
   sheetRevisionExhausted: "sheet.revision_exhausted",
   sheetNothingToUndo: "sheet.nothing_to_undo",

@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/language/labels.ts
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/language/labels.ts
 // # 📌 Amac: Desktop UI label anahtarlarini typed kontrat olarak tanimlar
 // # 📌 Modul - FileType: Language - TypeScript
 // # Version: 0.12.0
@@ -49,6 +49,8 @@ export type DesktopLabelKey =
   | "sheetReady"
   | "sheetLoading"
   | "sheetError"
+  | "sheetMultipleWorksheetsUnsupported"
+  | "sheetSaveCleanupWarning"
   | "sheetCells"
   | "sheetFormulaBarLabel"
   | "sheetFunctions"

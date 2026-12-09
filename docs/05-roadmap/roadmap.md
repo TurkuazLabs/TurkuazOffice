@@ -262,6 +262,17 @@ aktivasyonu, lifecycle/dirty guard, localization, worksheet routing,
 timer ve gercek platform acceptance P1.10b sonraki kapisidir.
 Yeni IPC yuzeyi kendi basina UI veya release kabul kaniti degildir.
 
+P1.10b: Mevcut Sheet File menu Open/Save/Save As isteklerini
+serialized session mutation queue ve NativeFileDialogTool'a baglar.
+Open once yeni belgeyi staging eder; discard onayi olmadan dirty belge
+kapatilmaz. Open hata/iptal durumunda eski document/path/dirty korunur.
+Eski session close hatasinda staged session close denenir. Kayit
+basarisinda canonical path kullanilir, receipt warning ayri gosterilir.
+Tek worksheet UI siniri nedeniyle multi-worksheet open gecici olarak
+reddedilir; canonical TKO codec degismez. Home route session'i bellekte
+tutar. App shutdown guard, worksheet routing, keyboard/history,
+timer/recovery UI ve platform acceptance henuz tamamlanmadi.
+
 Bu plan R2 tarihsel baseline kapsamini degistirmez. Yeni uzanti, ikinci
 container, sahte menu veya sessiz veri kaybi kabul edilmez. Persistence
 schema, eski/future schema ve bilinmeyen capability reddi P1.2'de

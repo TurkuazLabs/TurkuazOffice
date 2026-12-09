@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/views/sheet-shell.tsx
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/views/sheet-shell.tsx
 // # 📌 Amac: Turkuaz Office Desktop Sheet grid, format, formula ve filter/sort yuzeyini render eder
 // # 📌 Modul - FileType: View - TSX
 // Version: 0.12.0
@@ -6,6 +6,7 @@
 // Bagimli Oldugu Katman: View -> Controller -> Repo -> Tool -> Language
 
 import { createSignal, For, Match, onCleanup, onMount, Show, Switch } from "solid-js";
+import { ERROR_CODES } from "../config/error-codes";
 
 import {
   SHEET_FUNCTION_BUTTON_TEXT,
@@ -479,6 +480,22 @@ export function SheetShell(props: SheetShellProps) {
     }
   };
 
+  const openDocument = async (): Promise<void> => {
+    if (editingReference() !== null || formulaEditing()) {
+      return;
+    }
+    if (await props.controller.openDocument()) {
+      setFindOpen(false);
+      resetQueryControls();
+    }
+  };
+
+  const saveDocument = (saveAs = false): void => {
+    if (editingReference() === null && !formulaEditing()) {
+      void props.controller.saveDocument(saveAs);
+    }
+  };
+
   const clearQuery = (): void => {
     resetQueryControls();
     props.controller.clearRowQuery();
@@ -616,7 +633,14 @@ export function SheetShell(props: SheetShellProps) {
       return props.language.text("sheetLoading");
     }
     if (props.repository.status() === "error") {
-      return `${props.language.text("sheetError")}: ${props.repository.errorCode() ?? "-"}`;
+      const code = props.repository.errorCode();
+      if (code === ERROR_CODES.sheetMultipleWorksheetsUnsupported) {
+        return props.language.text("sheetMultipleWorksheetsUnsupported");
+      }
+      if (code === ERROR_CODES.sheetSaveCleanupWarning) {
+        return props.language.text("sheetSaveCleanupWarning");
+      }
+      return `${props.language.text("sheetError")}: ${code ?? "-"}`;
     }
     return props.language.text("sheetReady");
   };
@@ -647,6 +671,11 @@ export function SheetShell(props: SheetShellProps) {
           canCreateTable={canCreateTable()}
           canRemoveTable={selectedTable() !== null}
           onNewDocument={() => void createDocument()}
+          onOpenDocument={() => void openDocument()}
+          onSaveDocument={() => saveDocument()}
+          onSaveAs={() => saveDocument(true)}
+          fileBusy={props.repository.status() === "loading" || editingReference() !== null || formulaEditing()}
+          hasDocument={props.repository.document() !== null}
           onFind={openFind}
           onToggleProperties={togglePropertiesSidebar}
           onToggleQuery={() => setQueryOpen((value) => !value)}
