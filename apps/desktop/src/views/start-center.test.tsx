@@ -10,6 +10,7 @@
 import { render } from "solid-js/web";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import packageMetadata from "../../package.json";
 import { LanguageService } from "../language/language-service";
 import { StartCenter } from "./start-center";
 
@@ -51,6 +52,13 @@ describe("StartCenter", () => {
 
     expect(onOpenWriter).toHaveBeenCalledTimes(1);
     expect(onOpenSheet).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders the Desktop package version in the suite brand", () => {
+    const { root } = mount();
+    expect(root.querySelector(".start-center__brand strong")?.textContent).toContain(
+      `v${packageMetadata.version}`,
+    );
   });
 
   it("renders distinct Writer and Sheet product icon identities", () => {

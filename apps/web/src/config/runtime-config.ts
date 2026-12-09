@@ -5,7 +5,9 @@
 // Aciklama: Dev server, metadata-index, Web Core ABI/bridge, Writer TKO Tool, session ve browser import/export runtime kontratini tanimlar
 // Bagimli Oldugu Katman: Config
 
-export const WEB_APP_VERSION = "0.4.0";
+import packageMetadata from "../../package.json";
+
+export const WEB_APP_VERSION = packageMetadata.version;
 export const WEB_DEV_HOST = "127.0.0.1";
 export const WEB_DEV_PORT = 1430;
 export const WEB_STORAGE_NAMESPACE = "turkuaz-office:web:index:v1";
