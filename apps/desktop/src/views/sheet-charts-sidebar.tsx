@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/views/sheet-charts-sidebar.tsx
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/views/sheet-charts-sidebar.tsx
 // # 📌 Amac: Canonical Sheet grafiklerini olusturma, secme, render etme ve kaldirma yuzeyini sag panelde sunar
 // # 📌 Modul - FileType: View - TSX
 // Version: 0.11.0
@@ -16,6 +16,7 @@ import {
 } from "../config/sheet-charts";
 import type { SheetController } from "../controllers/sheet.controller";
 import type { LanguageService } from "../language/language-service";
+import { sheetDiagnosticCode, sheetErrorMessage } from "../language/sheet-error-message";
 import type { SheetSessionRepository } from "../repositories/sheet-session.repository";
 import { SheetChartRenderer } from "./sheet-chart-renderer";
 
@@ -30,7 +31,9 @@ export function SheetChartsSidebar(props: SheetChartsSidebarProps) {
   const [chartType, setChartType] = createSignal<SheetChartType>(SHEET_CHART_DEFAULT_TYPE);
   const [title, setTitle] = createSignal("");
 
-  const charts = () => props.repository.document()?.charts ?? [];
+  const charts = () => props.repository.document()?.charts.filter(
+    (chart) => chart.worksheetId === props.repository.activeWorksheet()?.id,
+  ) ?? [];
   const selectedChart = () =>
     charts().find((chart) => chart.id === props.repository.selectedChartId()) ?? null;
   const selectionIsValid = () => {
@@ -131,8 +134,8 @@ export function SheetChartsSidebar(props: SheetChartsSidebarProps) {
 
       <Show when={props.repository.chartErrorCode() !== null}>
         <section class="sheet-sidebar__section">
-          <div class="sheet-charts-sidebar__error">
-            {props.language.text("sheetChartDataError")}: {props.repository.chartErrorCode()}
+          <div class="sheet-charts-sidebar__error" role="alert" data-error-code={sheetDiagnosticCode(props.repository.chartErrorCode())}>
+            {props.language.text("sheetChartDataError")}: {sheetErrorMessage(props.language, props.repository.chartErrorCode())}
           </div>
         </section>
       </Show>

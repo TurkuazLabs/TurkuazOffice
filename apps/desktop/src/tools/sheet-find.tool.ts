@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/tools/sheet-find.tool.ts
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/tools/sheet-find.tool.ts
 // # 📌 Amac: Sheet aktif worksheet read-modelindeki ekranda erisilebilir hucreleri arar
 // # 📌 Modul - FileType: Tool - TypeScript
 // Version: 0.1.0
@@ -35,13 +35,16 @@ export function findSheetMatches(
   query: string,
   locale: string,
   visibleRows: readonly number[],
+  worksheetId?: string,
 ): readonly SheetFindMatch[] {
   const length = Array.from(query).length;
   if (length === 0 || length > SHEET_FIND_MAX_QUERY_SCALARS) {
     return [];
   }
 
-  const worksheet = document.worksheets[0];
+  const worksheet = worksheetId === undefined
+    ? document.worksheets[0]
+    : document.worksheets.find((sheet) => sheet.id === worksheetId);
   if (worksheet === undefined) {
     return [];
   }

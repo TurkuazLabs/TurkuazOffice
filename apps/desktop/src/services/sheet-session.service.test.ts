@@ -1,11 +1,11 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/services/sheet-session.service.test.ts
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/services/sheet-session.service.test.ts
 // # 📌 Amac: Desktop Sheet typed cell input routing davranisini regression testiyle dogrular
 // # 📌 Modul - FileType: Test - TypeScript
 // Version: 0.11.0
 // Aciklama: Chart, function draft, dirty-state, table object, conditional formatting, range summary, stale query, freeze, filter-sort ve typed mutation davranislarini dogrular
 // Bagimli Oldugu Katman: Service -> Repo -> Tool
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { ERROR_CODES } from "../config/error-codes";
 import { SHEET_FUNCTION_IDS } from "../config/sheet-functions";
@@ -45,6 +45,20 @@ function toolWithCalls(calls: string[]): TauriSheetTool {
 
   return {
     createDocument: async () => DOCUMENT,
+    openDocument: async (path) => ({ document: DOCUMENT, path }),
+    saveDocument: async (_id, revision, path) => ({
+      path, revision, lockOwned: true, previousLockReleased: true, recoveryCleared: true,
+    }),
+    saveDocumentAs: async (_id, revision, path) => ({
+      path, revision, lockOwned: true, previousLockReleased: true, recoveryCleared: true,
+    }),
+    closeDocument: async () => true,
+    historyAvailability: async () => ({ canUndo: false, canRedo: false }),
+    undo: async () => DOCUMENT,
+    redo: async () => DOCUMENT,
+    autosaveDocument: async () => null,
+    scanRecovery: async () => ({ candidates: [], invalidEntries: 0 }),
+    restoreRecovery: async () => DOCUMENT,
     getDocument: async () => DOCUMENT,
     getEvaluatedCell: async (input) => {
       calls.push(`evaluate:${input.reference}`);
@@ -176,7 +190,7 @@ function toolWithCalls(calls: string[]): TauriSheetTool {
       calls.push(`text:${value}`);
       return DOCUMENT;
     },
-  } as TauriSheetTool;
+  };
 }
 
 function createService(
@@ -955,5 +969,341 @@ describe("SheetSessionService", () => {
       "text:  metin  ",
     ]);
     expect(repository.dirty()).toBe(true);
+  });
+});
+
+
+describe("Sheet native file lifecycle", () => {
+  it("opens a staged document, closes the previous session and saves to the canonical path", async () => {
+    const repository = new SheetSessionRepository();
+    repository.setDocument(DOCUMENT);
+    const tool = toolWithCalls([]);
+    const opened = { ...DOCUMENT, id: "opened-sheet", revision: 4 };
+    const closed: string[] = [];
+    const saved: string[] = [];
+    tool.openDocument = async () => ({ document: opened, path: "canonical.tko" });
+    tool.closeDocument = async (id, revision, discard) => {
+      closed.push(`${id}:${revision}:${discard}`);
+      return true;
+    };
+    tool.saveDocument = async (id, revision, path) => {
+      saved.push(`${id}:${revision}:${path}`);
+      return { path, revision, lockOwned: true, previousLockReleased: true, recoveryCleared: true };
+    };
+    const service = new SheetSessionService(
+      repository, tool, new SheetFormulaHelperTool(),
+      { confirmDiscard: async () => true, openTko: async () => "picked.tko" },
+      new LanguageService(),
+    );
+    expect(await service.openDocument()).toBe(true);
+    expect(closed).toEqual([`${DOCUMENT.id}:0:true`]);
+    expect(repository.document()).toEqual(opened);
+    expect(repository.filePath()).toBe("canonical.tko");
+    expect(repository.dirty()).toBe(false);
+    repository.markDirty();
+    expect(await service.saveDocument()).toBe(true);
+    expect(saved).toEqual(["opened-sheet:4:canonical.tko"]);
+    expect(repository.dirty()).toBe(false);
+  });
+
+  it("preserves the previous document when open fails or discard is cancelled", async () => {
+    const repository = new SheetSessionRepository();
+    repository.setDocument(DOCUMENT);
+    repository.setFilePath("original.tko");
+    repository.markDirty();
+    const tool = toolWithCalls([]);
+    let allow = false;
+    let opened = 0;
+    tool.openDocument = async () => {
+      opened += 1;
+      throw { code: ERROR_CODES.sheetTkoInvalid };
+    };
+    const service = new SheetSessionService(
+      repository, tool, new SheetFormulaHelperTool(),
+      { confirmDiscard: async () => allow, openTko: async () => "broken.tko" },
+      new LanguageService(),
+    );
+    expect(await service.openDocument()).toBe(false);
+    expect(opened).toBe(0);
+    allow = true;
+    expect(await service.openDocument()).toBe(false);
+    expect(opened).toBe(1);
+    expect(repository.document()).toEqual(DOCUMENT);
+    expect(repository.filePath()).toBe("original.tko");
+    expect(repository.dirty()).toBe(true);
+  });
+
+  it("keeps the active path on failed Save As and switches it after success", async () => {
+    const repository = new SheetSessionRepository();
+    repository.setDocument(DOCUMENT);
+    repository.setFilePath("original.tko");
+    repository.markDirty();
+    const tool = toolWithCalls([]);
+    let allow = false;
+    tool.saveDocumentAs = async (_id, revision, path) => {
+      if (!allow) {
+        throw { code: ERROR_CODES.sheetFileWriteFailed };
+      }
+      return { path, revision, lockOwned: true, previousLockReleased: true, recoveryCleared: true };
+    };
+    const service = new SheetSessionService(
+      repository, tool, new SheetFormulaHelperTool(),
+      { confirmDiscard: async () => true, saveTko: async () => "copy.tko" },
+      new LanguageService(),
+    );
+    expect(await service.saveDocument(true)).toBe(false);
+    expect(repository.filePath()).toBe("original.tko");
+    expect(repository.dirty()).toBe(true);
+    allow = true;
+    expect(await service.saveDocument(true)).toBe(true);
+    expect(repository.filePath()).toBe("copy.tko");
+    expect(repository.dirty()).toBe(false);
+  });
+});
+
+
+describe("Sheet multi-worksheet routing", () => {
+  const workbook: SheetDocumentView = {
+    ...DOCUMENT,
+    worksheets: [
+      { ...DOCUMENT.worksheets[0]!, cells: [{ row: 0, column: 0, value: { kind: "text", value: "first" } }], cellCount: 1 },
+      { id: "worksheet-2", name: "Sheet2", cells: [{ row: 0, column: 0, value: { kind: "text", value: "second" } }], cellCount: 1 },
+    ],
+  };
+
+  it("opens multiple sheets and routes find, selection and mutation to the active sheet", async () => {
+    const repository = new SheetSessionRepository();
+    const tool = toolWithCalls([]);
+    const targets: string[] = [];
+    tool.openDocument = async () => ({ document: workbook, path: "multi.tko" });
+    tool.setText = async (input) => {
+      targets.push(input.worksheetId);
+      return { ...workbook, revision: 1 };
+    };
+    const service = new SheetSessionService(
+      repository, tool, new SheetFormulaHelperTool(),
+      { confirmDiscard: async () => true, openTko: async () => "multi.tko" },
+      new LanguageService(),
+    );
+    expect(await service.openDocument()).toBe(true);
+    expect(repository.activeWorksheet()?.id).toBe("worksheet-1");
+    expect(await service.selectWorksheet("worksheet-2")).toBe(true);
+    expect(repository.dirty()).toBe(false);
+    expect(service.findMatches("first", "en-US", [0])).toEqual([]);
+    expect(service.findMatches("second", "en-US", [0])).toEqual([{ row: 0, column: 0 }]);
+    await service.selectCell("A1", 0, 0);
+    expect(repository.selection()?.rawValue).toBe("second");
+    await service.commitCell("A1", "edited");
+    expect(targets).toEqual(["worksheet-2"]);
+    expect(repository.activeWorksheet()?.id).toBe("worksheet-2");
+    expect(repository.document()?.worksheets).toHaveLength(2);
+  });
+
+  it("ignores delayed selection results from the previous worksheet", async () => {
+    const repository = new SheetSessionRepository();
+    repository.setDocument(workbook);
+    const tool = toolWithCalls([]);
+    let completeOld!: (value: Awaited<ReturnType<TauriSheetTool["getEvaluatedCell"]>>) => void;
+    tool.getEvaluatedCell = async (input) => {
+      if (input.worksheetId === "worksheet-1") {
+        return new Promise((resolve) => { completeOld = resolve; });
+      }
+      return { row: 0, column: 0, value: { kind: "text", value: "second" } };
+    };
+    const service = createService(repository, tool);
+    const old = service.selectCell("A1", 0, 0);
+    await service.selectWorksheet("worksheet-2");
+    await service.selectCell("A1", 0, 0);
+    completeOld({ row: 0, column: 0, value: { kind: "text", value: "stale" } });
+    await old;
+    expect(repository.selection()?.evaluatedValue).toEqual({ kind: "text", value: "second" });
+  });
+
+  it("does not apply a queued old-sheet edit after a worksheet transition", async () => {
+    const repository = new SheetSessionRepository();
+    repository.setDocument(workbook);
+    const tool = toolWithCalls([]);
+    let calls = 0;
+    tool.setText = async () => { calls += 1; return workbook; };
+    const service = createService(repository, tool);
+    const switching = service.selectWorksheet("worksheet-2");
+    const staleEdit = service.commitCell("A1", "old sheet draft");
+    await switching;
+    await staleEdit;
+    expect(calls).toBe(0);
+    expect(repository.activeWorksheet()?.id).toBe("worksheet-2");
+  });
+});
+
+
+describe("Sheet canonical history integration", () => {
+  it("uses native history availability and current revisions across undo and redo", async () => {
+    const repository = new SheetSessionRepository();
+    const document = { ...DOCUMENT, revision: 3 };
+    repository.setDocument(document);
+    repository.setFilePath("book.tko");
+    const tool = toolWithCalls([]);
+    const calls: string[] = [];
+    let availability = { canUndo: true, canRedo: false };
+    tool.historyAvailability = async () => availability;
+    tool.undo = async (id, revision) => {
+      calls.push(`undo:${id}:${revision}`);
+      availability = { canUndo: false, canRedo: true };
+      return { ...document, revision: revision + 1 };
+    };
+    tool.redo = async (id, revision) => {
+      calls.push(`redo:${id}:${revision}`);
+      availability = { canUndo: true, canRedo: false };
+      return { ...document, revision: revision + 1 };
+    };
+    const service = createService(repository, tool);
+    await service.initializeSession();
+    expect(repository.history()).toEqual({ canUndo: true, canRedo: false });
+    expect(await service.undo()).toBe(true);
+    expect(repository.document()?.revision).toBe(4);
+    expect(repository.history()).toEqual({ canUndo: false, canRedo: true });
+    expect(repository.dirty()).toBe(true);
+    expect(repository.filePath()).toBe("book.tko");
+    expect(await service.undo()).toBe(false);
+    expect(await service.redo()).toBe(true);
+    expect(repository.document()?.revision).toBe(5);
+    expect(calls).toEqual([`undo:${document.id}:3`, `redo:${document.id}:4`]);
+  });
+
+  it("preserves the document and dirty state when native history rejects a request", async () => {
+    const repository = new SheetSessionRepository();
+    repository.setDocument(DOCUMENT);
+    const tool = toolWithCalls([]);
+    tool.historyAvailability = async () => ({ canUndo: true, canRedo: false });
+    tool.undo = async () => { throw { code: ERROR_CODES.sheetRevisionConflict }; };
+    const service = createService(repository, tool);
+    await service.initializeSession();
+    expect(await service.undo()).toBe(false);
+    expect(repository.document()).toEqual(DOCUMENT);
+    expect(repository.dirty()).toBe(false);
+    expect(repository.errorCode()).toBe(ERROR_CODES.sheetRevisionConflict);
+  });
+
+  it("refreshes availability after canonical mutations invalidate the redo branch", async () => {
+    const repository = new SheetSessionRepository();
+    repository.setDocument(DOCUMENT);
+    const tool = toolWithCalls([]);
+    let availability = { canUndo: false, canRedo: true };
+    tool.historyAvailability = async () => availability;
+    tool.setText = async () => {
+      availability = { canUndo: true, canRedo: false };
+      return { ...DOCUMENT, revision: 1 };
+    };
+    const service = createService(repository, tool);
+    await service.initializeSession();
+    await service.commitCell("A1", "new edit");
+    expect(repository.history()).toEqual({ canUndo: true, canRedo: false });
+  });
+});
+
+
+describe("Sheet autosave and recovery integration", () => {
+  const candidate = {
+    snapshotId: "100-2-0", documentId: DOCUMENT.id, title: "Recovered workbook",
+    sourcePath: "original.tko", persistedRevision: 1, recoveryRevision: 3,
+    createdAtUnixMs: 100, pastRetentionAge: false,
+  };
+
+  it("scans recovery before allocating a blank document and restores detached as dirty", async () => {
+    const repository = new SheetSessionRepository();
+    const tool = toolWithCalls([]);
+    let creates = 0;
+    tool.createDocument = async () => { creates += 1; return DOCUMENT; };
+    tool.scanRecovery = async () => ({ candidates: [candidate], invalidEntries: 0 });
+    const restored = { ...DOCUMENT, revision: 3, title: candidate.title };
+    const calls: string[] = [];
+    tool.restoreRecovery = async (id, revision) => {
+      calls.push(`${id}:${revision}`);
+      return restored;
+    };
+    const service = createService(repository, tool);
+    await service.initializeSession();
+    expect(creates).toBe(0);
+    expect(repository.document()).toBeNull();
+    expect(await service.restoreRecovery(candidate.snapshotId)).toBe(true);
+    expect(calls).toEqual(["100-2-0:3"]);
+    expect(repository.document()).toEqual(restored);
+    expect(repository.dirty()).toBe(true);
+    expect(repository.filePath()).toBeNull();
+  });
+
+  it("coalesces autosave ticks and preserves explicit save state", async () => {
+    const repository = new SheetSessionRepository();
+    const tool = toolWithCalls([]);
+    repository.setDocument({ ...DOCUMENT, revision: 2 });
+    repository.setFilePath("original.tko");
+    repository.markDirty();
+    const calls: string[] = [];
+    let complete!: (receipt: Awaited<ReturnType<TauriSheetTool["autosaveDocument"]>>) => void;
+    tool.autosaveDocument = async (id, revision) => {
+      calls.push(`${id}:${revision}`);
+      return new Promise((resolve) => { complete = resolve; });
+    };
+    const service = createService(repository, tool);
+    const tick = service.autosaveTick();
+    await service.autosaveTick();
+    expect(calls).toEqual([`${DOCUMENT.id}:2`]);
+    complete({ snapshotId: "100-2-0", revision: 2, previousSnapshotCleared: true });
+    await tick;
+    expect(repository.dirty()).toBe(true);
+    expect(repository.filePath()).toBe("original.tko");
+    expect(repository.autosaveReceipt()?.revision).toBe(2);
+    expect(await service.saveDocument()).toBe(true);
+    expect(repository.autosaveReceipt()).toBeNull();
+    await service.autosaveTick();
+    expect(calls).toHaveLength(1);
+  });
+
+  it("preserves active dirty document if recovery is cancelled or rejected", async () => {
+    const repository = new SheetSessionRepository();
+    const tool = toolWithCalls([]);
+    const active = { ...DOCUMENT, id: "active", revision: 2 };
+    repository.setDocument(active);
+    repository.setFilePath("active.tko");
+    repository.markDirty();
+    tool.scanRecovery = async () => ({ candidates: [candidate], invalidEntries: 1 });
+    let allow = false;
+    let restores = 0;
+    tool.restoreRecovery = async () => { restores += 1; throw { code: ERROR_CODES.sheetRecoveryInvalid }; };
+    const service = createService(repository, tool, async () => allow);
+    await service.scanRecovery();
+    expect(await service.restoreRecovery(candidate.snapshotId)).toBe(false);
+    expect(restores).toBe(0);
+    allow = true;
+    expect(await service.restoreRecovery(candidate.snapshotId)).toBe(false);
+    expect(restores).toBe(1);
+    expect(repository.document()).toEqual(active);
+    expect(repository.filePath()).toBe("active.tko");
+    expect(repository.dirty()).toBe(true);
+    expect(repository.recoveryError()).toBe(ERROR_CODES.sheetRecoveryInvalid);
+  });
+
+  it("runs a single periodic timer and stops on disposal", async () => {
+    vi.useFakeTimers();
+    try {
+      const repository = new SheetSessionRepository();
+      const tool = toolWithCalls([]);
+      repository.setDocument({ ...DOCUMENT, revision: 1 });
+      repository.markDirty();
+      let ticks = 0;
+      tool.autosaveDocument = async () => { ticks += 1; return null; };
+      const service = createService(repository, tool);
+      const stop = service.startAutosave();
+      service.startAutosave();
+      await vi.advanceTimersByTimeAsync(29_999);
+      expect(ticks).toBe(0);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(ticks).toBe(1);
+      stop();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(ticks).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src-tauri/src/lib.rs
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/lib.rs
 // # 📌 Amac: Turkuaz Office Desktop Tauri runtime composition rootunu kurar
 // # 📌 Modul - FileType: Desktop - Rust
 // # Version: 0.11.0
@@ -10,6 +10,11 @@ use std::sync::Mutex;
 use tauri::Manager;
 
 use controllers::desktop_launch_controller::desktop_get_launch_module;
+use controllers::sheet_desktop_controller::{
+    sheet_autosave_document, sheet_close_document, sheet_history_availability, sheet_open_document,
+    sheet_redo, sheet_restore_recovery, sheet_save_document, sheet_save_document_as,
+    sheet_scan_recovery, sheet_undo,
+};
 use controllers::sheet_desktop_controller::{
     sheet_clear_cell, sheet_create_chart, sheet_create_conditional_format, sheet_create_document,
     sheet_create_table, sheet_get_cell_format, sheet_get_chart_data,
@@ -57,6 +62,16 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             desktop_get_launch_module,
             sheet_create_document,
+            sheet_open_document,
+            sheet_save_document,
+            sheet_save_document_as,
+            sheet_close_document,
+            sheet_history_availability,
+            sheet_undo,
+            sheet_redo,
+            sheet_autosave_document,
+            sheet_scan_recovery,
+            sheet_restore_recovery,
             sheet_create_table,
             sheet_create_chart,
             sheet_remove_chart,

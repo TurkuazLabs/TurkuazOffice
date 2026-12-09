@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/views/sheet-menubar.tsx
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/views/sheet-menubar.tsx
 // # 📌 Amac: Modern spreadsheet uygulamalarindaki menu/ribbon akisina uygun Sheet menu satirini sunar
 // # 📌 Modul - FileType: View - TSX
 // Version: 0.12.0
@@ -20,7 +20,17 @@ interface SheetMenubarProps {
   readonly canCreateTable: boolean;
   readonly canRemoveTable: boolean;
   readonly onNewDocument: () => void;
+  readonly onOpenDocument: () => void;
+  readonly onSaveDocument: () => void;
+  readonly onSaveAs: () => void;
+  readonly onRecovery: () => void;
+  readonly fileBusy: boolean;
+  readonly hasDocument: boolean;
   readonly onFind: () => void;
+  readonly onUndo: () => void;
+  readonly onRedo: () => void;
+  readonly canUndo: boolean;
+  readonly canRedo: boolean;
   readonly onToggleProperties: () => void;
   readonly onToggleQuery: () => void;
   readonly onToggleConditionalFormat: () => void;
@@ -41,9 +51,21 @@ export function SheetMenubar(props: SheetMenubarProps) {
       <details class="sheet-menu">
         <summary>{props.language.text("menuFile")}</summary>
         <div class="sheet-menu__popup">
-          <button type="button" onClick={props.onNewDocument}>
+          <button type="button" disabled={props.fileBusy} onClick={props.onNewDocument}>
             <span>{props.language.text("sheetNewDocument")}</span>
             <kbd>{SHEET_SHORTCUT_HINTS.newDocument}</kbd>
+          </button>
+          <button type="button" disabled={props.fileBusy} onClick={props.onOpenDocument}>
+            {props.language.text("open")}
+          </button>
+          <button type="button" disabled={props.fileBusy || !props.hasDocument} onClick={props.onSaveDocument}>
+            {props.language.text("save")}
+          </button>
+          <button type="button" disabled={props.fileBusy || !props.hasDocument} onClick={props.onSaveAs}>
+            {props.language.text("saveAs")}
+          </button>
+          <button type="button" disabled={props.fileBusy} onClick={props.onRecovery}>
+            {props.language.text("sheetRecoveryTitle")}
           </button>
         </div>
       </details>
@@ -51,6 +73,14 @@ export function SheetMenubar(props: SheetMenubarProps) {
       <details class="sheet-menu">
         <summary>{props.language.text("menuEdit")}</summary>
         <div class="sheet-menu__popup">
+          <button type="button" disabled={!props.canUndo} aria-keyshortcuts={SHEET_ARIA_SHORTCUTS.undo} onClick={props.onUndo}>
+            <span>{props.language.text("undo")}</span>
+            <kbd>{SHEET_SHORTCUT_HINTS.undo}</kbd>
+          </button>
+          <button type="button" disabled={!props.canRedo} aria-keyshortcuts={SHEET_ARIA_SHORTCUTS.redo} onClick={props.onRedo}>
+            <span>{props.language.text("redo")}</span>
+            <kbd>{SHEET_SHORTCUT_HINTS.redo}</kbd>
+          </button>
           <button type="button" aria-keyshortcuts={SHEET_ARIA_SHORTCUTS.find} onClick={props.onFind}>
             <span>{props.language.text("sheetFind")}</span>
             <kbd>{SHEET_SHORTCUT_HINTS.find}</kbd>

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 📄 Dosya Yolu: E:/Projects/TurkuazOffice/tools/verify-project.sh
+# 📄 Dosya Yolu: REPO_ROOT/tools/verify-project.sh
 # 📌 Amac: Linux ve CI ortaminda M1 Writer, M2/R2 Sheet ve M3 Web foundation proje kontratlarini dogrular
 # 📌 Modul - FileType: Tool - Shell
 # Version: 0.12.1
@@ -75,6 +75,8 @@ required_files=(
   "crates/turkuaz-office-writer/src/services/writer_editor_service.rs"
   "crates/turkuaz-office-writer/src/services/tko_package_service.rs"
   "crates/turkuaz-office-writer/src/services/tko_package_types.rs"
+  "crates/turkuaz-office-core/src/tools/tko_archive_tool.rs"
+  "crates/turkuaz-office-core/src/tools/tko_yaml_tool.rs"
   "crates/turkuaz-office-writer/src/tools/tko_archive_tool.rs"
   "crates/turkuaz-office-writer/src/tools/tko_yaml_tool.rs"
   "crates/turkuaz-office-writer/tests/tko_package_tests.rs"
@@ -519,7 +521,8 @@ grep -q 'codec.inspect(picked.bytes)' "$ROOT/apps/web/src/services/web-import-ex
 grep -q 'codec.reencode(bytes, WEB_APP_VERSION)' "$ROOT/apps/web/src/services/web-import-export.service.ts"
 grep -q 'WEB_BROWSER_IMPORT_MAX_BYTES = 16 \* 1024 \* 1024' "$ROOT/apps/web/src/config/runtime-config.ts"
 grep -q 'WEB_DOWNLOAD_URL_REVOKE_DELAY_MS = 1_000' "$ROOT/apps/web/src/config/runtime-config.ts"
-grep -q 'MAX_TKO_PACKAGE_BYTES: u64 = 16 \* 1024 \* 1024' "$ROOT/crates/turkuaz-office-writer/src/config/constants.rs"
+grep -q 'MAX_TKO_PACKAGE_BYTES: u64 = 16 \* 1024 \* 1024' "$ROOT/crates/turkuaz-office-core/src/config/constants.rs"
+grep -q 'MAX_TKO_PACKAGE_BYTES' "$ROOT/crates/turkuaz-office-writer/src/config/constants.rs"
 grep -q 'nativeTkoCodecAvailable: this.writerTkoTool !== null' "$ROOT/apps/web/src/services/web-import-export.service.ts"
 grep -q 'BrowserFileTransferTool(document, URL)' "$ROOT/apps/web/src/main.tsx"
 grep -q 'loadedCore.writerTkoTool' "$ROOT/apps/web/src/main.tsx"
@@ -643,8 +646,10 @@ fi
 grep -q 'package_v1:' "$ROOT/config/project.yml"
 grep -q 'direct_target_truncate_allowed: false' "$ROOT/config/project.yml"
 grep -q 'TKO_MANIFEST_ENTRY' "$ROOT/crates/turkuaz-office-writer/src/services/tko_package_service.rs"
-grep -q 'CompressionMethod::Stored' "$ROOT/crates/turkuaz-office-writer/src/tools/tko_archive_tool.rs"
-grep -q 'DirectoryEntryUnsupported' "$ROOT/crates/turkuaz-office-writer/src/tools/tko_archive_tool.rs"
+grep -q 'CompressionMethod::Stored' "$ROOT/crates/turkuaz-office-core/src/tools/tko_archive_tool.rs"
+grep -q 'DirectoryEntryUnsupported' "$ROOT/crates/turkuaz-office-core/src/tools/tko_archive_tool.rs"
+grep -q 'turkuaz_office_core::tools::tko_archive_tool' "$ROOT/crates/turkuaz-office-writer/src/tools/tko_archive_tool.rs"
+grep -q 'turkuaz_office_core::tools::tko_yaml_tool' "$ROOT/crates/turkuaz-office-writer/src/tools/tko_yaml_tool.rs"
 grep -q 'write_safe_replace' "$ROOT/apps/desktop/src-tauri/src/tools/local_file_tool.rs"
 grep -q 'writerOpenDocument' "$ROOT/apps/desktop/src/config/ipc-commands.ts"
 grep -q 'writerSaveDocument' "$ROOT/apps/desktop/src/config/ipc-commands.ts"

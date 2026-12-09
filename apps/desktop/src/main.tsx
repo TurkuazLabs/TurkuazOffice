@@ -1,11 +1,11 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/main.tsx
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/main.tsx
 // # 📌 Amac: SolidJS Desktop View agacini Baslangic Merkezi veya secili suite uygulamasina gore Tauri webview rootuna baglar
 // # 📌 Modul - FileType: View - TSX
 // Version: 0.12.0
 // Aciklama: Windows/Linux suite giris noktasini Tool katmanindan okuyup Start Center, Writer veya Sheet shell'ini ayni pencere icinde compose eder
 // Bagimli Oldugu Katman: View -> Tool -> Config
 
-import { createSignal, Match, Switch } from "solid-js";
+import { createSignal, Match, onCleanup, Switch } from "solid-js";
 import { render } from "solid-js/web";
 
 import { APP_CONTAINER } from "./config/app-container";
@@ -32,7 +32,9 @@ async function bootstrapDesktopSuite(): Promise<void> {
   };
 
   render(
-    () => (
+    () => {
+      onCleanup(APP_CONTAINER.sheetController.startAutosave());
+      return (
       <Switch>
         <Match when={activeModule() === OFFICE_MODULES.writer}>
           <WriterShell
@@ -58,7 +60,8 @@ async function bootstrapDesktopSuite(): Promise<void> {
           />
         </Match>
       </Switch>
-    ),
+      );
+    },
     root,
   );
 }

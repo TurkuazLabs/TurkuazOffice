@@ -1,4 +1,4 @@
-# 📄 Dosya Yolu: E:/Projects/TurkuazOffice/crates/turkuaz-office-writer/Cargo.toml
+# 📄 Dosya Yolu: REPO_ROOT/crates/turkuaz-office-writer/Cargo.toml
 # 📌 Amac: Platformdan bagimsiz Writer domain modulunu Rust workspace icinde tanimlar
 # 📌 Modul - FileType: Config - TOML
 # Version: 0.2.0
@@ -14,9 +14,10 @@ authors.workspace = true
 repository.workspace = true
 
 [dependencies]
-turkuaz-office-core = { path = "../turkuaz-office-core" }
+turkuaz-office-core = { path = "../turkuaz-office-core", features = ["tko-package"] }
 serde = { version = "1.0", features = ["derive"] }
-noyalib = { version = "=0.0.5", default-features = false, features = ["std", "compat-serde-yaml"] }
+
+[dev-dependencies]
 zip = { version = "=6.0.0", default-features = false }
 
 [lib]

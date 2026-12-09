@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/crates/turkuaz-office-sheet/src/lib.rs
+// # 📄 Dosya Yolu: REPO_ROOT/crates/turkuaz-office-sheet/src/lib.rs
 // # 📌 Amac: Sheet modulunun kontrollu public API yuzeyini tanimlar
 // # 📌 Modul - FileType: Sheet - Rust
 // Version: 0.8.0
@@ -18,6 +18,7 @@ pub use repositories::sheet_document_repository::{
     InMemorySheetDocumentRepository, SheetDocumentRepository,
 };
 pub use services::sheet_service::{SheetError, SheetService};
+pub use services::sheet_tko_service::{SheetTkoPackageError, SheetTkoPackageService};
 pub use services::sheet_types::{
     Cell, CellAddress, CellFormat, CellValue, ChartDataPoint, ChartId, ChartType,
     ConditionalFormatRuleId, FormulaCell, HorizontalAlignment, SheetChart,

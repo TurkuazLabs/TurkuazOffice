@@ -1,4 +1,4 @@
-# 📄 Dosya Yolu: E:/Projects/TurkuazOffice/crates/turkuaz-office-core/Cargo.toml
+# 📄 Dosya Yolu: REPO_ROOT/crates/turkuaz-office-core/Cargo.toml
 # 📌 Amac: Platformlardan bagimsiz Turkuaz Office cekirdek kutuphanesini ve Web/WASM export hedefini tanimlar
 # 📌 Modul - FileType: Config - TOML
 # Version: 0.4.1
@@ -20,7 +20,13 @@ crate-type = ["rlib", "cdylib"]
 
 [features]
 default = []
+tko-package = ["dep:serde", "dep:noyalib", "dep:zip"]
 web-wasm-exports = ["dep:wasm-bindgen"]
+
+[dependencies]
+serde = { version = "1.0", optional = true }
+noyalib = { version = "=0.0.5", default-features = false, features = ["std", "compat-serde-yaml"], optional = true }
+zip = { version = "=6.0.0", default-features = false, optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = { version = "=0.2.129", optional = true }

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/views/sheet-shell.test.tsx
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/views/sheet-shell.test.tsx
 // # 📌 Amac: Sheet grid ve formula bar aktif draft'larinin async read-model guncellemelerinde korunmasini dogrular
 // # 📌 Modul - FileType: Test - TSX
 // Version: 0.7.0
@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { KEYBOARD_MODIFIER_STATES } from "../config/keyboard";
 import type { SheetController } from "../controllers/sheet.controller";
+import { ERROR_CODES } from "../config/error-codes";
 import { LanguageService } from "../language/language-service";
 import { SheetSessionRepository } from "../repositories/sheet-session.repository";
 import { SheetKeyboardShortcutService } from "../services/sheet-keyboard-shortcut.service";
@@ -652,4 +653,139 @@ describe("SheetShell active drafts", () => {
     });
   });
 
+});
+
+
+describe("Sheet worksheet tabs", () => {
+  it("switches displayed cell values without changing the document revision", async () => {
+    const repository = new SheetSessionRepository();
+    repository.setDocument({
+      ...DOCUMENT,
+      worksheets: [
+        ...DOCUMENT.worksheets,
+        { id: "worksheet-2", name: "Sheet2", cellCount: 1, cells: [
+          { row: 0, column: 0, value: { kind: "text", value: "Second page" } },
+        ] },
+      ],
+    });
+    const controller = controllerStub();
+    controller.selectWorksheet = async (id) => repository.setActiveWorksheet(id);
+    const root = mount(repository, controller);
+    const tabs = root.querySelectorAll<HTMLButtonElement>(".sheet-worksheet-tabs button");
+    expect(tabs).toHaveLength(2);
+    expect(tabs[0]?.getAttribute("aria-pressed")).toBe("true");
+    tabs[1]?.click();
+    await vi.waitFor(() => expect(tabs[1]?.getAttribute("aria-pressed")).toBe("true"));
+    expect(root.querySelector<HTMLInputElement>('input[aria-label="A1"]')?.value).toBe("Second page");
+    expect(repository.document()?.revision).toBe(DOCUMENT.revision);
+    expect(repository.dirty()).toBe(false);
+  });
+});
+
+
+describe("Sheet history controls", () => {
+  it("dispatches canonical history shortcuts and menu clicks only when available", async () => {
+    const repository = new SheetSessionRepository();
+    repository.setDocument(DOCUMENT);
+    repository.setHistory({ canUndo: true, canRedo: false });
+    const resolver = new SheetKeyboardShortcutService();
+    const controller = controllerStub();
+    controller.resolveKeyboardShortcut = (input) => resolver.resolve(input);
+    const undo = vi.fn().mockResolvedValue(true);
+    const redo = vi.fn().mockResolvedValue(true);
+    controller.undo = undo;
+    controller.redo = redo;
+    const root = mount(repository, controller);
+    const undoButton = root.querySelector<HTMLButtonElement>('button[aria-keyshortcuts="Control+Z Meta+Z"]')!;
+    const redoButton = root.querySelector<HTMLButtonElement>('button[aria-keyshortcuts="Control+Y Meta+Y Control+Shift+Z Meta+Shift+Z"]')!;
+    expect(undoButton.disabled).toBe(false);
+    expect(redoButton.disabled).toBe(true);
+    undoButton.click();
+    await vi.waitFor(() => expect(undo).toHaveBeenCalledTimes(1));
+    repository.setHistory({ canUndo: false, canRedo: true });
+    expect(undoButton.disabled).toBe(true);
+    expect(redoButton.disabled).toBe(false);
+    window.dispatchEvent(new KeyboardEvent("keydown", {
+      key: "y", ctrlKey: true, bubbles: true, cancelable: true,
+    }));
+    await vi.waitFor(() => expect(redo).toHaveBeenCalledTimes(1));
+  });
+
+  it("keeps Ctrl+Z in a modified grid draft instead of undoing the workbook", () => {
+    const repository = new SheetSessionRepository();
+    repository.setDocument(DOCUMENT);
+    repository.setHistory({ canUndo: true, canRedo: false });
+    const resolver = new SheetKeyboardShortcutService();
+    const controller = controllerStub();
+    controller.resolveKeyboardShortcut = (input) => resolver.resolve(input);
+    const undo = vi.fn().mockResolvedValue(true);
+    controller.undo = undo;
+    const root = mount(repository, controller);
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="A1"]')!;
+    input.focus();
+    input.value = "changed draft";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    const event = new KeyboardEvent("keydown", {
+      key: "z", ctrlKey: true, bubbles: true, cancelable: true,
+    });
+    input.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+    expect(undo).not.toHaveBeenCalled();
+    expect(input.value).toBe("changed draft");
+  });
+});
+
+
+describe("Sheet recovery panel", () => {
+  it("offers startup recovery and sends only the selected snapshot identity", async () => {
+    const repository = new SheetSessionRepository();
+    repository.setRecoveryScan({
+      candidates: [{
+        snapshotId: "100-2-0", documentId: "recovered", title: "Recovered workbook",
+        sourcePath: "original.tko", persistedRevision: 1, recoveryRevision: 3,
+        createdAtUnixMs: 100, pastRetentionAge: true,
+      }],
+      invalidEntries: 1,
+    });
+    const controller = controllerStub();
+    const restore = vi.fn().mockResolvedValue(true);
+    controller.restoreRecovery = restore;
+    const root = mount(repository, controller);
+    await vi.waitFor(() => expect(root.querySelector(".sheet-recovery-panel")).not.toBeNull());
+    expect(root.textContent).toContain("Recovered workbook");
+    expect(root.textContent).toContain("Older than 7 days");
+    const recover = Array.from(root.querySelectorAll("button")).find((button) => button.textContent?.trim() === "Recover");
+    expect(recover).toBeDefined();
+    recover!.click();
+    await vi.waitFor(() => expect(restore).toHaveBeenCalledWith("100-2-0"));
+    await vi.waitFor(() => expect(root.querySelector(".sheet-recovery-panel")).toBeNull());
+  });
+});
+
+
+describe("Sheet localized errors", () => {
+  it("shows a user-readable message and keeps the stable diagnostic code", () => {
+    const repository = new SheetSessionRepository();
+    repository.setDocument(DOCUMENT);
+    repository.setError(ERROR_CODES.sheetExternalChangeConflict);
+    const root = mount(repository);
+    expect(root.textContent).toContain("Save to a new location");
+    expect(root.textContent).not.toContain(ERROR_CODES.sheetExternalChangeConflict);
+    expect(root.querySelector('[data-error-code="sheet.external_change_conflict"]')).not.toBeNull();
+    repository.setError("C:/private/book.tko");
+    expect(root.textContent).toContain("Sheet operation failed");
+    expect(root.textContent).not.toContain("C:/private/book.tko");
+    expect(root.querySelector("[data-error-code]")).toBeNull();
+  });
+
+  it("localizes autosave errors without changing the dirty state", () => {
+    const repository = new SheetSessionRepository();
+    repository.setDocument(DOCUMENT);
+    repository.markDirty();
+    repository.setAutosaveError(ERROR_CODES.sheetFileWriteFailed);
+    const root = mount(repository);
+    expect(root.textContent).toContain("The file could not be written.");
+    expect(root.querySelector('[data-error-code="sheet.file_write_failed"]')).not.toBeNull();
+    expect(repository.dirty()).toBe(true);
+  });
 });

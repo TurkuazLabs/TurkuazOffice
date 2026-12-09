@@ -1,4 +1,4 @@
-# 📄 Dosya Yolu: E:/Projects/TurkuazOffice/docs/05-roadmap/roadmap.md
+# 📄 Dosya Yolu: REPO_ROOT/docs/05-roadmap/roadmap.md
 # 📌 Amac: Turkuaz Office milestone sirasini ve roadmap deviation yasagini tanimlar
 # 📌 Modul - FileType: Docs - Markdown
 # Version: 0.3.1
@@ -185,6 +185,152 @@ Durum: Tamamlandi ve mevcut Desktop calisma agacinda aktiftir.
 - Gelismis formula/autofill/pivot ozellikleri.
 
 Bu kapsam disi maddeler sessizce R2'ye eklenmez. Yeni Sheet urun ozelligi gerekiyorsa once roadmap ve gerekirse ADR guncellenir.
+
+## Sheet native persistence - P1 (ardil gelistirme)
+
+Durum: Core TKO, Sheet codec ve native backend Open/Save/Save As/session adaylari; UI aktivasyonu yok.
+
+- P1.1: TKO ZIP/YAML teknik araclarini Core'a tasima; Writer public yollarini,
+  byte kontratini ve mevcut testleri koruma.
+- P1.2: Ayni TKO container icinde `document_kind: sheet` ve
+  `content/sheet.yml` icin ayri schema DTO ve strict profile validation.
+  Canonical Sheet domain serde modeline baglanmaz. Hucreler, formula,
+  formatlar, tables, conditional formats ve charts kayipsiz round-trip
+  testinden gecmeden save acilmaz.
+- P1.3: Mevcut Desktop local safe-replace, fingerprint ve lock Tool
+  sinirlarini kullanarak Sheet file session, dirty guard ve revision
+  korumasini mevcut Sheet File akisina baglama.
+- P1.4: Save As, recovery/autosave, corruption, stale revision ve Windows/Linux
+  GUI acceptance. Writer TKO ve Web bridge regression kapilari korunur.
+
+Backend adayinda ilk kayit mevcut hedefi ezmeyen synced temp + hard-link
+publication kullanir; hard-link desteklenmeyen filesystem'de fail-closed.
+Normal save sadece tracked path icin beklenen revision ve open/save
+fingerprint eslesirse mevcut LocalFileTool safe-replace kullanir.
+Cooperative lock open/ilk save ile alinir ve close/Save As/drop'a kadar
+sahiplik token'i ile tutulur. Kilitli hedef open reddedilir; read-only
+open henuz yok. Save oncesi token yeniden dogrulanir. Non-cooperating process ile
+check/replace arasi race tamamen giderilmis sayilmaz. Save As ayri yeni
+hedefi ayni no-clobber kontratiyla yazar; eski dosyayi degistirmez.
+Ayni hedef Save As icin reddedilir, mevcut hedef override desteklenmez.
+Basarili yayindan sonra aktif path/fingerprint degisir; hata halinde
+onceki baseline korunur. Kaynak disaridan degismisse yeni bos hedefe
+kurtarma mumkundur. Document id/revision korunur; ayni id'li iki kopya
+ayni session icinde birlikte acilmaz. Close revision ve dirty-state
+kontrolu yapar; dirty belge sadece explicit discard ile kapatilir.
+Crash sonrasi kalan sidecar otomatik silinmez. UI dirty guard, session
+routing, recovery ve platform kabul testleri ayri kapilardir.
+
+P1.7: Canonical undo/redo session history, workbook snapshot yerine cell,
+format, table, conditional rule ve chart icin tersinir delta kullanir.
+Belge basina en fazla 100 kayit; yeni mutation redo dalini temizler.
+No-op ve validation failure history/revision degistirmez. Undo/redo
+expected revision kontrol eder ve yeni monotonic revision uretir.
+Revision ceiling 2^53-1 (YAML/JavaScript exact integer contract),
+mutation and TKO validation fail-closed. Close/reopen history'yi temizler; TKO
+schema/history persistence degismez. Dirty-state saved revision
+karsilastirmasi konservatif kalir. Desktop backend API var; IPC,
+keyboard, ribbon ve GUI acceptance sonraki kapidir.
+
+P1.8: Sheet autosave tick canonical expected revision ile ayri
+`recovery/sheet` state alanina immutable TKO + mevcut YAML metadata
+sidecar yazar. Metadata en son yayimlanir; source path yazma hedefi
+degildir. Clean/unchanged revision ve yeni bos belge snapshot almaz.
+Session basina belge icin son tamamlanmis snapshot tutulur; onceki
+cleanup hatasi yeni snapshot sayisini sinirlar. Basarili explicit save
+ve onayli close yalniz oturumun sahip oldugu snapshot'lari temizler ve
+cleanup sonucunu bildirir. Drop/crash snapshot'i korur. Diger process
+snapshot'lari otomatik silinmez.
+
+P1.9: Recovery scan en fazla 256 directory entry inceler; limit asilirsa
+typed hata verir, eksik listeyi tam gibi gostermez. Metadata/package
+kimlik, title, schema ve revision eslesmesi zorunlu; symlink ve root
+disi path reddedilir. Gecersiz metadata kayitlari sayilir, yedi gunu
+gecen kayitlar isaretlenir fakat otomatik silinmez. Restore immutable
+snapshot'i dogrular, expected revision kontrol eder ve source baseline
+olmadan canonical document yukler; aktif ayni id'li belge ezilmez.
+Recovery source_path yalniz metadata bilgisi, read/write hedefi degil.
+Diger process snapshot'i restore sonrasinda da korunur; aktif/crashed
+process ayrimi, explicit discard, orphan cleanup, startup UI ve
+30 saniyelik timer entegrasyonu sonraki kapidir.
+
+P1.10a: Mevcut Tauri Sheet Controller ve IPC_COMMANDS kontrati uzerinden
+native open/save/save-as/close, history availability/undo/redo ve
+autosave/scan/restore icin typed command/DTO ve stabil Sheet error code
+eklenir. Frontend TauriSheetTool canonical backend'i cagirir; menu
+aktivasyonu, lifecycle/dirty guard, localization, worksheet routing,
+timer ve gercek platform acceptance P1.10b sonraki kapisidir.
+Yeni IPC yuzeyi kendi basina UI veya release kabul kaniti degildir.
+
+P1.10b: Mevcut Sheet File menu Open/Save/Save As isteklerini
+serialized session mutation queue ve NativeFileDialogTool'a baglar.
+Open once yeni belgeyi staging eder; discard onayi olmadan dirty belge
+kapatilmaz. Open hata/iptal durumunda eski document/path/dirty korunur.
+Eski session close hatasinda staged session close denenir. Kayit
+basarisinda canonical path kullanilir, receipt warning ayri gosterilir.
+Tek worksheet UI siniri nedeniyle multi-worksheet open gecici olarak
+reddedilir; canonical TKO codec degismez. Home route session'i bellekte
+tutar. App shutdown guard, worksheet routing, keyboard/history,
+timer/recovery UI ve platform acceptance henuz tamamlanmadi.
+
+P1.10c: Multi-worksheet TKO open adayi, reactive active worksheet id ve
+alt sekme yuzeyi kullanir. Cell/format/formula, query/summary, table,
+conditional rule, chart ve find aktif worksheet'e yonlendirilir.
+Switch revision/dirty degistirmez; sheet-scoped selection/cache/query
+state temizlenir, siradaki eski worksheet mutation ve gecikmis selection
+response reddedilir. Workbook canonical save korunur. Add/rename/delete
+worksheet, cross-sheet formula ve worksheet-specific view-state memory
+bu dilimde desteklenmez. CI ve gercek GUI acceptance ayridir.
+
+P1.10d: Undo/Redo menu ve Ctrl/Meta+Z, Ctrl/Meta+Y,
+Ctrl/Meta+Shift+Z canonical history komutlarina baglanir.
+Availability native backend'den alinir; belge degisimi ve mutation
+sonrasi yenilenir. History step serialized queue ve current revision
+kullanir; active worksheet korunur, sheet-scoped stale view cache
+temizlenir. Dirty-state konservatif kalir. Aktif formula/text draft
+native text undo'yu korur; degismemis grid focus blur commit bastirilir.
+Cross-sheet history workbook genelindedir; otomatik sheet navigation
+ve kalici history yok. GUI acceptance ve tam CI ayri kapidir.
+
+P1.10e: Desktop root lifecycle tek Sheet autosave timer'i baslatir;
+30 saniye interval, clean/no document skip, pending tick coalescing
+ve serialized canonical revision snapshot kullanilir. Module switch
+timer'i durdurmaz; root disposal durdurur. Basarili normal save
+recovery durumunu temizler; snapshot dirty/path'i degistirmez.
+Startup scan blank belge ID allocation'dan once calisir; aday varsa
+kurtarma paneli gosterilir. File menu refresh/restore, age/invalid
+entry uyarisi ve TR/EN panel labels eklenir. Restore dirty confirm
+ve staged replacement kullanir; recovered belge untracked/dirty
+olarak acilir. Snapshot otomatik silinmez; duplicate document id
+aktif session'da reddedilir. Uncommitted editor draft snapshot'a
+dahil degildir. Shutdown guard, aktif/crashed owner ayrimi, native
+GUI acceptance ve tum hata lokalizasyonu sonraki kapilardir.
+
+P1.10f: Sheet error presentation typed Language mapping kullanir.
+51 native Sheet code ve 2 UI code TR/EN label'a baglanir; state-lock
+ve unknown fallback ayrica desteklenir. Status, formula evaluation,
+properties, row query, range summary, conditional format, chart,
+autosave ve recovery panel ham code yerine localized message gosterir.
+Stable known code data-error-code attribute'ta tanisal olarak korunur;
+unknown raw payload UI/attribute'a aktarilmaz. Native error contract
+ve repository state degismez. Writer/localization disi scope yok.
+Coverage test, frontend build ve platform acceptance ayridir.
+
+P1.10g: Community Preview ayni build binary uzerinde Linux native
+WebView (tauri-driver pinned 2.2.0, Xvfb) ve Windows native pencere
+launch smoke kapisi calistirir. Linux UI cell edit, canonical undo/redo,
+periodic autosave disk pair ve restart restore gercek WebView'da
+dogrulanir; SHA-256, commit, JSON report, screenshot ve log artifact
+olarak saklanir. Windows launch sadece process/window/EXE hash kaniti;
+Windows full UI, native file picker, actual installer/uninstall,
+dirty shutdown ve crash owner policy acceptance yerine gecmez.
+Sonuc ancak exact candidate CI tamamlaninca PASS olur. Kabul matrisi:
+docs/07-quality/sheet-native-platform-acceptance.md.
+
+Bu plan R2 tarihsel baseline kapsamini degistirmez. Yeni uzanti, ikinci
+container, sahte menu veya sessiz veri kaybi kabul edilmez. Persistence
+schema, eski/future schema ve bilinmeyen capability reddi P1.2'de
+ayri test edilir. Production version/merge/release onayi bu plandan ayri.
 
 ## R2.x - Sheet Productivity Extensions v0.5.0-v0.11.0
 

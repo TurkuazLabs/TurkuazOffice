@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/controllers/sheet.controller.ts
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/controllers/sheet.controller.ts
 // # 📌 Amac: Sheet View requestlerini alip yalnizca SheetSessionService cagirir
 // # 📌 Modul - FileType: Controller - TypeScript
 // Version: 0.11.0
@@ -38,8 +38,40 @@ export class SheetController {
     return this.service.initializeSession();
   }
 
+  public startAutosave(): () => void {
+    return this.service.startAutosave();
+  }
+
+  public scanRecovery(): Promise<void> {
+    return this.service.scanRecovery();
+  }
+
+  public restoreRecovery(snapshotId: string): Promise<boolean> {
+    return this.service.restoreRecovery(snapshotId);
+  }
+
   public createDocument(): Promise<boolean> {
     return this.service.createDocument();
+  }
+
+  public openDocument(): Promise<boolean> {
+    return this.service.openDocument();
+  }
+
+  public saveDocument(saveAs = false): Promise<boolean> {
+    return this.service.saveDocument(saveAs);
+  }
+
+  public undo(): Promise<boolean> {
+    return this.service.undo();
+  }
+
+  public redo(): Promise<boolean> {
+    return this.service.redo();
+  }
+
+  public selectWorksheet(id: string): Promise<boolean> {
+    return this.service.selectWorksheet(id);
   }
 
   public findMatches(
