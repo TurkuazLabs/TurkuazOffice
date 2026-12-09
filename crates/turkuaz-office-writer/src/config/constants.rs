@@ -24,7 +24,8 @@ pub use turkuaz_office_core::config::constants::{
     MAX_TKO_ARCHIVE_ENTRIES, MAX_TKO_CONTENT_BYTES, MAX_TKO_MANIFEST_BYTES, MAX_TKO_PACKAGE_BYTES,
     TKO_MANIFEST_ENTRY,
 };
-pub const TKO_FILE_EXTENSION: &str = turkuaz_office_core::config::constants::NATIVE_DOCUMENT_EXTENSION;
+pub const TKO_FILE_EXTENSION: &str =
+    turkuaz_office_core::config::constants::NATIVE_DOCUMENT_EXTENSION;
 pub const TKO_WRITER_CONTENT_ENTRY: &str = "content/writer.yml";
 pub const MAX_TKO_ASSET_INDEX_BYTES: u64 = 64 * 1024;
 pub const MAX_WRITER_ASSETS: usize = 16;

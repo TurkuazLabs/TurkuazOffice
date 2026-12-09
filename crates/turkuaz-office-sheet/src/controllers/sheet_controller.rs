@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/crates/turkuaz-office-sheet/src/controllers/sheet_controller.rs
+// # 📄 Dosya Yolu: REPO_ROOT/crates/turkuaz-office-sheet/src/controllers/sheet_controller.rs
 // # 📌 Amac: Sheet request girdilerini alip yalnizca SheetService cagirir
 // # 📌 Modul - FileType: Controller - Rust
 // Version: 0.7.0
@@ -9,6 +9,7 @@ use turkuaz_office_core::DocumentId;
 
 use crate::repositories::sheet_document_repository::SheetDocumentRepository;
 use crate::services::sheet_service::{SheetError, SheetService};
+use crate::services::sheet_tko_service::SheetTkoPackageError;
 use crate::services::sheet_types::{
     CellFormat, CellValue, ChartId, ChartType, ConditionalFormatRuleId,
     SheetConditionalFormatCondition, SheetConditionalFormatStyle, SheetFilter, SheetRange,
@@ -39,6 +40,10 @@ where
 
     pub fn create(&mut self, title: &str) -> SheetDocumentView {
         self.service.create_document(title).into()
+    }
+
+    pub fn load_tko(&mut self, bytes: &[u8]) -> Result<SheetDocumentView, SheetTkoPackageError> {
+        self.service.load_tko(bytes).map(SheetDocumentView::from)
     }
 
     pub fn get(&self, document_id: &str) -> Option<SheetDocumentView> {

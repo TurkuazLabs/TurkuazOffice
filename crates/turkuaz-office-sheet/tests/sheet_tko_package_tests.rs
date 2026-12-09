@@ -13,8 +13,9 @@ use turkuaz_office_core::{DocumentId, DocumentSchemaVersion};
 use turkuaz_office_sheet::config::constants::{MAX_SHEET_ROWS, TKO_SHEET_CONTENT_ENTRY};
 use turkuaz_office_sheet::{
     CellAddress, CellFormat, CellValue, ChartId, ChartType, ConditionalFormatRuleId, FormulaCell,
-    HorizontalAlignment, SheetChart, SheetConditionalFormatCondition, SheetConditionalFormatRule,
-    SheetConditionalFormatStyle, SheetDocument, SheetError, SheetRange, SheetTable,
+    HorizontalAlignment, InMemorySheetDocumentRepository, SequentialSheetIdTool, SheetChart,
+    SheetConditionalFormatCondition, SheetConditionalFormatRule,
+    SheetConditionalFormatStyle, SheetDocument, SheetError, SheetRange, SheetService, SheetTable,
     SheetTkoPackageError, SheetTkoPackageService, TableId, Worksheet, WorksheetId,
 };
 
@@ -34,7 +35,7 @@ fn workbook() -> SheetDocument {
         range,
     };
     let rule = SheetConditionalFormatRule {
-        id: ConditionalFormatRuleId::new("rule-1"),
+        id: ConditionalFormatRuleId::new("conditional-format-1"),
         worksheet_id: id.clone(),
         range,
         condition: SheetConditionalFormatCondition::NumberGreaterThan(2.0),
@@ -127,12 +128,15 @@ fn sheet_tko_rejects_invalid_domain_values_before_serialization() {
         Err(SheetTkoPackageError::Domain(SheetError::CellOutOfBounds))
     );
     let mut doc = workbook();
-    doc.worksheets[0]
-        .cells
-        .insert(CellAddress { row: 0, column: 0 }, CellValue::Number(f64::NAN));
+    doc.worksheets[0].cells.insert(
+        CellAddress { row: 0, column: 0 },
+        CellValue::Number(f64::NAN),
+    );
     assert_eq!(
         SheetTkoPackageService::serialize(&doc, "0.3.1"),
-        Err(SheetTkoPackageError::Domain(SheetError::CellNumberNotFinite))
+        Err(SheetTkoPackageError::Domain(
+            SheetError::CellNumberNotFinite
+        ))
     );
 }
 
@@ -241,4 +245,73 @@ fn sheet_tko_rejects_unexpected_entry_and_corrupt_archive() {
         SheetTkoPackageService::deserialize(b"not a ZIP"),
         Err(SheetTkoPackageError::Archive(_))
     ));
+}
+
+#[test]
+fn native_load_preserves_identity_and_rejects_duplicate_or_corrupt_bytes() {
+    let document = workbook();
+    let bytes = SheetTkoPackageService::serialize(&document, "0.3.1").expect("serialize");
+    let mut service = SheetService::new(
+        InMemorySheetDocumentRepository::new(),
+        SequentialSheetIdTool::new(),
+    );
+    assert_eq!(service.load_tko(&bytes).expect("load"), document);
+    let worksheet_id = &document.worksheets[0].id;
+    let changed = service
+        .set_cell_by_a1(&document.id, worksheet_id, "A1", CellValue::Boolean(false))
+        .expect("edit");
+    assert_eq!(
+        service.load_tko(&bytes),
+        Err(SheetTkoPackageError::DocumentAlreadyLoaded)
+    );
+    assert!(service.load_tko(b"broken").is_err());
+    assert_eq!(service.get_document(&document.id), Some(changed));
+    let fresh = service.create_document("New");
+    assert_ne!(fresh.id, document.id);
+    assert!(service.get_document(&document.id).is_some());
+}
+
+#[test]
+fn loaded_table_rule_and_chart_ids_are_not_overwritten() {
+    let document = workbook();
+    let bytes = SheetTkoPackageService::serialize(&document, "0.3.1").expect("serialize");
+    let mut service = SheetService::new(
+        InMemorySheetDocumentRepository::new(),
+        SequentialSheetIdTool::new(),
+    );
+    service.load_tko(&bytes).expect("load");
+    let worksheet = &document.worksheets[0].id;
+    let range = SheetRange {
+        start_row: 5,
+        end_row: 6,
+        start_column: 0,
+        end_column: 1,
+    };
+    service
+        .create_table(&document.id, worksheet, range)
+        .expect("new table");
+    service
+        .create_conditional_format(
+            &document.id,
+            worksheet,
+            range,
+            SheetConditionalFormatCondition::NumberLessThan(0.0),
+            SheetConditionalFormatStyle::Warning,
+        )
+        .expect("new rule");
+    let updated = service
+        .create_chart(&document.id, worksheet, ChartType::Line, "New", 5, 6, 0, 1)
+        .expect("new chart");
+    assert_eq!(updated.tables.len(), 2);
+    assert_eq!(updated.conditional_formats.len(), 2);
+    assert_eq!(updated.charts.len(), 2);
+    for (id, item) in &document.tables {
+        assert_eq!(updated.tables.get(id), Some(item));
+    }
+    for (id, item) in &document.conditional_formats {
+        assert_eq!(updated.conditional_formats.get(id), Some(item));
+    }
+    for (id, item) in &document.charts {
+        assert_eq!(updated.charts.get(id), Some(item));
+    }
 }

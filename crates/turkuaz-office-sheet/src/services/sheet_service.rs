@@ -18,6 +18,7 @@ use crate::config::constants::{
     MAX_SHEET_ROWS,
 };
 use crate::repositories::sheet_document_repository::SheetDocumentRepository;
+use crate::services::sheet_tko_service::{SheetTkoPackageError, SheetTkoPackageService};
 use crate::services::sheet_types::{
     Cell, CellAddress, CellFormat, CellValue, ChartDataPoint, ChartId, ChartType,
     ConditionalFormatRuleId, FormulaCell, SheetChart, SheetConditionalFormatCondition,
@@ -96,8 +97,14 @@ where
             normalized_title.to_owned()
         };
 
+        let id = loop {
+            let candidate = self.id_tool.next_document_id();
+            if self.repository.find(&candidate).is_none() {
+                break candidate;
+            }
+        };
         let document = SheetDocument {
-            id: self.id_tool.next_document_id(),
+            id,
             title,
             schema_version: DocumentSchemaVersion::current(),
             revision: 0,
@@ -113,6 +120,16 @@ where
         };
         self.repository.save(document.clone());
         document
+    }
+
+    /// Load only fully validated native bytes; never replace an existing document implicitly.
+    pub fn load_tko(&mut self, bytes: &[u8]) -> Result<SheetDocument, SheetTkoPackageError> {
+        let document = SheetTkoPackageService::deserialize(bytes)?;
+        if self.repository.find(&document.id).is_some() {
+            return Err(SheetTkoPackageError::DocumentAlreadyLoaded);
+        }
+        self.repository.save(document.clone());
+        Ok(document)
     }
 
     pub fn get_document(&self, id: &DocumentId) -> Option<SheetDocument> {
@@ -414,8 +431,14 @@ where
             return Err(SheetError::TableRangeOverlap);
         }
 
+        let id = loop {
+            let candidate = self.id_tool.next_table_id();
+            if !document.tables.contains_key(&candidate) {
+                break candidate;
+            }
+        };
         let table = SheetTable {
-            id: self.id_tool.next_table_id(),
+            id,
             worksheet_id: worksheet_id.clone(),
             name: Self::next_table_name(&document),
             range,
@@ -477,8 +500,14 @@ where
             .max()
             .unwrap_or(0)
             .saturating_add(1);
+        let id = loop {
+            let candidate = self.id_tool.next_conditional_format_rule_id();
+            if !document.conditional_formats.contains_key(&candidate) {
+                break candidate;
+            }
+        };
         let rule = SheetConditionalFormatRule {
-            id: self.id_tool.next_conditional_format_rule_id(),
+            id,
             worksheet_id: worksheet_id.clone(),
             range,
             condition,
@@ -718,8 +747,14 @@ where
             return Err(SheetError::WorksheetNotFound);
         }
 
+        let id = loop {
+            let candidate = self.id_tool.next_chart_id();
+            if !document.charts.contains_key(&candidate) {
+                break candidate;
+            }
+        };
         let chart = SheetChart {
-            id: self.id_tool.next_chart_id(),
+            id,
             worksheet_id: worksheet_id.clone(),
             chart_type,
             title: title.trim().to_owned(),

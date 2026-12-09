@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src-tauri/src/services/sheet_desktop_service.rs
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/services/sheet_desktop_service.rs
 // # 📌 Amac: Desktop Sheet requestlerini canonical Sheet Controller akisina cevirir
 // # 📌 Modul - FileType: Service - Rust
 // Version: 0.11.0
@@ -12,6 +12,8 @@ use turkuaz_office_sheet::{
     SheetDocumentView, SheetError, SheetFilter, SheetRange, SheetRangeSummaryView,
     SheetRowQueryView, SheetService, SheetSort,
 };
+
+use crate::services::sheet_storage_service::{SheetStorageError, SheetStorageService};
 
 type DesktopSheetController =
     SheetController<InMemorySheetDocumentRepository, SequentialSheetIdTool>;
@@ -33,6 +35,16 @@ impl SheetDesktopService {
 
     pub fn create_document(&mut self) -> SheetDocumentView {
         self.controller.create("")
+    }
+
+    /// Backend-only open. UI dirty guard and file-session tracking are separate acceptance gates.
+    pub fn open_document(
+        &mut self,
+        path: &str,
+    ) -> Result<(SheetDocumentView, String), SheetStorageError> {
+        let (bytes, resolved_path) = SheetStorageService::read_native(path)?;
+        let view = self.controller.load_tko(&bytes)?;
+        Ok((view, resolved_path))
     }
 
     pub fn get_document(&self, document_id: &str) -> Result<SheetDocumentView, SheetError> {

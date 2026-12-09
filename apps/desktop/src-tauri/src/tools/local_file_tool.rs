@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src-tauri/src/tools/local_file_tool.rs
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/tools/local_file_tool.rs
 // # 📌 Amac: Desktop yerel dosya okuma ve failure-safe replace yazma adaptorunu saglar
 // # 📌 Modul - FileType: Tool - Rust
 // # Version: 0.2.0
@@ -103,9 +103,10 @@ impl LocalFileTool {
             return Err(LocalFileError::PackageTooLarge);
         }
 
-        let mut file = File::open(path).map_err(|_| LocalFileError::ReadFailed)?;
+        let file = File::open(path).map_err(|_| LocalFileError::ReadFailed)?;
         let mut bytes = Vec::with_capacity(metadata.len().min(usize::MAX as u64) as usize);
-        file.read_to_end(&mut bytes)
+        file.take(max_bytes.saturating_add(1))
+            .read_to_end(&mut bytes)
             .map_err(|_| LocalFileError::ReadFailed)?;
         if bytes.len() as u64 > max_bytes {
             return Err(LocalFileError::PackageTooLarge);

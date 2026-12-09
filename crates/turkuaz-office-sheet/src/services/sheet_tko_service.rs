@@ -42,6 +42,7 @@ pub enum SheetTkoPackageError {
     FutureSchema,
     ManifestContentMismatch,
     DuplicateRecord,
+    DocumentAlreadyLoaded,
     InvalidIdentity,
     InvalidWorksheet,
     InvalidReference,

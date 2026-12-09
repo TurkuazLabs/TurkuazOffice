@@ -266,8 +266,12 @@ enum ConditionDto {
 impl From<SheetConditionalFormatCondition> for ConditionDto {
     fn from(value: SheetConditionalFormatCondition) -> Self {
         match value {
-            SheetConditionalFormatCondition::NumberGreaterThan(number) => Self::NumberGreaterThan { number },
-            SheetConditionalFormatCondition::NumberLessThan(number) => Self::NumberLessThan { number },
+            SheetConditionalFormatCondition::NumberGreaterThan(number) => {
+                Self::NumberGreaterThan { number }
+            }
+            SheetConditionalFormatCondition::NumberLessThan(number) => {
+                Self::NumberLessThan { number }
+            }
             SheetConditionalFormatCondition::NumberEquals(number) => Self::NumberEquals { number },
             SheetConditionalFormatCondition::TextContains(text) => Self::TextContains { text },
         }
@@ -497,9 +501,12 @@ impl TryFrom<SheetContentDtoV1> for SheetDocument {
                 Ok(Worksheet {
                     id: WorksheetId::new(sheet.id),
                     name: sheet.name,
-                    cells: unique_map(sheet.cells.into_iter().map(|cell| {
-                        (cell.address.into(), cell.value.into())
-                    }))?,
+                    cells: unique_map(
+                        sheet
+                            .cells
+                            .into_iter()
+                            .map(|cell| (cell.address.into(), cell.value.into())),
+                    )?,
                 })
             })
             .collect::<Result<Vec<_>, Self::Error>>()?;
@@ -507,9 +514,12 @@ impl TryFrom<SheetContentDtoV1> for SheetDocument {
             .cell_formats
             .into_iter()
             .map(|group| {
-                let formats = unique_map(group.formats.into_iter().map(|entry| {
-                    (entry.address.into(), entry.format.into())
-                }))?;
+                let formats = unique_map(
+                    group
+                        .formats
+                        .into_iter()
+                        .map(|entry| (entry.address.into(), entry.format.into())),
+                )?;
                 Ok((WorksheetId::new(group.worksheet_id), formats))
             })
             .collect::<Result<Vec<_>, Self::Error>>()?;
