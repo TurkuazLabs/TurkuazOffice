@@ -292,6 +292,20 @@ native text undo'yu korur; degismemis grid focus blur commit bastirilir.
 Cross-sheet history workbook genelindedir; otomatik sheet navigation
 ve kalici history yok. GUI acceptance ve tam CI ayri kapidir.
 
+P1.10e: Desktop root lifecycle tek Sheet autosave timer'i baslatir;
+30 saniye interval, clean/no document skip, pending tick coalescing
+ve serialized canonical revision snapshot kullanilir. Module switch
+timer'i durdurmaz; root disposal durdurur. Basarili normal save
+recovery durumunu temizler; snapshot dirty/path'i degistirmez.
+Startup scan blank belge ID allocation'dan once calisir; aday varsa
+kurtarma paneli gosterilir. File menu refresh/restore, age/invalid
+entry uyarisi ve TR/EN panel labels eklenir. Restore dirty confirm
+ve staged replacement kullanir; recovered belge untracked/dirty
+olarak acilir. Snapshot otomatik silinmez; duplicate document id
+aktif session'da reddedilir. Uncommitted editor draft snapshot'a
+dahil degildir. Shutdown guard, aktif/crashed owner ayrimi, native
+GUI acceptance ve tum hata lokalizasyonu sonraki kapilardir.
+
 Bu plan R2 tarihsel baseline kapsamini degistirmez. Yeni uzanti, ikinci
 container, sahte menu veya sessiz veri kaybi kabul edilmez. Persistence
 schema, eski/future schema ve bilinmeyen capability reddi P1.2'de

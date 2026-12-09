@@ -15,6 +15,8 @@ import type {
   SheetDocumentView,
   SheetFreezeStateView,
   SheetHistoryAvailabilityView,
+  SheetAutosaveReceiptView,
+  SheetRecoveryScanView,
   SheetRangeSummaryView,
   SheetRowQueryStateView,
   SheetSelectionRangeView,
@@ -28,6 +30,11 @@ export class SheetSessionRepository {
   private readonly worksheetIdSignal = createSignal<string | null>(null);
   private readonly statusSignal = createSignal<SheetSessionStatus>("idle");
   private readonly dirtySignal = createSignal(false);
+  private readonly recoveryScanSignal = createSignal<SheetRecoveryScanView | null>(null);
+  private readonly recoveryErrorSignal = createSignal<string | null>(null);
+  private readonly recoveryBusySignal = createSignal(false);
+  private readonly autosaveReceiptSignal = createSignal<SheetAutosaveReceiptView | null>(null);
+  private readonly autosaveErrorSignal = createSignal<string | null>(null);
   private readonly historySignal = createSignal<SheetHistoryAvailabilityView>({ canUndo: false, canRedo: false });
   private readonly filePathSignal = createSignal<string | null>(null);
   private readonly errorCodeSignal = createSignal<string | null>(null);
@@ -58,6 +65,11 @@ export class SheetSessionRepository {
   public readonly status: Accessor<SheetSessionStatus> = this.statusSignal[0];
   public readonly dirty: Accessor<boolean> = this.dirtySignal[0];
   public readonly history: Accessor<SheetHistoryAvailabilityView> = this.historySignal[0];
+  public readonly recoveryScan = this.recoveryScanSignal[0];
+  public readonly recoveryError = this.recoveryErrorSignal[0];
+  public readonly recoveryBusy = this.recoveryBusySignal[0];
+  public readonly autosaveReceipt = this.autosaveReceiptSignal[0];
+  public readonly autosaveError = this.autosaveErrorSignal[0];
   public readonly filePath: Accessor<string | null> = this.filePathSignal[0];
   public readonly errorCode: Accessor<string | null> = this.errorCodeSignal[0];
   public readonly selection: Accessor<SheetSelectionView | null> = this.selectionSignal[0];
@@ -200,6 +212,26 @@ export class SheetSessionRepository {
     this.filePathSignal[1](path);
   }
 
+  public setRecoveryScan(scan: SheetRecoveryScanView | null): void {
+    this.recoveryScanSignal[1](scan);
+  }
+
+  public setRecoveryError(error: string | null): void {
+    this.recoveryErrorSignal[1](error);
+  }
+
+  public setRecoveryBusy(busy: boolean): void {
+    this.recoveryBusySignal[1](busy);
+  }
+
+  public setAutosaveReceipt(receipt: SheetAutosaveReceiptView | null): void {
+    this.autosaveReceiptSignal[1](receipt);
+  }
+
+  public setAutosaveError(error: string | null): void {
+    this.autosaveErrorSignal[1](error);
+  }
+
   public setHistory(history: SheetHistoryAvailabilityView): void {
     this.historySignal[1](history);
   }
@@ -210,6 +242,8 @@ export class SheetSessionRepository {
 
   public markClean(): void {
     this.dirtySignal[1](false);
+    this.setAutosaveReceipt(null);
+    this.setAutosaveError(null);
   }
 
   public setActiveWorksheet(id: string): boolean {

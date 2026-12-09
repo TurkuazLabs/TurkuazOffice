@@ -5,7 +5,7 @@
 // Aciklama: Chart, function draft, dirty-state, table object, conditional formatting, range summary, stale query, freeze, filter-sort ve typed mutation davranislarini dogrular
 // Bagimli Oldugu Katman: Service -> Repo -> Tool
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { ERROR_CODES } from "../config/error-codes";
 import { SHEET_FUNCTION_IDS } from "../config/sheet-functions";
@@ -1198,5 +1198,112 @@ describe("Sheet canonical history integration", () => {
     await service.initializeSession();
     await service.commitCell("A1", "new edit");
     expect(repository.history()).toEqual({ canUndo: true, canRedo: false });
+  });
+});
+
+
+describe("Sheet autosave and recovery integration", () => {
+  const candidate = {
+    snapshotId: "100-2-0", documentId: DOCUMENT.id, title: "Recovered workbook",
+    sourcePath: "original.tko", persistedRevision: 1, recoveryRevision: 3,
+    createdAtUnixMs: 100, pastRetentionAge: false,
+  };
+
+  it("scans recovery before allocating a blank document and restores detached as dirty", async () => {
+    const repository = new SheetSessionRepository();
+    const tool = toolWithCalls([]);
+    let creates = 0;
+    tool.createDocument = async () => { creates += 1; return DOCUMENT; };
+    tool.scanRecovery = async () => ({ candidates: [candidate], invalidEntries: 0 });
+    const restored = { ...DOCUMENT, revision: 3, title: candidate.title };
+    const calls: string[] = [];
+    tool.restoreRecovery = async (id, revision) => {
+      calls.push(`${id}:${revision}`);
+      return restored;
+    };
+    const service = createService(repository, tool);
+    await service.initializeSession();
+    expect(creates).toBe(0);
+    expect(repository.document()).toBeNull();
+    expect(await service.restoreRecovery(candidate.snapshotId)).toBe(true);
+    expect(calls).toEqual(["100-2-0:3"]);
+    expect(repository.document()).toEqual(restored);
+    expect(repository.dirty()).toBe(true);
+    expect(repository.filePath()).toBeNull();
+  });
+
+  it("coalesces autosave ticks and preserves explicit save state", async () => {
+    const repository = new SheetSessionRepository();
+    const tool = toolWithCalls([]);
+    repository.setDocument({ ...DOCUMENT, revision: 2 });
+    repository.setFilePath("original.tko");
+    repository.markDirty();
+    const calls: string[] = [];
+    let complete!: (receipt: Awaited<ReturnType<TauriSheetTool["autosaveDocument"]>>) => void;
+    tool.autosaveDocument = async (id, revision) => {
+      calls.push(`${id}:${revision}`);
+      return new Promise((resolve) => { complete = resolve; });
+    };
+    const service = createService(repository, tool);
+    const tick = service.autosaveTick();
+    await service.autosaveTick();
+    expect(calls).toEqual([`${DOCUMENT.id}:2`]);
+    complete({ snapshotId: "100-2-0", revision: 2, previousSnapshotCleared: true });
+    await tick;
+    expect(repository.dirty()).toBe(true);
+    expect(repository.filePath()).toBe("original.tko");
+    expect(repository.autosaveReceipt()?.revision).toBe(2);
+    expect(await service.saveDocument()).toBe(true);
+    expect(repository.autosaveReceipt()).toBeNull();
+    await service.autosaveTick();
+    expect(calls).toHaveLength(1);
+  });
+
+  it("preserves active dirty document if recovery is cancelled or rejected", async () => {
+    const repository = new SheetSessionRepository();
+    const tool = toolWithCalls([]);
+    const active = { ...DOCUMENT, id: "active", revision: 2 };
+    repository.setDocument(active);
+    repository.setFilePath("active.tko");
+    repository.markDirty();
+    tool.scanRecovery = async () => ({ candidates: [candidate], invalidEntries: 1 });
+    let allow = false;
+    let restores = 0;
+    tool.restoreRecovery = async () => { restores += 1; throw { code: ERROR_CODES.sheetRecoveryInvalid }; };
+    const service = createService(repository, tool, async () => allow);
+    await service.scanRecovery();
+    expect(await service.restoreRecovery(candidate.snapshotId)).toBe(false);
+    expect(restores).toBe(0);
+    allow = true;
+    expect(await service.restoreRecovery(candidate.snapshotId)).toBe(false);
+    expect(restores).toBe(1);
+    expect(repository.document()).toEqual(active);
+    expect(repository.filePath()).toBe("active.tko");
+    expect(repository.dirty()).toBe(true);
+    expect(repository.recoveryError()).toBe(ERROR_CODES.sheetRecoveryInvalid);
+  });
+
+  it("runs a single periodic timer and stops on disposal", async () => {
+    vi.useFakeTimers();
+    try {
+      const repository = new SheetSessionRepository();
+      const tool = toolWithCalls([]);
+      repository.setDocument({ ...DOCUMENT, revision: 1 });
+      repository.markDirty();
+      let ticks = 0;
+      tool.autosaveDocument = async () => { ticks += 1; return null; };
+      const service = createService(repository, tool);
+      const stop = service.startAutosave();
+      service.startAutosave();
+      await vi.advanceTimersByTimeAsync(29_999);
+      expect(ticks).toBe(0);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(ticks).toBe(1);
+      stop();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(ticks).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

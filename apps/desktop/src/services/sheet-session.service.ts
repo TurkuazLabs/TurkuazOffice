@@ -6,6 +6,7 @@
 // Bagimli Oldugu Katman: Service -> Repo -> Tool -> Language
 
 import { ERROR_CODES } from "../config/error-codes";
+import { SHEET_AUTOSAVE_INTERVAL_MS } from "../config/runtime-config";
 import { SHEET_CHART_REQUIRED_COLUMN_COUNT, type SheetChartType } from "../config/sheet-charts";
 import type { SheetFunctionId } from "../config/sheet-functions";
 import {
@@ -48,6 +49,8 @@ export class SheetSessionService {
   private chartDataGeneration = 0;
   private worksheetGeneration = 0;
   private selectionGeneration = 0;
+  private autosavePending = false;
+  private autosaveTimer: ReturnType<typeof globalThis.setInterval> | null = null;
 
   public constructor(
     private readonly repository: SheetSessionRepository,
@@ -62,7 +65,97 @@ export class SheetSessionService {
       await this.refreshHistory();
       return;
     }
-    await this.createDocument();
+    // Inspect crash snapshots before allocating a new document ID.
+    await this.scanRecovery();
+    if ((this.repository.recoveryScan()?.candidates.length ?? 0) === 0) {
+      await this.createDocument();
+    }
+  }
+
+  public startAutosave(): () => void {
+    if (this.autosaveTimer !== null) {
+      return () => undefined;
+    }
+    const timer = globalThis.setInterval(() => void this.autosaveTick(), SHEET_AUTOSAVE_INTERVAL_MS);
+    this.autosaveTimer = timer;
+    return () => {
+      if (this.autosaveTimer === timer) {
+        globalThis.clearInterval(timer);
+        this.autosaveTimer = null;
+      }
+    };
+  }
+
+  public autosaveTick(): Promise<void> {
+    const id = this.repository.document()?.id;
+    if (id === undefined || !this.repository.dirty() || this.autosavePending) {
+      return Promise.resolve();
+    }
+    this.autosavePending = true;
+    return this.enqueue(async () => {
+      try {
+        const document = this.repository.document();
+        if (document === null || document.id !== id || !this.repository.dirty()) {
+          return;
+        }
+        const receipt = await this.sheetTool.autosaveDocument(id, document.revision);
+        if (receipt !== null) {
+          this.repository.setAutosaveReceipt(receipt);
+        }
+        this.repository.setAutosaveError(
+          receipt !== null && !receipt.previousSnapshotCleared
+            ? ERROR_CODES.sheetRecoveryCleanupRequired : null,
+        );
+      } catch (error: unknown) {
+        this.repository.setAutosaveError(this.errorCode(error));
+      } finally {
+        this.autosavePending = false;
+      }
+    });
+  }
+
+  public scanRecovery(): Promise<void> {
+    return this.enqueue(async () => {
+      this.repository.setRecoveryBusy(true);
+      this.repository.setRecoveryError(null);
+      try {
+        this.repository.setRecoveryScan(await this.sheetTool.scanRecovery());
+      } catch (error: unknown) {
+        this.repository.setRecoveryScan(null);
+        this.repository.setRecoveryError(this.errorCode(error));
+      } finally {
+        this.repository.setRecoveryBusy(false);
+      }
+    });
+  }
+
+  public restoreRecovery(snapshotId: string): Promise<boolean> {
+    return this.enqueue(async () => {
+      const candidate = this.repository.recoveryScan()?.candidates.find(
+        (item) => item.snapshotId === snapshotId,
+      );
+      if (candidate === undefined) {
+        return false;
+      }
+      this.repository.setRecoveryBusy(true);
+      this.repository.setRecoveryError(null);
+      try {
+        if (!(await this.confirmDiscardIfNeeded())) {
+          return false;
+        }
+        const previous = this.repository.document();
+        // Duplicate canonical identities are rejected by the native engine.
+        const restored = await this.sheetTool.restoreRecovery(snapshotId, candidate.recoveryRevision);
+        await this.replaceDocument(previous, restored, null);
+        this.repository.markDirty();
+        return true;
+      } catch (error: unknown) {
+        this.repository.setRecoveryError(this.errorCode(error));
+        return false;
+      } finally {
+        this.repository.setRecoveryBusy(false);
+      }
+    });
   }
 
   public createDocument(): Promise<boolean> {

@@ -23,6 +23,7 @@ interface SheetMenubarProps {
   readonly onOpenDocument: () => void;
   readonly onSaveDocument: () => void;
   readonly onSaveAs: () => void;
+  readonly onRecovery: () => void;
   readonly fileBusy: boolean;
   readonly hasDocument: boolean;
   readonly onFind: () => void;
@@ -62,6 +63,9 @@ export function SheetMenubar(props: SheetMenubarProps) {
           </button>
           <button type="button" disabled={props.fileBusy || !props.hasDocument} onClick={props.onSaveAs}>
             {props.language.text("saveAs")}
+          </button>
+          <button type="button" disabled={props.fileBusy} onClick={props.onRecovery}>
+            {props.language.text("sheetRecoveryTitle")}
           </button>
         </div>
       </details>

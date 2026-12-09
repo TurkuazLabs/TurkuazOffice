@@ -38,6 +38,18 @@ export class SheetController {
     return this.service.initializeSession();
   }
 
+  public startAutosave(): () => void {
+    return this.service.startAutosave();
+  }
+
+  public scanRecovery(): Promise<void> {
+    return this.service.scanRecovery();
+  }
+
+  public restoreRecovery(snapshotId: string): Promise<boolean> {
+    return this.service.restoreRecovery(snapshotId);
+  }
+
   public createDocument(): Promise<boolean> {
     return this.service.createDocument();
   }

@@ -733,3 +733,30 @@ describe("Sheet history controls", () => {
     expect(input.value).toBe("changed draft");
   });
 });
+
+
+describe("Sheet recovery panel", () => {
+  it("offers startup recovery and sends only the selected snapshot identity", async () => {
+    const repository = new SheetSessionRepository();
+    repository.setRecoveryScan({
+      candidates: [{
+        snapshotId: "100-2-0", documentId: "recovered", title: "Recovered workbook",
+        sourcePath: "original.tko", persistedRevision: 1, recoveryRevision: 3,
+        createdAtUnixMs: 100, pastRetentionAge: true,
+      }],
+      invalidEntries: 1,
+    });
+    const controller = controllerStub();
+    const restore = vi.fn().mockResolvedValue(true);
+    controller.restoreRecovery = restore;
+    const root = mount(repository, controller);
+    await vi.waitFor(() => expect(root.querySelector(".sheet-recovery-panel")).not.toBeNull());
+    expect(root.textContent).toContain("Recovered workbook");
+    expect(root.textContent).toContain("Older than 7 days");
+    const recover = Array.from(root.querySelectorAll("button")).find((button) => button.textContent?.trim() === "Recover");
+    expect(recover).toBeDefined();
+    recover!.click();
+    await vi.waitFor(() => expect(restore).toHaveBeenCalledWith("100-2-0"));
+    await vi.waitFor(() => expect(root.querySelector(".sheet-recovery-panel")).toBeNull());
+  });
+});

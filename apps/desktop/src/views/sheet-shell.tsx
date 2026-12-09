@@ -44,6 +44,7 @@ import { SheetFunctionsSidebar } from "./sheet-functions-sidebar";
 import { SheetFindBar } from "./sheet-find-bar";
 import type { SheetFindMatch } from "../tools/sheet-find.tool";
 import { SheetMenubar } from "./sheet-menubar";
+import { SheetRecoveryPanel } from "./sheet-recovery-panel";
 import { SheetPropertiesSidebar } from "./sheet-properties-sidebar";
 import { SuiteTitlebar } from "./suite-titlebar";
 import type {
@@ -86,6 +87,8 @@ export function SheetShell(props: SheetShellProps) {
   const [chartsOpen, setChartsOpen] = createSignal(false);
   const [queryOpen, setQueryOpen] = createSignal(false);
   const [findOpen, setFindOpen] = createSignal(false);
+  const [recoveryOpen, setRecoveryOpen] = createSignal(false);
+  let mounted = true;
   let findInput: HTMLInputElement | undefined;
   const [conditionalFormatOpen, setConditionalFormatOpen] = createSignal(false);
   const [conditionalMode, setConditionalMode] =
@@ -97,10 +100,15 @@ export function SheetShell(props: SheetShellProps) {
 
   onMount(() => {
     window.addEventListener("keydown", onShortcut);
-    void props.controller.initializeSession();
+    void props.controller.initializeSession().then(() => {
+      if (mounted && ((props.repository.recoveryScan()?.candidates.length ?? 0) > 0 || props.repository.recoveryError() !== null)) {
+        setRecoveryOpen(true);
+      }
+    });
   });
 
   onCleanup(() => {
+    mounted = false;
     window.removeEventListener("keydown", onShortcut);
   });
 
@@ -353,7 +361,7 @@ export function SheetShell(props: SheetShellProps) {
     formulaEditing() || (editingReference() !== null && editingDraft() !== editingBaseline());
 
   const canStepHistory = (redo: boolean): boolean =>
-    props.repository.status() !== "loading" &&
+    props.repository.status() !== "loading" && !recoveryOpen() &&
     !historyEditingActive() &&
     (redo ? props.repository.history().canRedo : props.repository.history().canUndo);
 
@@ -379,6 +387,9 @@ export function SheetShell(props: SheetShellProps) {
   };
 
   const onShortcut = (event: KeyboardEvent): void => {
+    if (recoveryOpen() || props.repository.recoveryBusy()) {
+      return;
+    }
     const action = props.controller.resolveKeyboardShortcut({
       key: event.key,
       ctrlKey: event.ctrlKey,
@@ -518,11 +529,28 @@ export function SheetShell(props: SheetShellProps) {
     }
   };
 
+  const openRecovery = async (): Promise<void> => {
+    if (editingReference() !== null || formulaEditing() || props.repository.recoveryBusy()) {
+      return;
+    }
+    setRecoveryOpen(true);
+    setFindOpen(false);
+    await props.controller.scanRecovery();
+  };
+
+  const restoreRecovery = async (snapshotId: string): Promise<void> => {
+    if (await props.controller.restoreRecovery(snapshotId)) {
+      setRecoveryOpen(false);
+      resetQueryControls();
+    }
+  };
+
   const openDocument = async (): Promise<void> => {
     if (editingReference() !== null || formulaEditing()) {
       return;
     }
     if (await props.controller.openDocument()) {
+      setRecoveryOpen(false);
       setFindOpen(false);
       resetQueryControls();
     }
@@ -694,6 +722,7 @@ export function SheetShell(props: SheetShellProps) {
       />
 
       <div class="sheet-command-area">
+        <Show when={!recoveryOpen()}>
         <SheetMenubar
           language={props.language}
           propertiesOpen={propertiesOpen()}
@@ -712,7 +741,8 @@ export function SheetShell(props: SheetShellProps) {
           onOpenDocument={() => void openDocument()}
           onSaveDocument={() => saveDocument()}
           onSaveAs={() => saveDocument(true)}
-          fileBusy={props.repository.status() === "loading" || editingReference() !== null || formulaEditing()}
+          onRecovery={() => void openRecovery()}
+          fileBusy={props.repository.status() === "loading" || props.repository.recoveryBusy() || recoveryOpen() || editingReference() !== null || formulaEditing()}
           hasDocument={props.repository.document() !== null}
           onFind={openFind}
           canUndo={canStepHistory(false)}
@@ -1065,10 +1095,20 @@ export function SheetShell(props: SheetShellProps) {
             {props.language.text("sheetEvaluatedValue")}: {evaluatedText()}
           </span>
         </div>
+        </Show>
       </div>
 
       <div class="sheet-body">
         <Switch>
+        <Match when={recoveryOpen()}>
+          <SheetRecoveryPanel
+            repository={props.repository}
+            language={props.language}
+            onRefresh={() => void props.controller.scanRecovery()}
+            onRestore={(id) => void restoreRecovery(id)}
+            onClose={() => setRecoveryOpen(false)}
+          />
+        </Match>
         <Match when={props.repository.document() !== null}>
           <main class="sheet-workspace">
             <table class="sheet-grid" aria-label={props.language.text("sheetGridLabel")}>
@@ -1256,7 +1296,7 @@ export function SheetShell(props: SheetShellProps) {
           </main>
         </Match>
         </Switch>
-        <Show when={propertiesOpen()}>
+        <Show when={!recoveryOpen() && propertiesOpen()}>
           <SheetPropertiesSidebar
             controller={props.controller}
             repository={props.repository}
@@ -1264,14 +1304,14 @@ export function SheetShell(props: SheetShellProps) {
             onClose={() => setPropertiesOpen(false)}
           />
         </Show>
-        <Show when={functionsOpen()}>
+        <Show when={!recoveryOpen() && functionsOpen()}>
           <SheetFunctionsSidebar
             language={props.language}
             onClose={() => setFunctionsOpen(false)}
             onInsertDraft={insertFunctionDraft}
           />
         </Show>
-        <Show when={chartsOpen()}>
+        <Show when={!recoveryOpen() && chartsOpen()}>
           <SheetChartsSidebar
             controller={props.controller}
             repository={props.repository}
@@ -1288,7 +1328,7 @@ export function SheetShell(props: SheetShellProps) {
               <button
                 type="button"
                 aria-pressed={activeWorksheet()?.id === worksheet.id}
-                disabled={props.repository.status() === "loading" || editingReference() !== null || formulaEditing()}
+                disabled={recoveryOpen() || props.repository.status() === "loading" || editingReference() !== null || formulaEditing()}
                 onClick={async () => {
                   if (await props.controller.selectWorksheet(worksheet.id)) {
                     setFindOpen(false);
@@ -1303,6 +1343,12 @@ export function SheetShell(props: SheetShellProps) {
         </nav>
       <footer class="sheet-statusbar">
         <span>{statusText()}</span>
+        <Show when={props.repository.autosaveError() !== null}>
+          <span role="alert">{props.language.text("autosaveRecoveryFailed")}: {props.repository.autosaveError()}</span>
+        </Show>
+        <Show when={props.repository.autosaveError() === null && props.repository.dirty() && props.repository.autosaveReceipt()?.revision === props.repository.document()?.revision && props.repository.autosaveReceipt() !== null}>
+          <span>{props.language.text("autosaveRecovery")}</span>
+        </Show>
         <span>
           {props.language.text("sheetSelectedCell")}: {props.repository.selection()?.reference ?? "-"}
         </span>
