@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/crates/turkuaz-office-writer/src/config/constants.rs
+// # 📄 Dosya Yolu: REPO_ROOT/crates/turkuaz-office-writer/src/config/constants.rs
 // # 📌 Amac: Writer domain varsayilanlarini ve magic string olmayan sabitleri tanimlar
 // # 📌 Modul - FileType: Writer - Rust
 // # Version: 0.2.0
@@ -20,14 +20,13 @@ pub const DEFAULT_PAGE_MARGIN_TWIPS: u32 = 1_440;
 pub const MIN_TABLE_DIMENSION: usize = 1;
 pub const MAX_TABLE_DIMENSION: usize = 100;
 pub const WRITER_DOCUMENT_KIND: &str = "writer";
-pub const TKO_FILE_EXTENSION: &str = "tko";
-pub const TKO_MANIFEST_ENTRY: &str = "manifest.yml";
+pub use turkuaz_office_core::config::constants::{
+    MAX_TKO_ARCHIVE_ENTRIES, MAX_TKO_CONTENT_BYTES, MAX_TKO_MANIFEST_BYTES, MAX_TKO_PACKAGE_BYTES,
+    TKO_MANIFEST_ENTRY,
+};
+pub const TKO_FILE_EXTENSION: &str = turkuaz_office_core::config::constants::NATIVE_DOCUMENT_EXTENSION;
 pub const TKO_WRITER_CONTENT_ENTRY: &str = "content/writer.yml";
-pub const MAX_TKO_ARCHIVE_ENTRIES: usize = 20;
-pub const MAX_TKO_MANIFEST_BYTES: u64 = 64 * 1024;
-pub const MAX_TKO_CONTENT_BYTES: u64 = 8 * 1024 * 1024;
 pub const MAX_TKO_ASSET_INDEX_BYTES: u64 = 64 * 1024;
-pub const MAX_TKO_PACKAGE_BYTES: u64 = 16 * 1024 * 1024;
 pub const MAX_WRITER_ASSETS: usize = 16;
 pub const MAX_WRITER_ASSET_BYTES: u64 = 8 * 1024 * 1024;
 pub const MAX_WRITER_ASSET_ID_LENGTH: usize = 128;

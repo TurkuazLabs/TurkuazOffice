@@ -1,4 +1,4 @@
-# 📄 Dosya Yolu: E:/Projects/TurkuazOffice/docs/05-roadmap/roadmap.md
+# 📄 Dosya Yolu: REPO_ROOT/docs/05-roadmap/roadmap.md
 # 📌 Amac: Turkuaz Office milestone sirasini ve roadmap deviation yasagini tanimlar
 # 📌 Modul - FileType: Docs - Markdown
 # Version: 0.3.1
@@ -185,6 +185,28 @@ Durum: Tamamlandi ve mevcut Desktop calisma agacinda aktiftir.
 - Gelismis formula/autofill/pivot ozellikleri.
 
 Bu kapsam disi maddeler sessizce R2'ye eklenmez. Yeni Sheet urun ozelligi gerekiyorsa once roadmap ve gerekirse ADR guncellenir.
+
+## Sheet native persistence - P1 (ardil gelistirme)
+
+Durum: Plan ve ortak Tool extraction adayi; runtime Open/Save henuz yok.
+
+- P1.1: TKO ZIP/YAML teknik araclarini Core'a tasima; Writer public yollarini,
+  byte kontratini ve mevcut testleri koruma.
+- P1.2: Ayni TKO container icinde `document_kind: sheet` ve
+  `content/sheet.yml` icin ayri schema DTO ve strict profile validation.
+  Canonical Sheet domain serde modeline baglanmaz. Hucreler, formula,
+  formatlar, tables, conditional formats ve charts kayipsiz round-trip
+  testinden gecmeden save acilmaz.
+- P1.3: Mevcut Desktop local safe-replace, fingerprint ve lock Tool
+  sinirlarini kullanarak Sheet file session, dirty guard ve revision
+  korumasini mevcut Sheet File akisina baglama.
+- P1.4: Save As, recovery/autosave, corruption, stale revision ve Windows/Linux
+  GUI acceptance. Writer TKO ve Web bridge regression kapilari korunur.
+
+Bu plan R2 tarihsel baseline kapsamini degistirmez. Yeni uzanti, ikinci
+container, sahte menu veya sessiz veri kaybi kabul edilmez. Persistence
+schema, eski/future schema ve bilinmeyen capability reddi P1.2'de
+ayri test edilir. Production version/merge/release onayi bu plandan ayri.
 
 ## R2.x - Sheet Productivity Extensions v0.5.0-v0.11.0
 

@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/crates/turkuaz-office-writer/tests/tko_package_tests.rs
+// # 📄 Dosya Yolu: REPO_ROOT/crates/turkuaz-office-writer/tests/tko_package_tests.rs
 // # 📌 Amac: TKO v1 ZIP+YAML serializer round-trip ve guvenlik sinirlarini regression testiyle kilitler
 // # 📌 Modul - FileType: Test - Rust
 // # Version: 0.2.0
@@ -393,4 +393,27 @@ fn tko_asset_index_missing_binary_entry_is_rejected() {
         TkoPackageService::deserialize(&modified),
         Err(TkoPackageError::MissingAssetEntry)
     ));
+}
+
+#[test]
+fn shared_tko_tools_preserve_writer_public_paths() {
+    use turkuaz_office_core::tools::tko_archive_tool::TkoArchiveTool as CoreArchive;
+    use turkuaz_office_core::tools::tko_yaml_tool::TkoYamlTool as CoreYaml;
+    use turkuaz_office_writer::tools::tko_yaml_tool::TkoYamlTool;
+
+    let manifest = vec!["writer".to_owned(), "sheet".to_owned()];
+    let bytes = CoreYaml::serialize(&manifest).expect("core yaml");
+    assert_eq!(
+        TkoYamlTool::serialize(&manifest).expect("writer yaml"),
+        bytes
+    );
+    let entries = [(TKO_MANIFEST_ENTRY, bytes.as_slice())];
+    let archive = CoreArchive::encode(&entries).expect("core archive");
+    let decoded = TkoArchiveTool::decode(&archive).expect("writer decode");
+    assert_eq!(decoded.get(TKO_MANIFEST_ENTRY), Some(&bytes));
+    let writer_archive = TkoArchiveTool::encode(&entries).expect("writer archive");
+    assert_eq!(
+        CoreArchive::decode(&writer_archive).expect("core decode"),
+        decoded
+    );
 }
