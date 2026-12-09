@@ -1,0 +1,17 @@
+# Dosya Yolu: REPO_ROOT/crates/turkuaz-office-pdf/Cargo.toml
+# Amac: Bagimsiz PDF crate'ini workspace'e baglar
+# Modul - FileType: Config - TOML
+# Version: 0.1.0
+# Aciklama: Sinirli PDF byte ingress ve envelope preflight
+# Bagimli Oldugu Katman: Config
+
+[package]
+name = "turkuaz-office-pdf"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
