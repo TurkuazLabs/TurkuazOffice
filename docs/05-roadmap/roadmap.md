@@ -316,6 +316,17 @@ unknown raw payload UI/attribute'a aktarilmaz. Native error contract
 ve repository state degismez. Writer/localization disi scope yok.
 Coverage test, frontend build ve platform acceptance ayridir.
 
+P1.10g: Community Preview ayni build binary uzerinde Linux native
+WebView (tauri-driver pinned 2.2.0, Xvfb) ve Windows native pencere
+launch smoke kapisi calistirir. Linux UI cell edit, canonical undo/redo,
+periodic autosave disk pair ve restart restore gercek WebView'da
+dogrulanir; SHA-256, commit, JSON report, screenshot ve log artifact
+olarak saklanir. Windows launch sadece process/window/EXE hash kaniti;
+Windows full UI, native file picker, actual installer/uninstall,
+dirty shutdown ve crash owner policy acceptance yerine gecmez.
+Sonuc ancak exact candidate CI tamamlaninca PASS olur. Kabul matrisi:
+docs/07-quality/sheet-native-platform-acceptance.md.
+
 Bu plan R2 tarihsel baseline kapsamini degistirmez. Yeni uzanti, ikinci
 container, sahte menu veya sessiz veri kaybi kabul edilmez. Persistence
 schema, eski/future schema ve bilinmeyen capability reddi P1.2'de

@@ -1,7 +1,7 @@
-# 📄 Dosya Yolu: E:/Projects/TurkuazOffice/.github/workflows/community-preview.yml
+# 📄 Dosya Yolu: REPO_ROOT/.github/workflows/community-preview.yml
 # 📌 Amac: Community Writer Preview icin Windows raw EXE ve Linux DEB/AppImage paketlerini gercek CI runner'larinda uretir
 # 📌 Modul - FileType: Config - YAML
-# Version: 0.3.5
+# Version: 0.3.6
 # Aciklama: Pull request ve manuel calistirmalarda TurkuazInstaller icin ham EXE, SHA-256 checksum ve GitHub Actions artifactlari uretir
 # Bagimli Oldugu Katman: CI | Distribution
 
@@ -145,6 +145,18 @@ jobs:
             dist/turkuaz-installer/SHA256SUMS.txt
           if-no-files-found: error
 
+      - name: Windows native Sheet launch smoke
+        shell: pwsh
+        run: ./tools/test-sheet-native-launch.ps1 -Application target/release/turkuaz-office-desktop.exe -Evidence dist/sheet-native-launch
+
+      - name: Upload Windows runtime evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: turkuaz-office-sheet-windows-launch
+          path: dist/sheet-native-launch/
+          if-no-files-found: warn
+
   linux-preview:
     name: Linux DEB AppImage preview
     runs-on: ubuntu-latest
@@ -201,3 +213,25 @@ jobs:
             target/release/bundle/appimage/*.AppImage
             target/release/bundle/SHA256SUMS.txt
           if-no-files-found: error
+
+      - name: Install native WebView test driver
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y webkit2gtk-driver xvfb xauth
+          cargo install tauri-driver --version 2.2.0 --locked
+
+      - name: Linux native Sheet UI and restart recovery smoke
+        shell: bash
+        run: |
+          python3 -m py_compile tools/test-sheet-native-webview.py
+          xvfb-run -a --server-args="-screen 0 1600x1000x24" python3 tools/test-sheet-native-webview.py \
+            --application target/release/turkuaz-office-desktop \
+            --evidence dist/sheet-native-webview
+
+      - name: Upload Linux runtime evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: turkuaz-office-sheet-linux-webview
+          path: dist/sheet-native-webview/
+          if-no-files-found: warn
