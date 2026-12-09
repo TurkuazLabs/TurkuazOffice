@@ -6,7 +6,7 @@
 // Bagimli Oldugu Katman: Service -> Repo -> Tool
 
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use turkuaz_office_core::config::constants::DEFAULT_DOCUMENT_TITLE;
 use turkuaz_office_core::{DocumentId, DocumentSchemaVersion};
@@ -18,6 +18,7 @@ use crate::config::constants::{
     MAX_SHEET_ROWS,
 };
 use crate::repositories::sheet_document_repository::SheetDocumentRepository;
+use crate::services::sheet_history_service::{SheetEdit, SheetHistory};
 use crate::services::sheet_tko_service::{SheetTkoPackageError, SheetTkoPackageService};
 use crate::services::sheet_types::{
     Cell, CellAddress, CellFormat, CellValue, ChartDataPoint, ChartId, ChartType,
@@ -36,6 +37,10 @@ use crate::tools::sheet_id_tool::SheetIdTool;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SheetError {
     DocumentNotFound,
+    RevisionConflict,
+    RevisionExhausted,
+    NothingToUndo,
+    NothingToRedo,
     WorksheetNotFound,
     InvalidCellReference,
     CellOutOfBounds,
@@ -74,6 +79,7 @@ where
 {
     repository: R,
     id_tool: I,
+    histories: HashMap<DocumentId, SheetHistory>,
 }
 
 impl<R, I> SheetService<R, I>
@@ -85,6 +91,7 @@ where
         Self {
             repository,
             id_tool,
+            histories: HashMap::new(),
         }
     }
 
@@ -134,10 +141,85 @@ where
 
     pub fn close_document(&mut self, id: &DocumentId) {
         self.repository.remove(id);
+        self.histories.remove(id);
     }
 
     pub fn get_document(&self, id: &DocumentId) -> Option<SheetDocument> {
         self.repository.find(id)
+    }
+
+    fn commit_edit(
+        &mut self,
+        mut document: SheetDocument,
+        inverse: SheetEdit,
+    ) -> Result<SheetDocument, SheetError> {
+        document.revision = document
+            .revision
+            .checked_add(1)
+            .ok_or(SheetError::RevisionExhausted)?;
+        self.histories
+            .entry(document.id.clone())
+            .or_default()
+            .record(inverse);
+        self.repository.save(document.clone());
+        Ok(document)
+    }
+
+    pub fn history_availability(&self, id: &DocumentId) -> Result<(bool, bool), SheetError> {
+        if self.repository.find(id).is_none() {
+            return Err(SheetError::DocumentNotFound);
+        }
+        Ok(self
+            .histories
+            .get(id)
+            .map_or((false, false), SheetHistory::availability))
+    }
+
+    pub fn undo(
+        &mut self,
+        id: &DocumentId,
+        expected_revision: u64,
+    ) -> Result<SheetDocument, SheetError> {
+        self.history_step(id, expected_revision, false)
+    }
+
+    pub fn redo(
+        &mut self,
+        id: &DocumentId,
+        expected_revision: u64,
+    ) -> Result<SheetDocument, SheetError> {
+        self.history_step(id, expected_revision, true)
+    }
+
+    fn history_step(
+        &mut self,
+        id: &DocumentId,
+        expected_revision: u64,
+        redo: bool,
+    ) -> Result<SheetDocument, SheetError> {
+        let mut document = self
+            .repository
+            .find(id)
+            .ok_or(SheetError::DocumentNotFound)?;
+        if document.revision != expected_revision {
+            return Err(SheetError::RevisionConflict);
+        }
+        let revision = document
+            .revision
+            .checked_add(1)
+            .ok_or(SheetError::RevisionExhausted)?;
+        let empty = if redo {
+            SheetError::NothingToRedo
+        } else {
+            SheetError::NothingToUndo
+        };
+        self.histories
+            .get_mut(id)
+            .ok_or(empty)?
+            .step(&mut document, redo)?;
+        document.revision = revision;
+        self.repository.save(document.clone());
+        Ok(document)
     }
 
     pub fn set_cell_by_a1(
@@ -194,10 +276,11 @@ where
             return Ok(document);
         }
 
-        worksheet.cells.insert(address, value);
-        document.revision = document.revision.saturating_add(1);
-        self.repository.save(document.clone());
-        Ok(document)
+        let previous = worksheet.cells.insert(address, value);
+        self.commit_edit(
+            document,
+            SheetEdit::Cell(worksheet_id.clone(), address, previous),
+        )
     }
 
     pub fn clear_cell_by_a1(
@@ -228,9 +311,11 @@ where
             .find(|worksheet| &worksheet.id == worksheet_id)
             .ok_or(SheetError::WorksheetNotFound)?;
 
-        if worksheet.cells.remove(&address).is_some() {
-            document.revision = document.revision.saturating_add(1);
-            self.repository.save(document.clone());
+        if let Some(previous) = worksheet.cells.remove(&address) {
+            return self.commit_edit(
+                document,
+                SheetEdit::Cell(worksheet_id.clone(), address, Some(previous)),
+            );
         }
         Ok(document)
     }
@@ -349,6 +434,16 @@ where
             return Ok(document);
         }
 
+        let inverse = SheetEdit::Format(
+            worksheet_id.clone(),
+            address,
+            document
+                .cell_formats
+                .get(worksheet_id)
+                .and_then(|formats| formats.get(&address))
+                .copied(),
+            document.cell_formats.contains_key(worksheet_id),
+        );
         if format == CellFormat::default() {
             let remove_worksheet_entry =
                 if let Some(formats) = document.cell_formats.get_mut(worksheet_id) {
@@ -368,9 +463,7 @@ where
                 .insert(address, format);
         }
 
-        document.revision = document.revision.saturating_add(1);
-        self.repository.save(document.clone());
-        Ok(document)
+        self.commit_edit(document, inverse)
     }
 
     pub fn cell_format_by_a1(
@@ -447,10 +540,9 @@ where
             name: Self::next_table_name(&document),
             range,
         };
+        let inverse = SheetEdit::Table(table.id.clone(), None);
         document.tables.insert(table.id.clone(), table);
-        document.revision = document.revision.saturating_add(1);
-        self.repository.save(document.clone());
-        Ok(document)
+        self.commit_edit(document, inverse)
     }
 
     pub fn remove_table(
@@ -462,13 +554,11 @@ where
             .repository
             .find(document_id)
             .ok_or(SheetError::DocumentNotFound)?;
-        if document.tables.remove(table_id).is_none() {
-            return Err(SheetError::TableNotFound);
-        }
-
-        document.revision = document.revision.saturating_add(1);
-        self.repository.save(document.clone());
-        Ok(document)
+        let previous = document
+            .tables
+            .remove(table_id)
+            .ok_or(SheetError::TableNotFound)?;
+        self.commit_edit(document, SheetEdit::Table(table_id.clone(), Some(previous)))
     }
 
     pub fn create_conditional_format(
@@ -518,10 +608,9 @@ where
             style,
             priority,
         };
+        let inverse = SheetEdit::Rule(rule.id.clone(), None);
         document.conditional_formats.insert(rule.id.clone(), rule);
-        document.revision = document.revision.saturating_add(1);
-        self.repository.save(document.clone());
-        Ok(document)
+        self.commit_edit(document, inverse)
     }
 
     pub fn remove_conditional_format(
@@ -533,13 +622,11 @@ where
             .repository
             .find(document_id)
             .ok_or(SheetError::DocumentNotFound)?;
-        if document.conditional_formats.remove(rule_id).is_none() {
-            return Err(SheetError::ConditionalFormatRuleNotFound);
-        }
-
-        document.revision = document.revision.saturating_add(1);
-        self.repository.save(document.clone());
-        Ok(document)
+        let previous = document
+            .conditional_formats
+            .remove(rule_id)
+            .ok_or(SheetError::ConditionalFormatRuleNotFound)?;
+        self.commit_edit(document, SheetEdit::Rule(rule_id.clone(), Some(previous)))
     }
 
     pub fn conditional_format_matches(
@@ -767,10 +854,9 @@ where
             category_column,
             value_column,
         };
+        let inverse = SheetEdit::Chart(chart.id.clone(), None);
         document.charts.insert(chart.id.clone(), chart);
-        document.revision = document.revision.saturating_add(1);
-        self.repository.save(document.clone());
-        Ok(document)
+        self.commit_edit(document, inverse)
     }
 
     pub fn remove_chart(
@@ -782,12 +868,11 @@ where
             .repository
             .find(document_id)
             .ok_or(SheetError::DocumentNotFound)?;
-        if document.charts.remove(chart_id).is_none() {
-            return Err(SheetError::ChartNotFound);
-        }
-        document.revision = document.revision.saturating_add(1);
-        self.repository.save(document.clone());
-        Ok(document)
+        let previous = document
+            .charts
+            .remove(chart_id)
+            .ok_or(SheetError::ChartNotFound)?;
+        self.commit_edit(document, SheetEdit::Chart(chart_id.clone(), Some(previous)))
     }
 
     pub fn chart_data(

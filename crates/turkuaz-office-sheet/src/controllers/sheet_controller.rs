@@ -60,6 +60,31 @@ where
             .map(SheetDocumentView::from)
     }
 
+    pub fn history_availability(&self, document_id: &str) -> Result<(bool, bool), SheetError> {
+        self.service
+            .history_availability(&DocumentId::new(document_id))
+    }
+
+    pub fn undo(
+        &mut self,
+        document_id: &str,
+        expected_revision: u64,
+    ) -> Result<SheetDocumentView, SheetError> {
+        self.service
+            .undo(&DocumentId::new(document_id), expected_revision)
+            .map(SheetDocumentView::from)
+    }
+
+    pub fn redo(
+        &mut self,
+        document_id: &str,
+        expected_revision: u64,
+    ) -> Result<SheetDocumentView, SheetError> {
+        self.service
+            .redo(&DocumentId::new(document_id), expected_revision)
+            .map(SheetDocumentView::from)
+    }
+
     pub fn set_cell_a1(
         &mut self,
         document_id: &str,

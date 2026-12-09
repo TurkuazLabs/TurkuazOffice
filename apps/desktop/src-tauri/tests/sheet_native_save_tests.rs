@@ -7,6 +7,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use turkuaz_office_desktop_lib::services::sheet_desktop_service::SheetDesktopService;
@@ -22,7 +23,12 @@ impl TempDirectory {
             .duration_since(UNIX_EPOCH)
             .expect("clock")
             .as_nanos();
-        let path = std::env::temp_dir().join(format!("sheet-save-{}-{token}", std::process::id()));
+        static NEXT_DIRECTORY: AtomicU64 = AtomicU64::new(0);
+        let sequence = NEXT_DIRECTORY.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!(
+            "sheet-save-{}-{token}-{sequence}",
+            std::process::id()
+        ));
         fs::create_dir(&path).expect("directory");
         Self(path)
     }

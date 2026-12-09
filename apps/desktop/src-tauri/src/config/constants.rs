@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src-tauri/src/config/constants.rs
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/config/constants.rs
 // # 📌 Amac: Desktop Rust shell error code ve state sabitlerini merkezi tutar
 // # 📌 Modul - FileType: Config - Rust
 // # Version: 0.8.0
@@ -34,6 +34,10 @@ pub const ERROR_RECENT_FILES_WRITE_FAILED: &str = "writer.recent_files_write_fai
 pub const ERROR_RECENT_FILES_INVALID: &str = "writer.recent_files_invalid";
 
 pub const ERROR_SHEET_DOCUMENT_NOT_FOUND: &str = "sheet.document_not_found";
+pub const ERROR_SHEET_REVISION_CONFLICT: &str = "sheet.revision_conflict";
+pub const ERROR_SHEET_REVISION_EXHAUSTED: &str = "sheet.revision_exhausted";
+pub const ERROR_SHEET_NOTHING_TO_UNDO: &str = "sheet.nothing_to_undo";
+pub const ERROR_SHEET_NOTHING_TO_REDO: &str = "sheet.nothing_to_redo";
 pub const ERROR_SHEET_WORKSHEET_NOT_FOUND: &str = "sheet.worksheet_not_found";
 pub const ERROR_SHEET_INVALID_CELL_REFERENCE: &str = "sheet.invalid_cell_reference";
 pub const ERROR_SHEET_CELL_TEXT_TOO_LONG: &str = "sheet.cell_text_too_long";

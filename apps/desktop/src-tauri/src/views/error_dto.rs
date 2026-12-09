@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src-tauri/src/views/error_dto.rs
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/views/error_dto.rs
 // # 📌 Amac: Desktop backend hatalarini Tauri frontend icin stabil error code DTO'suna map eder
 // # 📌 Modul - FileType: View - Rust
 // # Version: 0.8.0
@@ -57,10 +57,19 @@ impl DesktopErrorDto {
     }
 }
 
+use crate::config::constants::{
+    ERROR_SHEET_NOTHING_TO_REDO, ERROR_SHEET_NOTHING_TO_UNDO, ERROR_SHEET_REVISION_CONFLICT,
+    ERROR_SHEET_REVISION_EXHAUSTED,
+};
+
 impl From<SheetError> for DesktopErrorDto {
     fn from(error: SheetError) -> Self {
         match error {
             SheetError::DocumentNotFound => Self::new(ERROR_SHEET_DOCUMENT_NOT_FOUND),
+            SheetError::RevisionConflict => Self::new(ERROR_SHEET_REVISION_CONFLICT),
+            SheetError::RevisionExhausted => Self::new(ERROR_SHEET_REVISION_EXHAUSTED),
+            SheetError::NothingToUndo => Self::new(ERROR_SHEET_NOTHING_TO_UNDO),
+            SheetError::NothingToRedo => Self::new(ERROR_SHEET_NOTHING_TO_REDO),
             SheetError::WorksheetNotFound => Self::new(ERROR_SHEET_WORKSHEET_NOT_FOUND),
             SheetError::InvalidCellReference | SheetError::CellOutOfBounds => {
                 Self::new(ERROR_SHEET_INVALID_CELL_REFERENCE)

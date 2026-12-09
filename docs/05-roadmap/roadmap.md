@@ -221,6 +221,16 @@ kontrolu yapar; dirty belge sadece explicit discard ile kapatilir.
 Crash sonrasi kalan sidecar otomatik silinmez. UI dirty guard, session
 routing, recovery ve platform kabul testleri ayri kapilardir.
 
+P1.7: Canonical undo/redo session history, workbook snapshot yerine cell,
+format, table, conditional rule ve chart icin tersinir delta kullanir.
+Belge basina en fazla 100 kayit; yeni mutation redo dalini temizler.
+No-op ve validation failure history/revision degistirmez. Undo/redo
+expected revision kontrol eder ve yeni monotonic revision uretir.
+Revision overflow fail-closed. Close/reopen history'yi temizler; TKO
+schema/history persistence degismez. Dirty-state saved revision
+karsilastirmasi konservatif kalir. Desktop backend API var; IPC,
+keyboard, ribbon ve GUI acceptance sonraki kapidir.
+
 Bu plan R2 tarihsel baseline kapsamini degistirmez. Yeni uzanti, ikinci
 container, sahte menu veya sessiz veri kaybi kabul edilmez. Persistence
 schema, eski/future schema ve bilinmeyen capability reddi P1.2'de

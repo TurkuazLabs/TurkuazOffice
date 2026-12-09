@@ -140,6 +140,26 @@ impl SheetDesktopService {
             .ok_or(SheetError::DocumentNotFound)
     }
 
+    pub fn history_availability(&self, document_id: &str) -> Result<(bool, bool), SheetError> {
+        self.controller.history_availability(document_id)
+    }
+
+    pub fn undo(
+        &mut self,
+        document_id: &str,
+        expected_revision: u64,
+    ) -> Result<SheetDocumentView, SheetError> {
+        self.controller.undo(document_id, expected_revision)
+    }
+
+    pub fn redo(
+        &mut self,
+        document_id: &str,
+        expected_revision: u64,
+    ) -> Result<SheetDocumentView, SheetError> {
+        self.controller.redo(document_id, expected_revision)
+    }
+
     pub fn set_text(
         &mut self,
         document_id: &str,

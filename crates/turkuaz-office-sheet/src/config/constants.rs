@@ -47,3 +47,6 @@ pub const SHEET_TKO_FORMAT_VERSION: u32 = 1;
 pub const MAX_SHEET_TKO_WORKSHEETS: usize = 256;
 pub const MAX_SHEET_TKO_TABLES: usize = 1_024;
 pub const MAX_SHEET_TKO_CHARTS: usize = 1_024;
+
+// Session-only inverse edits; no full workbook snapshots retained.
+pub const MAX_SHEET_HISTORY_ENTRIES: usize = 100;
