@@ -1,7 +1,7 @@
 # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/.github/workflows/community-preview.yml
 # 📌 Amac: Community Writer Preview icin Windows raw EXE ve Linux DEB/AppImage paketlerini gercek CI runner'larinda uretir
 # 📌 Modul - FileType: Config - YAML
-# Version: 0.3.5
+# Version: 0.3.6
 # Aciklama: Pull request ve manuel calistirmalarda TurkuazInstaller icin ham EXE, SHA-256 checksum ve GitHub Actions artifactlari uretir
 # Bagimli Oldugu Katman: CI | Distribution
 
@@ -122,7 +122,9 @@ jobs:
           $payload = Join-Path $out 'payload'
           New-Item -ItemType Directory -Path $payload -Force | Out-Null
           Copy-Item -LiteralPath (Join-Path $source 'turkuaz-office-desktop.exe') -Destination (Join-Path $payload 'turkuaz-office-desktop.exe')
-          & $cli build-package --package-id com.turkuazlabs.office --version 0.3.1 --source $payload --output (Join-Path $out 'TurkuazOffice.tzpkg') --executable turkuaz-office-desktop.exe
+          $version = [string](Get-Content -LiteralPath 'apps/desktop/package.json' -Raw | ConvertFrom-Json).version
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid Office version.' }
+          & $cli build-package --package-id com.turkuazlabs.office --version $version --source $payload --output (Join-Path $out 'TurkuazOffice.tzpkg') --executable turkuaz-office-desktop.exe
           if ($LASTEXITCODE -ne 0) { throw 'TurkuazInstaller build-package failed.' }
           & $cli build-native-setup --stub 'turkuaz-installer-source/rust/target/release/turkuaz-installer-studio.exe' --package (Join-Path $out 'TurkuazOffice.tzpkg') --output (Join-Path $out 'TurkuazOffice-Setup.exe')
           if ($LASTEXITCODE -ne 0) { throw 'TurkuazInstaller build-native-setup failed.' }
@@ -135,6 +137,68 @@ jobs:
           }
           $hashes | Set-Content -LiteralPath (Join-Path $out 'SHA256SUMS.txt') -Encoding ascii
 
+      # @dev-id TO-TI-EVIDENCE-003
+      - name: Verify native package and record unsigned provenance
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = 'dist/turkuaz-installer'
+          $package = Join-Path $out 'TurkuazOffice.tzpkg'
+          $setup = Join-Path $out 'TurkuazOffice-Setup.exe'
+          $source = 'dist/turkuaz-installer-payload/turkuaz-office-desktop.exe'
+          $version = [string](Get-Content -LiteralPath 'apps/desktop/package.json' -Raw | ConvertFrom-Json).version
+          $sourceHash = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant()
+          $archive = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path -LiteralPath $package).Path)
+          try {
+            $files = @($archive.Entries | Where-Object { -not $_.FullName.EndsWith('/') })
+            $dirs = @($archive.Entries | Where-Object { $_.FullName.EndsWith('/') })
+            if ($files.Count -ne 2 -or $dirs.Count -gt 1 -or @($dirs | Where-Object { $_.FullName -cne 'payload/' }).Count -ne 0) {
+              throw 'Unexpected native package inventory.'
+            }
+            $meta = $archive.GetEntry('turkuaz-package.json')
+            $exe = $archive.GetEntry('payload/turkuaz-office-desktop.exe')
+            if ($null -eq $meta -or $null -eq $exe -or $meta.Length -le 0 -or $meta.Length -gt 65536) {
+              throw 'Missing or invalid package metadata/entry point.'
+            }
+            $reader = [System.IO.StreamReader]::new($meta.Open())
+            try { $model = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+            if ($model.formatVersion -ne 2 -or $model.packageId -cne 'com.turkuazlabs.office' -or
+                $model.version -cne $version -or $model.entryPoint -cne 'turkuaz-office-desktop.exe') {
+              throw 'Native package identity, version or entry point mismatch.'
+            }
+            if ($exe.Length -ne (Get-Item -LiteralPath $source).Length) { throw 'Packaged EXE size mismatch.' }
+            $stream = $exe.Open()
+            try { $embeddedHash = [Convert]::ToHexString([System.Security.Cryptography.SHA256]::HashData($stream)).ToLowerInvariant() } finally { $stream.Dispose() }
+            if ($embeddedHash -cne $sourceHash) { throw 'Packaged EXE SHA-256 mismatch.' }
+          } finally { $archive.Dispose() }
+          $officeCommit = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $officeCommit -cnotmatch '^[0-9a-f]{40}$') { throw 'Cannot resolve Office checkout SHA.' }
+          $installerCommit = git -C turkuaz-installer-source rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $installerCommit -cne '10101dee8b6efe4775f5cf72aa05f3a3da934bfa') { throw 'Installer checkout pin mismatch.' }
+          $locks = [ordered]@{}
+          foreach ($lock in @('Cargo.lock', 'apps/desktop/package-lock.json')) {
+            git ls-files --error-unmatch -- $lock 2>$null | Out-Null
+            $tracked = $LASTEXITCODE -eq 0
+            $locks[$lock] = [ordered]@{ tracked = $tracked; sha256 = if ($tracked) { (Get-FileHash -LiteralPath $lock -Algorithm SHA256).Hash.ToLowerInvariant() } else { $null } }
+          }
+          $outputs = foreach ($file in @($package, $setup)) {
+            $item = Get-Item -LiteralPath $file
+            [ordered]@{ name = $item.Name; size_bytes = $item.Length; sha256 = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant() }
+          }
+          $provenance = [ordered]@{
+            schema_version = 1; channel = 'unsigned-ci-preview'; production_approved = $false
+            package_id = 'com.turkuazlabs.office'; version = $version
+            office_commit = $officeCommit; installer_commit = $installerCommit; installer_version = '0.2.24'
+            ci_run_id = $env:GITHUB_RUN_ID; ci_run_attempt = $env:GITHUB_RUN_ATTEMPT; runner_arch = $env:RUNNER_ARCH
+            payload_sha256 = $sourceHash; tracked_dependency_locks = $locks; outputs = @($outputs)
+            archive_inventory_verified = $true; installer_runtime_verified = $false
+          }
+          $provenancePath = Join-Path $out 'BUILD_PROVENANCE.json'
+          $provenance | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $provenancePath -Encoding utf8
+          $provenanceHash = (Get-FileHash -LiteralPath $provenancePath -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$provenanceHash  BUILD_PROVENANCE.json" | Add-Content -LiteralPath (Join-Path $out 'SHA256SUMS.txt') -Encoding ascii
+          Write-Host 'OFFICE_NATIVE_PACKAGE_INVENTORY_OK'
+
       - name: Upload TurkuazInstaller Windows setup
         uses: actions/upload-artifact@v4
         with:
@@ -143,6 +207,7 @@ jobs:
             dist/turkuaz-installer/TurkuazOffice.tzpkg
             dist/turkuaz-installer/TurkuazOffice-Setup.exe
             dist/turkuaz-installer/SHA256SUMS.txt
+            dist/turkuaz-installer/BUILD_PROVENANCE.json
           if-no-files-found: error
 
   linux-preview:
