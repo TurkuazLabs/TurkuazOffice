@@ -43,6 +43,9 @@ import type {
 
 export class SheetSessionService {
   private mutationQueue: Promise<void> = Promise.resolve();
+  private pendingOperations = 0;
+  private operationGeneration = 0;
+  private closeConfirmationPending = false;
   private rowQueryGeneration = 0;
   private rangeSummaryGeneration = 0;
   private conditionalFormatGeneration = 0;
@@ -72,6 +75,57 @@ export class SheetSessionService {
     }
   }
 
+  public async canCloseApplication(): Promise<boolean> {
+    // Reject repeated close requests and in-flight native writes; do not interrupt the queue.
+    if (this.closeConfirmationPending) {
+      return false;
+    }
+    this.closeConfirmationPending = true;
+    this.repository.setCloseError(null);
+    try {
+      if (this.pendingOperations > 0 || this.repository.recoveryBusy()) {
+        this.repository.setCloseError(ERROR_CODES.sheetCloseBusy);
+        return false;
+      }
+      if (!this.repository.dirty() && !this.repository.pendingDraft()) {
+        return true;
+      }
+      const generation = this.operationGeneration;
+      const document = this.repository.document();
+      const draft = this.repository.pendingDraft();
+      const confirmed = await this.fileDialogTool.confirmDiscard(
+        this.language.text("sheetCloseUnsavedMessage"),
+        this.language.text("unsavedChangesTitle"),
+      );
+      // A modal can trigger blur/commit. Revalidate after the dialog.
+      if (!confirmed) {
+        return false;
+      }
+      const unchanged = this.pendingOperations === 0 &&
+        generation === this.operationGeneration &&
+        this.repository.document() === document &&
+        this.repository.pendingDraft() === draft;
+      if (!unchanged) {
+        this.repository.setCloseError(ERROR_CODES.sheetCloseBusy);
+      }
+      return unchanged;
+    } catch (error: unknown) {
+      this.repository.setCloseError(this.errorCode(error));
+      return false;
+    } finally {
+      this.closeConfirmationPending = false;
+    }
+  }
+
+  public canLeaveSheetView(): boolean {
+    this.repository.setCloseError(null);
+    if (this.pendingOperations > 0 || this.repository.pendingDraft() || this.repository.recoveryBusy()) {
+      this.repository.setCloseError(ERROR_CODES.sheetCloseBusy);
+      return false;
+    }
+    return true;
+  }
+
   public startAutosave(): () => void {
     if (this.autosaveTimer !== null) {
       return () => undefined;
@@ -88,7 +142,7 @@ export class SheetSessionService {
 
   public autosaveTick(): Promise<void> {
     const id = this.repository.document()?.id;
-    if (id === undefined || !this.repository.dirty() || this.autosavePending) {
+    if (id === undefined || !this.repository.dirty() || this.autosavePending || this.closeConfirmationPending) {
       return Promise.resolve();
     }
     this.autosavePending = true;
@@ -1239,7 +1293,11 @@ export class SheetSessionService {
   }
 
   private enqueue<T>(operation: () => Promise<T>): Promise<T> {
-    const next = this.mutationQueue.then(operation, operation);
+    this.pendingOperations += 1;
+    this.operationGeneration += 1;
+    const next = this.mutationQueue.then(operation, operation).finally(() => {
+      this.pendingOperations -= 1;
+    });
     this.mutationQueue = next.then(
       () => undefined,
       () => undefined,

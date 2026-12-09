@@ -1,7 +1,7 @@
 # 📄 Dosya Yolu: REPO_ROOT/.github/workflows/community-preview.yml
 # 📌 Amac: Community Writer Preview icin Windows raw EXE ve Linux DEB/AppImage paketlerini gercek CI runner'larinda uretir
 # 📌 Modul - FileType: Config - YAML
-# Version: 0.3.6
+# Version: 0.3.7
 # Aciklama: Pull request ve manuel calistirmalarda TurkuazInstaller icin ham EXE, SHA-256 checksum ve GitHub Actions artifactlari uretir
 # Bagimli Oldugu Katman: CI | Distribution
 
@@ -217,7 +217,14 @@ jobs:
       - name: Install native WebView test driver
         run: |
           sudo apt-get update
-          sudo apt-get install -y webkit2gtk-driver xvfb xauth
+          . /etc/os-release
+          case "${VERSION_ID}" in
+            24.04) driver_package=webkit2gtk-driver ;;
+            26.04) driver_package=webkitgtk-webdriver ;;
+            *) echo "Unsupported Ubuntu version for native WebView smoke: ${VERSION_ID}" >&2; exit 1 ;;
+          esac
+          sudo apt-get install -y "$driver_package" xvfb xauth
+          command -v WebKitWebDriver
           cargo install tauri-driver --version 2.2.0 --locked
 
       - name: Linux native Sheet UI and restart recovery smoke

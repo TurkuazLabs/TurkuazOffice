@@ -73,6 +73,7 @@ function controllerStub(): SheetController {
 function mount(
   repository: SheetSessionRepository,
   controller: SheetController = controllerStub(),
+  onHome?: () => void,
 ): HTMLElement {
   const root = document.createElement("div");
   document.body.append(root);
@@ -82,6 +83,7 @@ function mount(
         controller={controller}
         repository={repository}
         language={new LanguageService("en-US")}
+        onHome={onHome}
       />
     ),
     root,
@@ -788,4 +790,51 @@ describe("Sheet localized errors", () => {
     expect(root.querySelector('[data-error-code="sheet.file_write_failed"]')).not.toBeNull();
     expect(repository.dirty()).toBe(true);
   });
+});
+
+
+describe("Sheet editor draft close protection", () => {
+  it("tracks a changed grid draft without changing canonical dirty state", async () => {
+    const repository = new SheetSessionRepository();
+    repository.setDocument(DOCUMENT);
+    const controller = controllerStub();
+    const resolver = new SheetKeyboardShortcutService();
+    controller.resolveKeyboardShortcut = (input) => resolver.resolve(input);
+    const root = mount(repository, controller);
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="A1"]')!;
+    input.focus();
+    input.value = "pending draft";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await vi.waitFor(() => expect(repository.pendingDraft()).toBe(true));
+    expect(repository.dirty()).toBe(false);
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await vi.waitFor(() => expect(repository.pendingDraft()).toBe(false));
+  });
+
+  it("does not leave the Sheet view when its controller vetoes the transition", () => {
+    const repository = new SheetSessionRepository();
+    repository.setDocument(DOCUMENT);
+    const controller = controllerStub();
+    controller.canLeaveSheetView = () => false;
+    const home = vi.fn();
+    const root = mount(repository, controller, home);
+    const button = root.querySelector<HTMLButtonElement>(".office-titlebar__home")!;
+    button.click();
+    expect(home).not.toHaveBeenCalled();
+    controller.canLeaveSheetView = () => true;
+    button.click();
+    expect(home).toHaveBeenCalledTimes(1);
+  });
+});
+
+
+it("shows the close warning without replacing the native operation status", () => {
+  const repository = new SheetSessionRepository();
+  repository.setDocument(DOCUMENT);
+  repository.setCloseError(ERROR_CODES.sheetCloseBusy);
+  repository.setLoading();
+  const root = mount(repository);
+  expect(root.querySelector('[data-error-code="sheet.close_busy"]')?.textContent).toContain("A document operation");
+  expect(repository.status()).toBe("loading");
+  expect(repository.errorCode()).toBeNull();
 });

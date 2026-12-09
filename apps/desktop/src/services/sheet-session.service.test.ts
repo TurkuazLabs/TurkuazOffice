@@ -1307,3 +1307,80 @@ describe("Sheet autosave and recovery integration", () => {
     }
   });
 });
+
+
+describe("Sheet application close guard", () => {
+  it("allows clean sessions and requires explicit confirmation for unsaved content", async () => {
+    const repository = new SheetSessionRepository();
+    const tool = toolWithCalls([]);
+    let approved = false;
+    let prompts = 0;
+    const service = createService(repository, tool, async () => { prompts += 1; return approved; });
+    expect(await service.canCloseApplication()).toBe(true);
+    repository.setDocument(DOCUMENT);
+    expect(await service.canCloseApplication()).toBe(true);
+    expect(prompts).toBe(0);
+    repository.markDirty();
+    expect(await service.canCloseApplication()).toBe(false);
+    expect(repository.dirty()).toBe(true);
+    approved = true;
+    expect(await service.canCloseApplication()).toBe(true);
+    expect(prompts).toBe(2);
+    expect(repository.document()).toEqual(DOCUMENT);
+  });
+
+  it("protects a pending editor draft even before a canonical mutation", async () => {
+    const repository = new SheetSessionRepository();
+    repository.setDocument(DOCUMENT);
+    repository.setPendingDraft(true);
+    const service = createService(repository, toolWithCalls([]), async () => false);
+    expect(repository.dirty()).toBe(false);
+    expect(await service.canCloseApplication()).toBe(false);
+    expect(service.canLeaveSheetView()).toBe(false);
+    expect(repository.pendingDraft()).toBe(true);
+    repository.setPendingDraft(false);
+    expect(service.canLeaveSheetView()).toBe(true);
+  });
+
+  it("vetoes close while an operation is queued and does not interrupt it", async () => {
+    const repository = new SheetSessionRepository();
+    const tool = toolWithCalls([]);
+    repository.setDocument(DOCUMENT);
+    let complete!: (doc: SheetDocumentView) => void;
+    tool.setText = async () => new Promise((resolve) => { complete = resolve; });
+    const service = createService(repository, tool);
+    const pending = service.commitCell("A1", "pending");
+    expect(await service.canCloseApplication()).toBe(false);
+    expect(repository.closeError()).toBe(ERROR_CODES.sheetCloseBusy);
+    expect(repository.errorCode()).toBeNull();
+    complete({ ...DOCUMENT, revision: 1 });
+    await pending;
+    expect(repository.document()?.revision).toBe(1);
+    expect(repository.dirty()).toBe(true);
+    expect(repository.closeError()).toBe(ERROR_CODES.sheetCloseBusy);
+  });
+
+  it("rejects repeated close and revalidates when a new operation occurred during confirmation", async () => {
+    const repository = new SheetSessionRepository();
+    repository.setDocument(DOCUMENT);
+    repository.markDirty();
+    let decide!: (value: boolean) => void;
+    const tool = toolWithCalls([]);
+    const service = createService(repository, tool, async () => new Promise((resolve) => { decide = resolve; }));
+    const closing = service.canCloseApplication();
+    expect(await service.canCloseApplication()).toBe(false);
+    await service.scanRecovery();
+    decide(true);
+    expect(await closing).toBe(false);
+    expect(repository.dirty()).toBe(true);
+  });
+
+  it("fails closed when the native confirmation dialog fails", async () => {
+    const repository = new SheetSessionRepository();
+    repository.setDocument(DOCUMENT);
+    repository.markDirty();
+    const service = createService(repository, toolWithCalls([]), async () => { throw new Error("dialog unavailable"); });
+    expect(await service.canCloseApplication()).toBe(false);
+    expect(repository.dirty()).toBe(true);
+  });
+});

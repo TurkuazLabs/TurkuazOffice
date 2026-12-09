@@ -52,6 +52,8 @@ export const TR_LABELS: Readonly<Record<DesktopLabelKey, string>> = {
   sheetReady: "Sheet hazir",
   sheetLoading: "Sheet yukleniyor",
   sheetError: "Sheet işlemi tamamlanamadı",
+  sheetCloseUnsavedMessage: "Sheet belgesinde kaydedilmemiş değişiklik veya düzenleme taslağı var. Kaydedilmemiş veriler kaybolabilir. Yine de kapatılsın mı?",
+  sheetErrorCloseBusy: "Bir belge işlemi veya düzenleme taslağı devam ediyor. İşlemi tamamladıktan sonra tekrar deneyin.",
   sheetErrorStateLock: "Belge motoru şu anda erişilemiyor. İşlemi tekrar deneyin.",
   sheetErrorDocumentNotFound: "Belge bulunamadı. Belgeyi yeniden açın.",
   sheetErrorRevisionConflict: "Belge değişti. İşlemi güncel belge üzerinde tekrar deneyin.",
