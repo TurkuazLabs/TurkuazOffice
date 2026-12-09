@@ -26,6 +26,10 @@ interface SheetMenubarProps {
   readonly fileBusy: boolean;
   readonly hasDocument: boolean;
   readonly onFind: () => void;
+  readonly onUndo: () => void;
+  readonly onRedo: () => void;
+  readonly canUndo: boolean;
+  readonly canRedo: boolean;
   readonly onToggleProperties: () => void;
   readonly onToggleQuery: () => void;
   readonly onToggleConditionalFormat: () => void;
@@ -65,6 +69,14 @@ export function SheetMenubar(props: SheetMenubarProps) {
       <details class="sheet-menu">
         <summary>{props.language.text("menuEdit")}</summary>
         <div class="sheet-menu__popup">
+          <button type="button" disabled={!props.canUndo} aria-keyshortcuts={SHEET_ARIA_SHORTCUTS.undo} onClick={props.onUndo}>
+            <span>{props.language.text("undo")}</span>
+            <kbd>{SHEET_SHORTCUT_HINTS.undo}</kbd>
+          </button>
+          <button type="button" disabled={!props.canRedo} aria-keyshortcuts={SHEET_ARIA_SHORTCUTS.redo} onClick={props.onRedo}>
+            <span>{props.language.text("redo")}</span>
+            <kbd>{SHEET_SHORTCUT_HINTS.redo}</kbd>
+          </button>
           <button type="button" aria-keyshortcuts={SHEET_ARIA_SHORTCUTS.find} onClick={props.onFind}>
             <span>{props.language.text("sheetFind")}</span>
             <kbd>{SHEET_SHORTCUT_HINTS.find}</kbd>

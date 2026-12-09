@@ -75,6 +75,7 @@ const DECIMAL_PLACE_OPTIONS = Array.from(
 export function SheetShell(props: SheetShellProps) {
   const [editingReference, setEditingReference] = createSignal<string | null>(null);
   const [editingDraft, setEditingDraft] = createSignal("");
+  const [editingBaseline, setEditingBaseline] = createSignal("");
   const [formulaEditing, setFormulaEditing] = createSignal(false);
   const [formulaDraft, setFormulaDraft] = createSignal("");
   const [filterMode, setFilterMode] = createSignal<SheetFilterModeView>("none");
@@ -242,6 +243,7 @@ export function SheetShell(props: SheetShellProps) {
   const beginCellEdit = (reference: string, value: string): void => {
     setEditingReference(reference);
     setEditingDraft(value);
+    setEditingBaseline(value);
   };
 
   const editorValue = (reference: string, row: number, column: number): string =>
@@ -347,6 +349,35 @@ export function SheetShell(props: SheetShellProps) {
     }
   };
 
+  const historyEditingActive = () =>
+    formulaEditing() || (editingReference() !== null && editingDraft() !== editingBaseline());
+
+  const canStepHistory = (redo: boolean): boolean =>
+    props.repository.status() !== "loading" &&
+    !historyEditingActive() &&
+    (redo ? props.repository.history().canRedo : props.repository.history().canUndo);
+
+  const stepHistory = async (redo: boolean): Promise<void> => {
+    if (!canStepHistory(redo)) {
+      return;
+    }
+    // An unchanged focused grid input is not a draft. Suppress its blur commit
+    // before the canonical history step so it cannot overwrite the result.
+    const reference = editingReference();
+    const focused = document.activeElement;
+    if (reference !== null && focused instanceof HTMLInputElement &&
+        focused.matches(SHEET_GRID_EDITOR_SELECTOR)) {
+      suppressBlurCommitReference = reference;
+      focused.blur();
+    }
+    cancelActiveEdit();
+    const changed = redo ? await props.controller.redo() : await props.controller.undo();
+    if (changed) {
+      setFindOpen(false);
+      resetQueryControls();
+    }
+  };
+
   const onShortcut = (event: KeyboardEvent): void => {
     const action = props.controller.resolveKeyboardShortcut({
       key: event.key,
@@ -357,6 +388,7 @@ export function SheetShell(props: SheetShellProps) {
       altGraphKey: event.getModifierState(KEYBOARD_MODIFIER_STATES.altGraph),
       isComposing: event.isComposing,
       editingActive: editingReference() !== null || formulaEditing(),
+      historyEditingActive: historyEditingActive(),
     });
     if (action === null) {
       return;
@@ -376,6 +408,12 @@ export function SheetShell(props: SheetShellProps) {
     switch (action) {
       case SHEET_SHORTCUT_ACTIONS.newDocument:
         void createDocument();
+        return;
+      case SHEET_SHORTCUT_ACTIONS.undo:
+        void stepHistory(false);
+        return;
+      case SHEET_SHORTCUT_ACTIONS.redo:
+        void stepHistory(true);
         return;
       case SHEET_SHORTCUT_ACTIONS.find:
         openFind();
@@ -677,6 +715,10 @@ export function SheetShell(props: SheetShellProps) {
           fileBusy={props.repository.status() === "loading" || editingReference() !== null || formulaEditing()}
           hasDocument={props.repository.document() !== null}
           onFind={openFind}
+          canUndo={canStepHistory(false)}
+          canRedo={canStepHistory(true)}
+          onUndo={() => void stepHistory(false)}
+          onRedo={() => void stepHistory(true)}
           onToggleProperties={togglePropertiesSidebar}
           onToggleQuery={() => setQueryOpen((value) => !value)}
           onToggleConditionalFormat={() => setConditionalFormatOpen((value) => !value)}

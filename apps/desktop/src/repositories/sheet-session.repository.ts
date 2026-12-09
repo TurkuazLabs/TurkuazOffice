@@ -14,6 +14,7 @@ import type {
   SheetConditionalFormatStyleView,
   SheetDocumentView,
   SheetFreezeStateView,
+  SheetHistoryAvailabilityView,
   SheetRangeSummaryView,
   SheetRowQueryStateView,
   SheetSelectionRangeView,
@@ -27,6 +28,7 @@ export class SheetSessionRepository {
   private readonly worksheetIdSignal = createSignal<string | null>(null);
   private readonly statusSignal = createSignal<SheetSessionStatus>("idle");
   private readonly dirtySignal = createSignal(false);
+  private readonly historySignal = createSignal<SheetHistoryAvailabilityView>({ canUndo: false, canRedo: false });
   private readonly filePathSignal = createSignal<string | null>(null);
   private readonly errorCodeSignal = createSignal<string | null>(null);
   private readonly selectionSignal = createSignal<SheetSelectionView | null>(null);
@@ -55,6 +57,7 @@ export class SheetSessionRepository {
   };
   public readonly status: Accessor<SheetSessionStatus> = this.statusSignal[0];
   public readonly dirty: Accessor<boolean> = this.dirtySignal[0];
+  public readonly history: Accessor<SheetHistoryAvailabilityView> = this.historySignal[0];
   public readonly filePath: Accessor<string | null> = this.filePathSignal[0];
   public readonly errorCode: Accessor<string | null> = this.errorCodeSignal[0];
   public readonly selection: Accessor<SheetSelectionView | null> = this.selectionSignal[0];
@@ -197,6 +200,10 @@ export class SheetSessionRepository {
     this.filePathSignal[1](path);
   }
 
+  public setHistory(history: SheetHistoryAvailabilityView): void {
+    this.historySignal[1](history);
+  }
+
   public markDirty(): void {
     this.dirtySignal[1](true);
   }
@@ -215,6 +222,7 @@ export class SheetSessionRepository {
 
   public setDocument(document: SheetDocumentView): void {
     if (this.document()?.id !== document.id) {
+      this.setHistory({ canUndo: false, canRedo: false });
       this.worksheetIdSignal[1](document.worksheets[0]?.id ?? null);
     }
     this.documentSignal[1](document);

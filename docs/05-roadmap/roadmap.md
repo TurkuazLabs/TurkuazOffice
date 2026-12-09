@@ -282,6 +282,16 @@ response reddedilir. Workbook canonical save korunur. Add/rename/delete
 worksheet, cross-sheet formula ve worksheet-specific view-state memory
 bu dilimde desteklenmez. CI ve gercek GUI acceptance ayridir.
 
+P1.10d: Undo/Redo menu ve Ctrl/Meta+Z, Ctrl/Meta+Y,
+Ctrl/Meta+Shift+Z canonical history komutlarina baglanir.
+Availability native backend'den alinir; belge degisimi ve mutation
+sonrasi yenilenir. History step serialized queue ve current revision
+kullanir; active worksheet korunur, sheet-scoped stale view cache
+temizlenir. Dirty-state konservatif kalir. Aktif formula/text draft
+native text undo'yu korur; degismemis grid focus blur commit bastirilir.
+Cross-sheet history workbook genelindedir; otomatik sheet navigation
+ve kalici history yok. GUI acceptance ve tam CI ayri kapidir.
+
 Bu plan R2 tarihsel baseline kapsamini degistirmez. Yeni uzanti, ikinci
 container, sahte menu veya sessiz veri kaybi kabul edilmez. Persistence
 schema, eski/future schema ve bilinmeyen capability reddi P1.2'de

@@ -680,3 +680,56 @@ describe("Sheet worksheet tabs", () => {
     expect(repository.dirty()).toBe(false);
   });
 });
+
+
+describe("Sheet history controls", () => {
+  it("dispatches canonical history shortcuts and menu clicks only when available", async () => {
+    const repository = new SheetSessionRepository();
+    repository.setDocument(DOCUMENT);
+    repository.setHistory({ canUndo: true, canRedo: false });
+    const resolver = new SheetKeyboardShortcutService();
+    const controller = controllerStub();
+    controller.resolveKeyboardShortcut = (input) => resolver.resolve(input);
+    const undo = vi.fn().mockResolvedValue(true);
+    const redo = vi.fn().mockResolvedValue(true);
+    controller.undo = undo;
+    controller.redo = redo;
+    const root = mount(repository, controller);
+    const undoButton = root.querySelector<HTMLButtonElement>('button[aria-keyshortcuts="Control+Z Meta+Z"]')!;
+    const redoButton = root.querySelector<HTMLButtonElement>('button[aria-keyshortcuts="Control+Y Meta+Y Control+Shift+Z Meta+Shift+Z"]')!;
+    expect(undoButton.disabled).toBe(false);
+    expect(redoButton.disabled).toBe(true);
+    undoButton.click();
+    await vi.waitFor(() => expect(undo).toHaveBeenCalledTimes(1));
+    repository.setHistory({ canUndo: false, canRedo: true });
+    expect(undoButton.disabled).toBe(true);
+    expect(redoButton.disabled).toBe(false);
+    window.dispatchEvent(new KeyboardEvent("keydown", {
+      key: "y", ctrlKey: true, bubbles: true, cancelable: true,
+    }));
+    await vi.waitFor(() => expect(redo).toHaveBeenCalledTimes(1));
+  });
+
+  it("keeps Ctrl+Z in a modified grid draft instead of undoing the workbook", () => {
+    const repository = new SheetSessionRepository();
+    repository.setDocument(DOCUMENT);
+    repository.setHistory({ canUndo: true, canRedo: false });
+    const resolver = new SheetKeyboardShortcutService();
+    const controller = controllerStub();
+    controller.resolveKeyboardShortcut = (input) => resolver.resolve(input);
+    const undo = vi.fn().mockResolvedValue(true);
+    controller.undo = undo;
+    const root = mount(repository, controller);
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="A1"]')!;
+    input.focus();
+    input.value = "changed draft";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    const event = new KeyboardEvent("keydown", {
+      key: "z", ctrlKey: true, bubbles: true, cancelable: true,
+    });
+    input.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+    expect(undo).not.toHaveBeenCalled();
+    expect(input.value).toBe("changed draft");
+  });
+});

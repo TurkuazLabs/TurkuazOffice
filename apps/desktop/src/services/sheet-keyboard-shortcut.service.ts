@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/services/sheet-keyboard-shortcut.service.ts
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/services/sheet-keyboard-shortcut.service.ts
 // # 📌 Amac: Desktop Sheet keyboard shortcut girdilerini context'e gore typed action'a cozer
 // # 📌 Modul - FileType: Service - TypeScript
 // Version: 0.1.1
@@ -20,6 +20,7 @@ export interface SheetKeyboardShortcutInput {
   readonly altGraphKey: boolean;
   readonly isComposing: boolean;
   readonly editingActive: boolean;
+  readonly historyEditingActive?: boolean;
 }
 
 export class SheetKeyboardShortcutService {
@@ -51,6 +52,16 @@ export class SheetKeyboardShortcutService {
     }
     if (!modifier) {
       return null;
+    }
+
+    if (key === KEYBOARD_KEYS.z || key === KEYBOARD_KEYS.y) {
+      if (input.historyEditingActive ?? input.editingActive) {
+        return null;
+      }
+      if (key === KEYBOARD_KEYS.z) {
+        return input.shiftKey ? SHEET_SHORTCUT_ACTIONS.redo : SHEET_SHORTCUT_ACTIONS.undo;
+      }
+      return input.shiftKey ? null : SHEET_SHORTCUT_ACTIONS.redo;
     }
 
     if (key === KEYBOARD_KEYS.home.toLowerCase()) {

@@ -1134,3 +1134,69 @@ describe("Sheet multi-worksheet routing", () => {
     expect(repository.activeWorksheet()?.id).toBe("worksheet-2");
   });
 });
+
+
+describe("Sheet canonical history integration", () => {
+  it("uses native history availability and current revisions across undo and redo", async () => {
+    const repository = new SheetSessionRepository();
+    const document = { ...DOCUMENT, revision: 3 };
+    repository.setDocument(document);
+    repository.setFilePath("book.tko");
+    const tool = toolWithCalls([]);
+    const calls: string[] = [];
+    let availability = { canUndo: true, canRedo: false };
+    tool.historyAvailability = async () => availability;
+    tool.undo = async (id, revision) => {
+      calls.push(`undo:${id}:${revision}`);
+      availability = { canUndo: false, canRedo: true };
+      return { ...document, revision: revision + 1 };
+    };
+    tool.redo = async (id, revision) => {
+      calls.push(`redo:${id}:${revision}`);
+      availability = { canUndo: true, canRedo: false };
+      return { ...document, revision: revision + 1 };
+    };
+    const service = createService(repository, tool);
+    await service.initializeSession();
+    expect(repository.history()).toEqual({ canUndo: true, canRedo: false });
+    expect(await service.undo()).toBe(true);
+    expect(repository.document()?.revision).toBe(4);
+    expect(repository.history()).toEqual({ canUndo: false, canRedo: true });
+    expect(repository.dirty()).toBe(true);
+    expect(repository.filePath()).toBe("book.tko");
+    expect(await service.undo()).toBe(false);
+    expect(await service.redo()).toBe(true);
+    expect(repository.document()?.revision).toBe(5);
+    expect(calls).toEqual([`undo:${document.id}:3`, `redo:${document.id}:4`]);
+  });
+
+  it("preserves the document and dirty state when native history rejects a request", async () => {
+    const repository = new SheetSessionRepository();
+    repository.setDocument(DOCUMENT);
+    const tool = toolWithCalls([]);
+    tool.historyAvailability = async () => ({ canUndo: true, canRedo: false });
+    tool.undo = async () => { throw { code: ERROR_CODES.sheetRevisionConflict }; };
+    const service = createService(repository, tool);
+    await service.initializeSession();
+    expect(await service.undo()).toBe(false);
+    expect(repository.document()).toEqual(DOCUMENT);
+    expect(repository.dirty()).toBe(false);
+    expect(repository.errorCode()).toBe(ERROR_CODES.sheetRevisionConflict);
+  });
+
+  it("refreshes availability after canonical mutations invalidate the redo branch", async () => {
+    const repository = new SheetSessionRepository();
+    repository.setDocument(DOCUMENT);
+    const tool = toolWithCalls([]);
+    let availability = { canUndo: false, canRedo: true };
+    tool.historyAvailability = async () => availability;
+    tool.setText = async () => {
+      availability = { canUndo: true, canRedo: false };
+      return { ...DOCUMENT, revision: 1 };
+    };
+    const service = createService(repository, tool);
+    await service.initializeSession();
+    await service.commitCell("A1", "new edit");
+    expect(repository.history()).toEqual({ canUndo: true, canRedo: false });
+  });
+});

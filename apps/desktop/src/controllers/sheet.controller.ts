@@ -50,6 +50,14 @@ export class SheetController {
     return this.service.saveDocument(saveAs);
   }
 
+  public undo(): Promise<boolean> {
+    return this.service.undo();
+  }
+
+  public redo(): Promise<boolean> {
+    return this.service.redo();
+  }
+
   public selectWorksheet(id: string): Promise<boolean> {
     return this.service.selectWorksheet(id);
   }

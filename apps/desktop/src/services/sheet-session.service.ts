@@ -59,6 +59,7 @@ export class SheetSessionService {
 
   public async initializeSession(): Promise<void> {
     if (this.repository.document() !== null) {
+      await this.refreshHistory();
       return;
     }
     await this.createDocument();
@@ -154,6 +155,7 @@ export class SheetSessionService {
     this.repository.setDocument(document);
     this.repository.setFilePath(path);
     this.repository.markClean();
+    await this.refreshHistory();
   }
 
   private resetWorksheetState(): void {
@@ -195,7 +197,68 @@ export class SheetSessionService {
     const generation = this.worksheetGeneration;
     return this.enqueue(async () => {
       if (generation === this.worksheetGeneration) {
-        await operation();
+        try {
+          await operation();
+        } finally {
+          await this.refreshHistory();
+        }
+      }
+    });
+  }
+
+  private async refreshHistory(): Promise<void> {
+    const document = this.repository.document();
+    if (document === null) {
+      this.repository.setHistory({ canUndo: false, canRedo: false });
+      return;
+    }
+    try {
+      const history = await this.sheetTool.historyAvailability(document.id);
+      const current = this.repository.document();
+      if (current?.id === document.id && current.revision === document.revision) {
+        this.repository.setHistory(history);
+      }
+    } catch {
+      if (this.repository.document() === document) {
+        this.repository.setHistory({ canUndo: false, canRedo: false });
+      }
+    }
+  }
+
+  public undo(): Promise<boolean> {
+    return this.stepHistory(false);
+  }
+
+  public redo(): Promise<boolean> {
+    return this.stepHistory(true);
+  }
+
+  private stepHistory(redo: boolean): Promise<boolean> {
+    const documentId = this.repository.document()?.id;
+    return this.enqueue(async () => {
+      const document = this.repository.document();
+      if (document === null || document.id !== documentId) {
+        return false;
+      }
+      const history = this.repository.history();
+      if (!(redo ? history.canRedo : history.canUndo)) {
+        return false;
+      }
+      this.repository.setLoading();
+      try {
+        const updated = redo
+          ? await this.sheetTool.redo(document.id, document.revision)
+          : await this.sheetTool.undo(document.id, document.revision);
+        this.resetWorksheetState();
+        this.repository.setDocument(updated);
+        this.repository.markDirty();
+        await this.refreshConditionalFormatMatches();
+        return true;
+      } catch (error: unknown) {
+        this.repository.setError(this.errorCode(error));
+        return false;
+      } finally {
+        await this.refreshHistory();
       }
     });
   }
@@ -213,7 +276,6 @@ export class SheetSessionService {
     this.selectionGeneration += 1;
     this.invalidateRangeSummaryRequests();
     this.repository.clearSelectionRange();
-    const document = this.requireDocument();
     const worksheet = this.repository.activeWorksheet();
     if (worksheet === undefined) {
       this.repository.setError(ERROR_CODES.sheetWorksheetNotFound);
