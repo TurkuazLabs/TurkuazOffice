@@ -11,7 +11,43 @@ set -euo pipefail
 trap 'echo "verify_contract_failed line=$LINENO command=$BASH_COMMAND" >&2' ERR
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-CURRENT_VERSION="0.3.1"
+# @dev-id TO-VERSION-001
+# Cargo workspace is the desktop release authority; Web has its own milestone.
+CURRENT_VERSION="$(python3 - "$ROOT" <<'PY'
+import json
+import pathlib
+import re
+import sys
+import tomllib
+
+root = pathlib.Path(sys.argv[1])
+def read(path):
+    return (root / path).read_text(encoding="utf-8")
+
+def unique(pattern, text, label):
+    values = re.findall(pattern, text, re.MULTILINE)
+    if len(values) != 1:
+        raise SystemExit(f"Expected exactly one {label}, found {len(values)}")
+    return values[0]
+
+def check_version(label, actual, expected):
+    if actual != expected:
+        raise SystemExit(f"Version mismatch: {label}={actual!r}; expected {expected!r}")
+
+workspace = tomllib.loads(read("Cargo.toml"))["workspace"]["package"]["version"]
+if not re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", workspace):
+    raise SystemExit("Invalid workspace release version")
+desktop = tomllib.loads(read("apps/desktop/src-tauri/Cargo.toml"))["package"]
+if desktop.get("version") != {"workspace": True}:
+    raise SystemExit("Desktop Rust package must inherit workspace version")
+check_version("Desktop package.json", json.loads(read("apps/desktop/package.json"))["version"], workspace)
+# The checked-in JSON5 uses a single two-space-indented root version property.
+check_version("Tauri root version", unique(r'^  version: "([^"]+)",\s*$', read("apps/desktop/src-tauri/tauri.conf.json5"), "Tauri root version"), workspace)
+project = unique(r"^project:\n((?:  [^\n]*\n)+)", read("config/project.yml"), "project config block")
+check_version("project.version", unique(r"^  version: ([^\s]+)$", project, "project version"), workspace)
+print(workspace)
+PY
+)"
 SHEET_MODULE_VERSION="0.3.0"
 SHEET_RANGE_VERSION="0.5.0"
 SHEET_TABLE_VERSION="0.6.0"
@@ -413,10 +449,10 @@ grep -q "Version: $CURRENT_VERSION" "$ROOT/config/project.yml"
 grep -q "Version: $CURRENT_VERSION" "$ROOT/docs/README.md"
 grep -q "Version: $CURRENT_VERSION" "$ROOT/docs/05-roadmap/roadmap.md"
 grep -q "Version: $CURRENT_VERSION" "$ROOT/CHANGELOG.md"
-grep -q 'version = "0.3.1"' "$ROOT/Cargo.toml"
-grep -q 'version: 0.3.1' "$ROOT/config/project.yml"
-grep -q '"version": "0.3.1"' "$ROOT/apps/desktop/package.json"
-grep -q 'version: "0.3.1"' "$ROOT/apps/desktop/src-tauri/tauri.conf.json5"
+# Desktop metadata equality was checked above using scoped fields.
+grep -Fq 'import packageMetadata from "../../package.json";' "$ROOT/apps/desktop/src/config/runtime-config.ts"
+grep -Fq 'export const DESKTOP_APP_VERSION = packageMetadata.version;' "$ROOT/apps/desktop/src/config/runtime-config.ts"
+grep -Fq 'v{DESKTOP_APP_VERSION}' "$ROOT/apps/desktop/src/views/start-center.tsx"
 grep -q '"crates/turkuaz-office-sheet"' "$ROOT/Cargo.toml"
 grep -q '"apps/desktop/src-tauri"' "$ROOT/Cargo.toml"
 grep -q 'community_preview:' "$ROOT/config/project.yml"
@@ -483,7 +519,16 @@ grep -q 'wasm_bindgen_version: 0.2.129' "$ROOT/config/project.yml"
 grep -q 'wasm_artifact_ci: true' "$ROOT/config/project.yml"
 grep -q 'wasm_bridge_crate: turkuaz-office-web-bridge' "$ROOT/config/project.yml"
 grep -q 'wasm_binding_url: /wasm/turkuaz_office_web_bridge.js' "$ROOT/config/project.yml"
-grep -q '"version": "0.4.0"' "$ROOT/apps/web/package.json"
+python3 - "$ROOT" "$M3_WEB_VERSION" <<'PY'
+import json
+import pathlib
+import sys
+root = pathlib.Path(sys.argv[1])
+actual = json.loads((root / "apps/web/package.json").read_text(encoding="utf-8"))["version"]
+if actual != sys.argv[2]:
+    raise SystemExit(f"Web milestone version mismatch: {actual!r}")
+PY
+grep -Fq 'export const WEB_APP_VERSION = packageMetadata.version;' "$ROOT/apps/web/src/config/runtime-config.ts"
 grep -q 'BrowserDocumentIndexRepository' "$ROOT/apps/web/src/repositories/browser-document-index.repository.ts"
 grep -q 'WebBootstrapService' "$ROOT/apps/web/src/services/web-bootstrap-service.ts"
 grep -q 'BrowserCoreContractTool' "$ROOT/apps/web/src/tools/web-core-tool.ts"
