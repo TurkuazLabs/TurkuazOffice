@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/views/sheet-types.ts
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/views/sheet-types.ts
 // # 📌 Amac: Tauri backend tarafindan gelen Sheet read-only DTO kontratlarini typed tanimlar
 // # 📌 Modul - FileType: View - TypeScript
 // Version: 0.11.0
@@ -247,4 +247,45 @@ export interface SheetDocumentView {
 
 export interface SheetDesktopErrorView {
   readonly code: string;
+}
+
+
+export interface SheetOpenView {
+  readonly document: SheetDocumentView;
+  readonly path: string;
+}
+
+export interface SheetSaveReceiptView {
+  readonly path: string;
+  readonly revision: number;
+  readonly lockOwned: boolean;
+  readonly previousLockReleased: boolean;
+  readonly recoveryCleared: boolean;
+}
+
+export interface SheetHistoryAvailabilityView {
+  readonly canUndo: boolean;
+  readonly canRedo: boolean;
+}
+
+export interface SheetAutosaveReceiptView {
+  readonly snapshotId: string;
+  readonly revision: number;
+  readonly previousSnapshotCleared: boolean;
+}
+
+export interface SheetRecoveryCandidateView {
+  readonly snapshotId: string;
+  readonly documentId: string;
+  readonly title: string;
+  readonly sourcePath: string | null;
+  readonly persistedRevision: number;
+  readonly recoveryRevision: number;
+  readonly createdAtUnixMs: number;
+  readonly pastRetentionAge: boolean;
+}
+
+export interface SheetRecoveryScanView {
+  readonly candidates: readonly SheetRecoveryCandidateView[];
+  readonly invalidEntries: number;
 }

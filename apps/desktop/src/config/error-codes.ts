@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/config/error-codes.ts
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/config/error-codes.ts
 // # 📌 Amac: Desktop frontend stabil error code sabitlerini merkezi tutar
 // # 📌 Modul - FileType: Config - TypeScript
 // # Version: 0.11.0
@@ -10,6 +10,28 @@ export const ERROR_CODES = {
   appRootMissing: "desktop.app_root_missing",
   printUnavailable: "desktop.print_unavailable",
   sheetWorksheetNotFound: "sheet.worksheet_not_found",
+  sheetRevisionConflict: "sheet.revision_conflict",
+  sheetRevisionExhausted: "sheet.revision_exhausted",
+  sheetNothingToUndo: "sheet.nothing_to_undo",
+  sheetNothingToRedo: "sheet.nothing_to_redo",
+  sheetFileExtensionInvalid: "sheet.file_extension_invalid",
+  sheetFilePathInvalid: "sheet.file_path_invalid",
+  sheetFileReadFailed: "sheet.file_read_failed",
+  sheetFileWriteFailed: "sheet.file_write_failed",
+  sheetFileLocked: "sheet.file_locked",
+  sheetExternalChangeConflict: "sheet.external_change_conflict",
+  sheetTkoInvalid: "sheet.tko_invalid",
+  sheetTkoFutureSchema: "sheet.tko_future_schema",
+  sheetTkoMigrationRequired: "sheet.tko_migration_required",
+  sheetDocumentAlreadyLoaded: "sheet.document_already_loaded",
+  sheetSaveAsRequired: "sheet.save_as_required",
+  sheetSaveAsSamePath: "sheet.save_as_same_path",
+  sheetUnsavedChanges: "sheet.unsaved_changes",
+  sheetRecoveryInvalid: "sheet.recovery_invalid",
+  sheetRecoveryNotFound: "sheet.recovery_not_found",
+  sheetRecoveryScanLimit: "sheet.recovery_scan_limit",
+  sheetRecoveryCleanupRequired: "sheet.recovery_cleanup_required",
+  sheetRecoveryAlreadyOwned: "sheet.recovery_already_owned",
   sheetFormulaRangeNotAllowed: "sheet.formula_range_not_allowed",
   sheetFormulaRangeTooLarge: "sheet.formula_range_too_large",
   sheetInvalidFilter: "sheet.invalid_filter",

@@ -7,7 +7,7 @@
 
 use serde::Serialize;
 use turkuaz_office_format_adapters::{DocxError, PdfError, PdfWriterError};
-use turkuaz_office_sheet::SheetError;
+use turkuaz_office_sheet::{SheetError, SheetTkoPackageError};
 use turkuaz_office_writer::{
     TkoPackageError, TkoProfileError, WriterCommandError, WriterEditorError, WriterTemplateError,
 };
@@ -38,6 +38,10 @@ use crate::config::constants::{
     ERROR_TKO_MIGRATION_REQUIRED,
 };
 use crate::services::recent_files_service::RecentFilesError;
+use crate::services::sheet_recovery_service::SheetRecoveryError;
+use crate::services::sheet_storage_service::SheetStorageError;
+use crate::tools::file_lock_tool::FileLockError;
+use crate::tools::local_file_tool::LocalFileError;
 use crate::services::writer_docx_service::WriterDocxError;
 use crate::services::writer_file_session_service::WriterFileSessionError;
 use crate::services::writer_pdf_service::WriterPdfError;
@@ -229,6 +233,92 @@ impl From<WriterFileSessionError> for DesktopErrorDto {
             WriterFileSessionError::InvalidPath => Self::new(ERROR_FILE_PATH_INVALID),
             WriterFileSessionError::ReadFailed => Self::new(ERROR_FILE_READ_FAILED),
             WriterFileSessionError::WriteFailed => Self::new(ERROR_FILE_WRITE_FAILED),
+        }
+    }
+}
+
+use crate::config::constants::{
+    ERROR_SHEET_FILE_EXTENSION_INVALID,
+    ERROR_SHEET_FILE_PATH_INVALID,
+    ERROR_SHEET_FILE_READ_FAILED,
+    ERROR_SHEET_FILE_WRITE_FAILED,
+    ERROR_SHEET_FILE_LOCKED,
+    ERROR_SHEET_EXTERNAL_CHANGE_CONFLICT,
+    ERROR_SHEET_TKO_INVALID,
+    ERROR_SHEET_TKO_FUTURE_SCHEMA,
+    ERROR_SHEET_TKO_MIGRATION_REQUIRED,
+    ERROR_SHEET_DOCUMENT_ALREADY_LOADED,
+    ERROR_SHEET_SAVE_AS_REQUIRED,
+    ERROR_SHEET_SAVE_AS_SAME_PATH,
+    ERROR_SHEET_UNSAVED_CHANGES,
+    ERROR_SHEET_RECOVERY_INVALID,
+    ERROR_SHEET_RECOVERY_NOT_FOUND,
+    ERROR_SHEET_RECOVERY_SCAN_LIMIT,
+    ERROR_SHEET_RECOVERY_CLEANUP_REQUIRED,
+    ERROR_SHEET_RECOVERY_ALREADY_OWNED,
+};
+
+impl From<SheetTkoPackageError> for DesktopErrorDto {
+    fn from(error: SheetTkoPackageError) -> Self {
+        Self::new(match error {
+            SheetTkoPackageError::DocumentAlreadyLoaded => ERROR_SHEET_DOCUMENT_ALREADY_LOADED,
+            SheetTkoPackageError::FutureSchema => ERROR_SHEET_TKO_FUTURE_SCHEMA,
+            SheetTkoPackageError::MigrationRequired => ERROR_SHEET_TKO_MIGRATION_REQUIRED,
+            _ => ERROR_SHEET_TKO_INVALID,
+        })
+    }
+}
+
+fn sheet_local_file_error(error: LocalFileError) -> DesktopErrorDto {
+    DesktopErrorDto::new(match error {
+        LocalFileError::InvalidPath => ERROR_SHEET_FILE_PATH_INVALID,
+        LocalFileError::ReadFailed | LocalFileError::PackageTooLarge => ERROR_SHEET_FILE_READ_FAILED,
+        LocalFileError::WriteFailed => ERROR_SHEET_FILE_WRITE_FAILED,
+    })
+}
+
+impl From<SheetStorageError> for DesktopErrorDto {
+    fn from(error: SheetStorageError) -> Self {
+        match error {
+            SheetStorageError::InvalidExtension => Self::new(ERROR_SHEET_FILE_EXTENSION_INVALID),
+            SheetStorageError::DocumentNotFound => Self::new(ERROR_SHEET_DOCUMENT_NOT_FOUND),
+            SheetStorageError::RevisionConflict => Self::new(ERROR_SHEET_REVISION_CONFLICT),
+            SheetStorageError::SaveAsRequired => Self::new(ERROR_SHEET_SAVE_AS_REQUIRED),
+            SheetStorageError::SaveAsSamePath => Self::new(ERROR_SHEET_SAVE_AS_SAME_PATH),
+            SheetStorageError::UnsavedChanges => Self::new(ERROR_SHEET_UNSAVED_CHANGES),
+            SheetStorageError::ExternalChangeConflict => {
+                Self::new(ERROR_SHEET_EXTERNAL_CHANGE_CONFLICT)
+            }
+            SheetStorageError::Lock(FileLockError::InvalidPath) => {
+                Self::new(ERROR_SHEET_FILE_PATH_INVALID)
+            }
+            SheetStorageError::Lock(FileLockError::Locked) => Self::new(ERROR_SHEET_FILE_LOCKED),
+            SheetStorageError::Lock(FileLockError::ReadFailed) => {
+                Self::new(ERROR_SHEET_FILE_READ_FAILED)
+            }
+            SheetStorageError::Lock(FileLockError::WriteFailed) => {
+                Self::new(ERROR_SHEET_FILE_WRITE_FAILED)
+            }
+            SheetStorageError::File(error) => sheet_local_file_error(error),
+            SheetStorageError::Package(error) => error.into(),
+        }
+    }
+}
+
+impl From<SheetRecoveryError> for DesktopErrorDto {
+    fn from(error: SheetRecoveryError) -> Self {
+        match error {
+            SheetRecoveryError::DocumentNotFound => Self::new(ERROR_SHEET_DOCUMENT_NOT_FOUND),
+            SheetRecoveryError::RevisionConflict => Self::new(ERROR_SHEET_REVISION_CONFLICT),
+            SheetRecoveryError::MetadataInvalid | SheetRecoveryError::InvalidSnapshotId => {
+                Self::new(ERROR_SHEET_RECOVERY_INVALID)
+            }
+            SheetRecoveryError::SnapshotNotFound => Self::new(ERROR_SHEET_RECOVERY_NOT_FOUND),
+            SheetRecoveryError::CleanupRequired => Self::new(ERROR_SHEET_RECOVERY_CLEANUP_REQUIRED),
+            SheetRecoveryError::ScanLimitExceeded => Self::new(ERROR_SHEET_RECOVERY_SCAN_LIMIT),
+            SheetRecoveryError::SnapshotAlreadyOwned => Self::new(ERROR_SHEET_RECOVERY_ALREADY_OWNED),
+            SheetRecoveryError::File(error) => sheet_local_file_error(error),
+            SheetRecoveryError::Package(error) => error.into(),
         }
     }
 }

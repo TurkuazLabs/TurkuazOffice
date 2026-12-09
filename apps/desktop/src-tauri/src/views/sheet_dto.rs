@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src-tauri/src/views/sheet_dto.rs
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/views/sheet_dto.rs
 // # 📌 Amac: Sheet domain View modellerini Tauri frontend icin stabil serializable DTO kontratina cevirir
 // # 📌 Modul - FileType: View - Rust
 // Version: 0.11.0
@@ -14,6 +14,11 @@ use turkuaz_office_sheet::{
     SheetDocumentView, SheetFilter, SheetFilterCondition, SheetRange, SheetRangeSummaryView,
     SheetRowQueryView, SheetSort, SheetSortDirection, SheetTableView, WorksheetView,
 };
+
+use crate::services::sheet_recovery_service::{
+    SheetAutosaveReceipt, SheetRecoveryCandidate, SheetRecoveryScan,
+};
+use crate::services::sheet_storage_service::SheetSaveReceipt;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -615,6 +620,104 @@ impl From<SheetDocumentView> for SheetDocumentDto {
                 .map(SheetChartDto::from)
                 .collect(),
             chart_count,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SheetSaveReceiptDto {
+    pub path: String,
+    pub revision: u64,
+    pub lock_owned: bool,
+    pub previous_lock_released: bool,
+    pub recovery_cleared: bool,
+}
+
+impl From<SheetSaveReceipt> for SheetSaveReceiptDto {
+    fn from(value: SheetSaveReceipt) -> Self {
+        Self {
+            path: value.path,
+            revision: value.revision,
+            lock_owned: value.lock_owned,
+            previous_lock_released: value.previous_lock_released,
+            recovery_cleared: value.recovery_cleared,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SheetAutosaveReceiptDto {
+    pub snapshot_id: String,
+    pub revision: u64,
+    pub previous_snapshot_cleared: bool,
+}
+
+impl From<SheetAutosaveReceipt> for SheetAutosaveReceiptDto {
+    fn from(value: SheetAutosaveReceipt) -> Self {
+        Self {
+            snapshot_id: value.snapshot_id,
+            revision: value.revision,
+            previous_snapshot_cleared: value.previous_snapshot_cleared,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SheetRecoveryCandidateDto {
+    pub snapshot_id: String,
+    pub document_id: String,
+    pub title: String,
+    pub source_path: Option<String>,
+    pub persisted_revision: u64,
+    pub recovery_revision: u64,
+    pub created_at_unix_ms: u64,
+    pub past_retention_age: bool,
+}
+
+impl From<SheetRecoveryCandidate> for SheetRecoveryCandidateDto {
+    fn from(value: SheetRecoveryCandidate) -> Self {
+        Self {
+            snapshot_id: value.snapshot_id,
+            document_id: value.document_id,
+            title: value.title,
+            source_path: value.source_path,
+            persisted_revision: value.persisted_revision,
+            recovery_revision: value.recovery_revision,
+            created_at_unix_ms: value.created_at_unix_ms,
+            past_retention_age: value.past_retention_age,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SheetOpenDto {
+    pub document: SheetDocumentDto,
+    pub path: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SheetHistoryAvailabilityDto {
+    pub can_undo: bool,
+    pub can_redo: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SheetRecoveryScanDto {
+    pub candidates: Vec<SheetRecoveryCandidateDto>,
+    pub invalid_entries: usize,
+}
+
+impl From<SheetRecoveryScan> for SheetRecoveryScanDto {
+    fn from(value: SheetRecoveryScan) -> Self {
+        Self {
+            candidates: value.candidates.into_iter().map(Into::into).collect(),
+            invalid_entries: value.invalid_entries,
         }
     }
 }

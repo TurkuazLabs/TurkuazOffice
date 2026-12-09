@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/config/ipc-commands.ts
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/config/ipc-commands.ts
 // # 📌 Amac: Tauri IPC command adlarini tek merkezi kontratta toplar
 // # 📌 Modul - FileType: Config - TypeScript
 // # Version: 0.11.0
@@ -7,6 +7,16 @@
 
 export const IPC_COMMANDS = {
   sheetCreateDocument: "sheet_create_document",
+  sheetOpenDocument: "sheet_open_document",
+  sheetSaveDocument: "sheet_save_document",
+  sheetSaveDocumentAs: "sheet_save_document_as",
+  sheetCloseDocument: "sheet_close_document",
+  sheetHistoryAvailability: "sheet_history_availability",
+  sheetUndo: "sheet_undo",
+  sheetRedo: "sheet_redo",
+  sheetAutosaveDocument: "sheet_autosave_document",
+  sheetScanRecovery: "sheet_scan_recovery",
+  sheetRestoreRecovery: "sheet_restore_recovery",
   sheetGetDocument: "sheet_get_document",
   sheetGetEvaluatedCell: "sheet_get_evaluated_cell",
   sheetGetCellFormat: "sheet_get_cell_format",

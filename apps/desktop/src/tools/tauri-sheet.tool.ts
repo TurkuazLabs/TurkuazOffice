@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/tools/tauri-sheet.tool.ts
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/tools/tauri-sheet.tool.ts
 // # 📌 Amac: Desktop frontend ile Tauri Rust backend arasindaki Sheet IPC adaptasyonunu yapar
 // # 📌 Modul - FileType: Tool - TypeScript
 // Version: 0.11.0
@@ -9,6 +9,11 @@ import { invoke } from "@tauri-apps/api/core";
 
 import { IPC_COMMANDS } from "../config/ipc-commands";
 import type {
+  SheetAutosaveReceiptView,
+  SheetHistoryAvailabilityView,
+  SheetOpenView,
+  SheetRecoveryScanView,
+  SheetSaveReceiptView,
   SheetCellFormatView,
   SheetCellView,
   SheetChartCreateRequestView,
@@ -35,6 +40,46 @@ interface SheetCellCommandInput {
 }
 
 export class TauriSheetTool {
+  public openDocument(path: string): Promise<SheetOpenView> {
+    return invoke<SheetOpenView>(IPC_COMMANDS.sheetOpenDocument, { path });
+  }
+
+  public saveDocument(documentId: string, expectedRevision: number, path: string): Promise<SheetSaveReceiptView> {
+    return invoke<SheetSaveReceiptView>(IPC_COMMANDS.sheetSaveDocument, { documentId, expectedRevision, path });
+  }
+
+  public saveDocumentAs(documentId: string, expectedRevision: number, path: string): Promise<SheetSaveReceiptView> {
+    return invoke<SheetSaveReceiptView>(IPC_COMMANDS.sheetSaveDocumentAs, { documentId, expectedRevision, path });
+  }
+
+  public closeDocument(documentId: string, expectedRevision: number, discardUnsaved: boolean): Promise<boolean> {
+    return invoke<boolean>(IPC_COMMANDS.sheetCloseDocument, { documentId, expectedRevision, discardUnsaved });
+  }
+
+  public historyAvailability(documentId: string): Promise<SheetHistoryAvailabilityView> {
+    return invoke<SheetHistoryAvailabilityView>(IPC_COMMANDS.sheetHistoryAvailability, { documentId });
+  }
+
+  public undo(documentId: string, expectedRevision: number): Promise<SheetDocumentView> {
+    return invoke<SheetDocumentView>(IPC_COMMANDS.sheetUndo, { documentId, expectedRevision });
+  }
+
+  public redo(documentId: string, expectedRevision: number): Promise<SheetDocumentView> {
+    return invoke<SheetDocumentView>(IPC_COMMANDS.sheetRedo, { documentId, expectedRevision });
+  }
+
+  public autosaveDocument(documentId: string, expectedRevision: number): Promise<SheetAutosaveReceiptView | null> {
+    return invoke<SheetAutosaveReceiptView | null>(IPC_COMMANDS.sheetAutosaveDocument, { documentId, expectedRevision });
+  }
+
+  public scanRecovery(): Promise<SheetRecoveryScanView> {
+    return invoke<SheetRecoveryScanView>(IPC_COMMANDS.sheetScanRecovery);
+  }
+
+  public restoreRecovery(snapshotId: string, expectedRevision: number): Promise<SheetDocumentView> {
+    return invoke<SheetDocumentView>(IPC_COMMANDS.sheetRestoreRecovery, { snapshotId, expectedRevision });
+  }
+
   public createDocument(): Promise<SheetDocumentView> {
     return invoke<SheetDocumentView>(IPC_COMMANDS.sheetCreateDocument);
   }

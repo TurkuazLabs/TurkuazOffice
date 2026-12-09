@@ -254,6 +254,14 @@ Diger process snapshot'i restore sonrasinda da korunur; aktif/crashed
 process ayrimi, explicit discard, orphan cleanup, startup UI ve
 30 saniyelik timer entegrasyonu sonraki kapidir.
 
+P1.10a: Mevcut Tauri Sheet Controller ve IPC_COMMANDS kontrati uzerinden
+native open/save/save-as/close, history availability/undo/redo ve
+autosave/scan/restore icin typed command/DTO ve stabil Sheet error code
+eklenir. Frontend TauriSheetTool canonical backend'i cagirir; menu
+aktivasyonu, lifecycle/dirty guard, localization, worksheet routing,
+timer ve gercek platform acceptance P1.10b sonraki kapisidir.
+Yeni IPC yuzeyi kendi basina UI veya release kabul kaniti degildir.
+
 Bu plan R2 tarihsel baseline kapsamini degistirmez. Yeni uzanti, ikinci
 container, sahte menu veya sessiz veri kaybi kabul edilmez. Persistence
 schema, eski/future schema ve bilinmeyen capability reddi P1.2'de
