@@ -1,19 +1,22 @@
 // Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/services/sheet_recovery_service.rs
 // Amac: Sheet autosave icin session-owned TKO recovery snapshot uretimi
 // Modul - Service Rust
-// Version: 0.1.0
+// Version: 0.2.0
 // Aciklama: Orijinal belgeye dokunmadan immutable package + metadata publication
 // Bagimli Oldugu Katman: Service -> Tool
 
+use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use turkuaz_office_sheet::{SheetDocument, SheetTkoPackageError, SheetTkoPackageService};
+use turkuaz_office_writer::config::constants::MAX_TKO_PACKAGE_BYTES;
 
 use crate::config::constants::{
-    MAX_RECOVERY_METADATA_BYTES, RECOVERY_METADATA_EXTENSION, RECOVERY_SNAPSHOT_EXTENSION,
+    MAX_RECOVERY_METADATA_BYTES, MAX_SHEET_RECOVERY_ID_BYTES, MAX_SHEET_RECOVERY_SCAN_ENTRIES,
+    RECOVERY_MAX_AGE_SECONDS, RECOVERY_METADATA_EXTENSION, RECOVERY_SNAPSHOT_EXTENSION,
     RECOVERY_SNAPSHOT_PREFIX,
 };
 use crate::tools::local_file_tool::{LocalFileError, LocalFileTool};
@@ -25,6 +28,10 @@ pub enum SheetRecoveryError {
     RevisionConflict,
     MetadataInvalid,
     CleanupRequired,
+    InvalidSnapshotId,
+    SnapshotNotFound,
+    ScanLimitExceeded,
+    SnapshotAlreadyOwned,
     File(LocalFileError),
     Package(SheetTkoPackageError),
 }
@@ -46,6 +53,24 @@ pub struct SheetAutosaveReceipt {
     pub snapshot_id: String,
     pub revision: u64,
     pub previous_snapshot_cleared: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SheetRecoveryCandidate {
+    pub snapshot_id: String,
+    pub document_id: String,
+    pub title: String,
+    pub source_path: Option<String>,
+    pub persisted_revision: u64,
+    pub recovery_revision: u64,
+    pub created_at_unix_ms: u64,
+    pub past_retention_age: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SheetRecoveryScan {
+    pub candidates: Vec<SheetRecoveryCandidate>,
+    pub invalid_entries: usize,
 }
 
 struct OwnedSnapshot {
@@ -141,6 +166,133 @@ impl SheetRecoveryService {
         }))
     }
 
+    pub fn scan(&self) -> Result<SheetRecoveryScan, SheetRecoveryError> {
+        let paths = LocalFileTool::list_directory_bounded(
+            &self.root,
+            MAX_SHEET_RECOVERY_SCAN_ENTRIES,
+        )?
+        .ok_or(SheetRecoveryError::ScanLimitExceeded)?;
+        let mut candidates = Vec::new();
+        let mut invalid_entries = 0;
+        for path in paths {
+            if path.extension().and_then(|value| value.to_str())
+                != Some(RECOVERY_METADATA_EXTENSION)
+            {
+                continue;
+            }
+            let Some(id) = path
+                .file_stem()
+                .and_then(|value| value.to_str())
+                .and_then(|value| value.strip_prefix(RECOVERY_SNAPSHOT_PREFIX))
+            else {
+                invalid_entries += 1;
+                continue;
+            };
+            if self.is_owned(id) {
+                continue;
+            }
+            match self.read_candidate(id) {
+                Ok((candidate, _)) => candidates.push(candidate),
+                Err(_) => invalid_entries += 1,
+            }
+        }
+        candidates.sort_by_key(|item| Reverse(item.created_at_unix_ms));
+        Ok(SheetRecoveryScan {
+            candidates,
+            invalid_entries,
+        })
+    }
+
+    pub fn restore_bytes(
+        &self,
+        snapshot_id: &str,
+        expected_revision: u64,
+    ) -> Result<Vec<u8>, SheetRecoveryError> {
+        Self::validate_id(snapshot_id)?;
+        if self.is_owned(snapshot_id) {
+            return Err(SheetRecoveryError::SnapshotAlreadyOwned);
+        }
+        let (candidate, bytes) = self.read_candidate(snapshot_id)?;
+        if candidate.recovery_revision != expected_revision {
+            return Err(SheetRecoveryError::RevisionConflict);
+        }
+        // A recovered document is detached from its original file and has no saved baseline.
+        // Never delete or change a snapshot potentially owned by another live process.
+        Ok(bytes)
+    }
+
+    fn read_candidate(
+        &self,
+        id: &str,
+    ) -> Result<(SheetRecoveryCandidate, Vec<u8>), SheetRecoveryError> {
+        Self::validate_id(id)?;
+        let metadata_path = self.path(id, RECOVERY_METADATA_EXTENSION);
+        let package_path = self.path(id, RECOVERY_SNAPSHOT_EXTENSION);
+        if !LocalFileTool::is_regular_file(&metadata_path)
+            || !LocalFileTool::is_regular_file(&package_path)
+        {
+            return Err(SheetRecoveryError::SnapshotNotFound);
+        }
+        let root = LocalFileTool::canonicalize_directory(&self.root)?;
+        for path in [&metadata_path, &package_path] {
+            let canonical = LocalFileTool::canonicalize_file(path)?;
+            if canonical.parent() != Some(root.as_path()) {
+                return Err(SheetRecoveryError::MetadataInvalid);
+            }
+        }
+        let metadata_bytes = LocalFileTool::read(&metadata_path, MAX_RECOVERY_METADATA_BYTES)?;
+        let metadata = RecoveryMetadataTool::deserialize(&metadata_bytes)
+            .map_err(|_| SheetRecoveryError::MetadataInvalid)?;
+        let bytes = LocalFileTool::read(&package_path, MAX_TKO_PACKAGE_BYTES)?;
+        let document = SheetTkoPackageService::deserialize(&bytes)?;
+        if metadata.snapshot_id != id
+            || metadata.document_id != document.id.as_str()
+            || metadata.title != document.title
+            || metadata.schema_version != document.schema_version.value()
+            || metadata.recovery_revision != document.revision
+            || metadata.persisted_revision >= metadata.recovery_revision
+            || metadata.created_at_unix_ms == 0
+            || (metadata.source_path.is_none() && metadata.persisted_revision != 0)
+        {
+            return Err(SheetRecoveryError::MetadataInvalid);
+        }
+        let now_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| SheetRecoveryError::MetadataInvalid)?
+            .as_millis();
+        let age_ms = now_ms.saturating_sub(u128::from(metadata.created_at_unix_ms));
+        Ok((
+            SheetRecoveryCandidate {
+                snapshot_id: metadata.snapshot_id,
+                document_id: metadata.document_id,
+                title: metadata.title,
+                source_path: metadata.source_path,
+                persisted_revision: metadata.persisted_revision,
+                recovery_revision: metadata.recovery_revision,
+                created_at_unix_ms: metadata.created_at_unix_ms,
+                past_retention_age: age_ms > u128::from(RECOVERY_MAX_AGE_SECONDS) * 1_000,
+            },
+            bytes,
+        ))
+    }
+
+    fn validate_id(id: &str) -> Result<(), SheetRecoveryError> {
+        if id.is_empty()
+            || id.len() > MAX_SHEET_RECOVERY_ID_BYTES
+            || !id.bytes().all(|byte| byte.is_ascii_digit() || byte == b'-')
+        {
+            return Err(SheetRecoveryError::InvalidSnapshotId);
+        }
+        Ok(())
+    }
+
+    fn is_owned(&self, id: &str) -> bool {
+        self.owned
+            .values()
+            .flatten()
+            .any(|snapshot| snapshot.id == id)
+    }
+
     pub fn clear_document(&mut self, document_id: &str) -> bool {
         self.prune(document_id, false)
     }
@@ -165,7 +317,9 @@ impl SheetRecoveryService {
 
     fn remove(&self, snapshot: &OwnedSnapshot) -> Result<(), LocalFileError> {
         // Only paths generated by this service are removed. The source path is never used.
-        LocalFileTool::remove_file_if_exists(&self.path(&snapshot.id, RECOVERY_METADATA_EXTENSION))?;
+        LocalFileTool::remove_file_if_exists(
+            &self.path(&snapshot.id, RECOVERY_METADATA_EXTENSION),
+        )?;
         LocalFileTool::remove_file_if_exists(&self.path(&snapshot.id, RECOVERY_SNAPSHOT_EXTENSION))
     }
 

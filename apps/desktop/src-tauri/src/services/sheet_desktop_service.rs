@@ -17,7 +17,7 @@ use turkuaz_office_sheet::{
 };
 
 use crate::services::sheet_recovery_service::{
-    SheetAutosaveReceipt, SheetRecoveryError, SheetRecoveryService,
+    SheetAutosaveReceipt, SheetRecoveryError, SheetRecoveryScan, SheetRecoveryService,
 };
 use crate::services::sheet_storage_service::{
     SheetSaveReceipt, SheetSavedFile, SheetStorageError, SheetStorageService,
@@ -88,6 +88,19 @@ impl SheetDesktopService {
             source.as_deref(),
             baseline.map(|file| file.saved_revision),
         )
+    }
+
+    pub fn scan_recovery(&self) -> Result<SheetRecoveryScan, SheetRecoveryError> {
+        self.recovery.scan()
+    }
+
+    pub fn restore_recovery(
+        &mut self,
+        snapshot_id: &str,
+        expected_revision: u64,
+    ) -> Result<SheetDocumentView, SheetRecoveryError> {
+        let bytes = self.recovery.restore_bytes(snapshot_id, expected_revision)?;
+        Ok(self.controller.load_tko(&bytes)?)
     }
 
     pub fn save_document(

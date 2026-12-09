@@ -240,8 +240,19 @@ Session basina belge icin son tamamlanmis snapshot tutulur; onceki
 cleanup hatasi yeni snapshot sayisini sinirlar. Basarili explicit save
 ve onayli close yalniz oturumun sahip oldugu snapshot'lari temizler ve
 cleanup sonucunu bildirir. Drop/crash snapshot'i korur. Diger process
-snapshot'lari otomatik silinmez. Startup scan, restore, orphan/age
-retention, IPC ve 30 saniyelik UI timer entegrasyonu henuz yok.
+snapshot'lari otomatik silinmez.
+
+P1.9: Recovery scan en fazla 256 directory entry inceler; limit asilirsa
+typed hata verir, eksik listeyi tam gibi gostermez. Metadata/package
+kimlik, title, schema ve revision eslesmesi zorunlu; symlink ve root
+disi path reddedilir. Gecersiz metadata kayitlari sayilir, yedi gunu
+gecen kayitlar isaretlenir fakat otomatik silinmez. Restore immutable
+snapshot'i dogrular, expected revision kontrol eder ve source baseline
+olmadan canonical document yukler; aktif ayni id'li belge ezilmez.
+Recovery source_path yalniz metadata bilgisi, read/write hedefi degil.
+Diger process snapshot'i restore sonrasinda da korunur; aktif/crashed
+process ayrimi, explicit discard, orphan cleanup, startup UI ve
+30 saniyelik timer entegrasyonu sonraki kapidir.
 
 Bu plan R2 tarihsel baseline kapsamini degistirmez. Yeni uzanti, ikinci
 container, sahte menu veya sessiz veri kaybi kabul edilmez. Persistence

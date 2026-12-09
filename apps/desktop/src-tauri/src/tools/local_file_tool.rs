@@ -95,6 +95,32 @@ impl LocalFileTool {
         Ok(files)
     }
 
+    /// None indicates a bounded scan was exceeded; never return an incomplete inventory.
+    pub fn list_directory_bounded(
+        directory: &Path,
+        max_entries: usize,
+    ) -> Result<Option<Vec<PathBuf>>, LocalFileError> {
+        let entries = match fs::read_dir(directory) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(Some(Vec::new()));
+            }
+            Err(_) => return Err(LocalFileError::ReadFailed),
+        };
+        let mut paths = Vec::new();
+        for entry in entries {
+            if paths.len() >= max_entries {
+                return Ok(None);
+            }
+            paths.push(entry.map_err(|_| LocalFileError::ReadFailed)?.path());
+        }
+        Ok(Some(paths))
+    }
+
+    pub fn is_regular_file(path: &Path) -> bool {
+        fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_file())
+    }
+
     pub fn remove_file_if_exists(path: &Path) -> Result<(), LocalFileError> {
         if !path.exists() {
             return Ok(());
