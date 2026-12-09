@@ -1,7 +1,7 @@
 // Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/tests/sheet_native_save_tests.rs
 // Amac: Sheet native save, revision ve overwrite korumasini dogrular
 // Modul - Test Rust
-// Version: 0.1.0
+// Version: 0.2.0
 // Aciklama: Gercek temp dosyalarinda new/save, conflict ve lock regression
 // Bagimli Oldugu Katman: Service -> Tool
 
@@ -129,4 +129,133 @@ fn saved_baseline_rejects_conflicts_and_unapproved_path_changes() {
         Err(SheetStorageError::ExternalChangeConflict)
     );
     assert!(!path.exists());
+}
+
+#[test]
+fn save_as_preserves_source_and_switches_normal_save_baseline() {
+    let dir = TempDirectory::new();
+    let source = dir.0.join("source.tko");
+    let target = dir.0.join("copy.tko");
+    let mut desktop = SheetDesktopService::new();
+    let created = desktop.create_document();
+    let first = desktop
+        .save_document(&created.id, created.revision, text(&source))
+        .expect("first save");
+    let original = fs::read(&source).expect("original");
+    let worksheet = &created.worksheets[0].id;
+    let changed = desktop
+        .set_text(&created.id, worksheet, "A1", "Different")
+        .expect("edit");
+
+    let receipt = desktop
+        .save_document_as(&changed.id, changed.revision, text(&target))
+        .expect("save as");
+    assert!(receipt.lock_released);
+    assert_eq!(receipt.revision, changed.revision);
+    assert_eq!(fs::read(&source).expect("source unchanged"), original);
+    let mut reopened = SheetDesktopService::new();
+    let (view, _) = reopened.open_document(&receipt.path).expect("reopen copy");
+    assert_eq!(view, changed);
+
+    let next = desktop
+        .set_number(&changed.id, worksheet, "B1", 42.0)
+        .expect("edit copy");
+    assert_eq!(
+        desktop.save_document(&next.id, next.revision, &first.path),
+        Err(SheetStorageError::SaveAsRequired)
+    );
+    desktop
+        .save_document(&next.id, next.revision, &receipt.path)
+        .expect("save active copy");
+    assert_eq!(fs::read(&source).expect("source unchanged"), original);
+    let bytes = fs::read(&target).expect("target bytes");
+    let restored = SheetTkoPackageService::deserialize(&bytes).expect("restore");
+    assert_eq!(restored.revision, next.revision);
+}
+
+#[test]
+fn failed_save_as_preserves_active_path_and_existing_destination() {
+    let dir = TempDirectory::new();
+    let source = dir.0.join("source.tko");
+    let target = dir.0.join("occupied.tko");
+    let locked = dir.0.join("locked.tko");
+    let mut desktop = SheetDesktopService::new();
+    let created = desktop.create_document();
+    let first = desktop
+        .save_document(&created.id, created.revision, text(&source))
+        .expect("first save");
+    let original = fs::read(&source).expect("source");
+    fs::write(&target, b"existing").expect("occupied target");
+    let lease = FileLockTool::acquire(&locked).expect("target lock");
+    assert_eq!(
+        desktop.save_document_as(&created.id, created.revision, &first.path),
+        Err(SheetStorageError::SaveAsSamePath)
+    );
+    assert_eq!(
+        desktop.save_document_as(&created.id, created.revision + 1, text(&target)),
+        Err(SheetStorageError::RevisionConflict)
+    );
+    assert_eq!(
+        desktop.save_document_as(&created.id, created.revision, text(&locked)),
+        Err(SheetStorageError::Lock(FileLockError::Locked))
+    );
+    FileLockTool::release(&lease).expect("release");
+    assert!(
+        desktop
+            .save_document_as(&created.id, created.revision, text(&target))
+            .is_err()
+    );
+    assert_eq!(fs::read(&target).expect("target unchanged"), b"existing");
+    assert_eq!(fs::read(&source).expect("source unchanged"), original);
+    assert!(!locked.exists());
+    let updated = desktop
+        .set_boolean(&created.id, &created.worksheets[0].id, "A1", true)
+        .expect("edit");
+    desktop
+        .save_document(&updated.id, updated.revision, &first.path)
+        .expect("original remains active");
+    assert_eq!(fs::read(&target).expect("target unchanged"), b"existing");
+}
+
+#[test]
+fn save_as_recovers_to_unused_path_after_external_source_change() {
+    let dir = TempDirectory::new();
+    let source = dir.0.join("source.tko");
+    let target = dir.0.join("recovered.tko");
+    let mut desktop = SheetDesktopService::new();
+    let created = desktop.create_document();
+    let first = desktop
+        .save_document(&created.id, created.revision, text(&source))
+        .expect("first save");
+    fs::write(&source, b"external edit").expect("external modification");
+    let changed = desktop
+        .set_text(&created.id, &created.worksheets[0].id, "A1", "Recovery")
+        .expect("local edit");
+    assert_eq!(
+        desktop.save_document(&changed.id, changed.revision, &first.path),
+        Err(SheetStorageError::ExternalChangeConflict)
+    );
+    let saved = desktop
+        .save_document_as(&changed.id, changed.revision, text(&target))
+        .expect("recover to unused file");
+    assert_eq!(fs::read(&source).expect("external source"), b"external edit");
+    let mut reopened = SheetDesktopService::new();
+    let (view, _) = reopened.open_document(&saved.path).expect("reopen");
+    assert_eq!(view, changed);
+}
+
+#[test]
+fn save_as_can_publish_a_previously_unsaved_document() {
+    let dir = TempDirectory::new();
+    let path = dir.0.join("new.tko");
+    let mut desktop = SheetDesktopService::new();
+    let document = desktop.create_document();
+    let receipt = desktop
+        .save_document_as(&document.id, document.revision, text(&path))
+        .expect("save as new");
+    assert_eq!(receipt.revision, document.revision);
+    assert!(path.is_file());
+    desktop
+        .save_document(&document.id, document.revision, &receipt.path)
+        .expect("normal save");
 }

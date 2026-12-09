@@ -68,6 +68,26 @@ impl SheetDesktopService {
         expected_revision: u64,
         path: &str,
     ) -> Result<SheetSaveReceipt, SheetStorageError> {
+        self.persist_document(document_id, expected_revision, path, false)
+    }
+
+    /// Save to a new path; the active baseline changes only after publication succeeds.
+    pub fn save_document_as(
+        &mut self,
+        document_id: &str,
+        expected_revision: u64,
+        path: &str,
+    ) -> Result<SheetSaveReceipt, SheetStorageError> {
+        self.persist_document(document_id, expected_revision, path, true)
+    }
+
+    fn persist_document(
+        &mut self,
+        document_id: &str,
+        expected_revision: u64,
+        path: &str,
+        save_as: bool,
+    ) -> Result<SheetSaveReceipt, SheetStorageError> {
         let document = self
             .controller
             .snapshot(document_id)
@@ -77,7 +97,11 @@ impl SheetDesktopService {
         }
         let target = SheetStorageService::resolve_save_path(path)?;
         let baseline = self.saved_files.get(document_id);
-        let (saved, receipt) = SheetStorageService::save(&document, target, baseline)?;
+        let (saved, receipt) = if save_as {
+            SheetStorageService::save_as(&document, target, baseline)?
+        } else {
+            SheetStorageService::save(&document, target, baseline)?
+        };
         self.saved_files.insert(document_id.to_owned(), saved);
         Ok(receipt)
     }

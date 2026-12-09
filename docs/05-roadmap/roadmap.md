@@ -188,7 +188,7 @@ Bu kapsam disi maddeler sessizce R2'ye eklenmez. Yeni Sheet urun ozelligi gereki
 
 ## Sheet native persistence - P1 (ardil gelistirme)
 
-Durum: Plan ve ortak Tool extraction adayi; runtime Open/Save henuz yok.
+Durum: Core TKO, Sheet codec ve native backend Open/Save/Save As adaylari; UI aktivasyonu yok.
 
 - P1.1: TKO ZIP/YAML teknik araclarini Core'a tasima; Writer public yollarini,
   byte kontratini ve mevcut testleri koruma.
@@ -208,8 +208,14 @@ publication kullanir; hard-link desteklenmeyen filesystem'de fail-closed.
 Normal save sadece tracked path icin beklenen revision ve open/save
 fingerprint eslesirse mevcut LocalFileTool safe-replace kullanir.
 Cooperative lock save suresince tutulur; non-cooperating process ile
-check/replace arasi race tamamen giderilmis sayilmaz. Save As, kalici
-lock/session, UI dirty guard ve platform kabul testleri ayri kapilardir.
+check/replace arasi race tamamen giderilmis sayilmaz. Save As ayri yeni
+hedefi ayni no-clobber kontratiyla yazar; eski dosyayi degistirmez.
+Ayni hedef Save As icin reddedilir, mevcut hedef override desteklenmez.
+Basarili yayindan sonra aktif path/fingerprint degisir; hata halinde
+onceki baseline korunur. Kaynak disaridan degismisse yeni bos hedefe
+kurtarma mumkundur. Document id/revision korunur; ayni id'li iki kopya
+ayni session icinde birlikte acilmaz. Kalici lock/session, UI dirty guard
+ve platform kabul testleri ayri kapilardir.
 
 Bu plan R2 tarihsel baseline kapsamini degistirmez. Yeni uzanti, ikinci
 container, sahte menu veya sessiz veri kaybi kabul edilmez. Persistence

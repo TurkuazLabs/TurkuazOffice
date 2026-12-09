@@ -1,7 +1,7 @@
 // Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/services/sheet_storage_service.rs
 // Amac: Sheet native TKO local open/save akisinin IO sinirini saglar
 // Modul - Service Rust
-// Version: 0.2.0
+// Version: 0.3.0
 // Aciklama: Bounded read, revision save baseline, lock ve safe publication
 // Bagimli Oldugu Katman: Service -> Tool
 
@@ -21,6 +21,7 @@ pub enum SheetStorageError {
     DocumentNotFound,
     RevisionConflict,
     SaveAsRequired,
+    SaveAsSamePath,
     ExternalChangeConflict,
     Lock(FileLockError),
     File(LocalFileError),
@@ -124,6 +125,19 @@ impl SheetStorageService {
             fingerprint: FileFingerprintTool::from_bytes(&bytes),
         };
         Ok((saved, receipt))
+    }
+
+    pub(crate) fn save_as(
+        document: &SheetDocument,
+        path: PathBuf,
+        baseline: Option<&SheetSavedFile>,
+    ) -> Result<(SheetSavedFile, SheetSaveReceipt), SheetStorageError> {
+        if baseline.is_some_and(|file| file.path == path) {
+            return Err(SheetStorageError::SaveAsSamePath);
+        }
+        // Reuse first-save publication: no existing destination is overwritten.
+        // Source changes do not prevent recovery to a separate, unused path.
+        Self::save(document, path, None)
     }
 
     fn has_native_extension(path: &Path) -> bool {
