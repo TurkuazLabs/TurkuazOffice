@@ -6,7 +6,6 @@
 // Bagimli Oldugu Katman: View -> Controller -> Repo -> Tool -> Language
 
 import { createSignal, For, Match, onCleanup, onMount, Show, Switch } from "solid-js";
-import { ERROR_CODES } from "../config/error-codes";
 
 import {
   SHEET_FUNCTION_BUTTON_TEXT,
@@ -33,6 +32,7 @@ import {
 import { SHEET_GRID_EDITOR_CLASS, SHEET_GRID_EDITOR_SELECTOR } from "../config/dom-contract";
 import type { SheetController } from "../controllers/sheet.controller";
 import type { LanguageService } from "../language/language-service";
+import { sheetDiagnosticCode, sheetErrorMessage } from "../language/sheet-error-message";
 import type { SheetSessionRepository } from "../repositories/sheet-session.repository";
 import { shortcutBelongsToOtherTextControl } from "../tools/shortcut-focus.tool";
 import {
@@ -675,7 +675,7 @@ export function SheetShell(props: SheetShellProps) {
       return "-";
     }
     if (selection.evaluationErrorCode !== null) {
-      return selection.evaluationErrorCode;
+      return sheetErrorMessage(props.language, selection.evaluationErrorCode);
     }
     return selection.evaluatedValue === null ? "" : valueText(selection.evaluatedValue);
   };
@@ -699,14 +699,7 @@ export function SheetShell(props: SheetShellProps) {
       return props.language.text("sheetLoading");
     }
     if (props.repository.status() === "error") {
-      const code = props.repository.errorCode();
-      if (code === ERROR_CODES.sheetMultipleWorksheetsUnsupported) {
-        return props.language.text("sheetMultipleWorksheetsUnsupported");
-      }
-      if (code === ERROR_CODES.sheetSaveCleanupWarning) {
-        return props.language.text("sheetSaveCleanupWarning");
-      }
-      return `${props.language.text("sheetError")}: ${code ?? "-"}`;
+      return sheetErrorMessage(props.language, props.repository.errorCode()) || props.language.text("sheetError");
     }
     return props.language.text("sheetReady");
   };
@@ -957,8 +950,8 @@ export function SheetShell(props: SheetShellProps) {
           >
             {props.language.text("sheetClearQuery")}
           </button>
-          <span class="sheet-query-bar__error" aria-live="polite">
-            {props.repository.rowQueryErrorCode() ?? ""}
+          <span class="sheet-query-bar__error" aria-live="polite" data-error-code={sheetDiagnosticCode(props.repository.rowQueryErrorCode())}>
+            {sheetErrorMessage(props.language, props.repository.rowQueryErrorCode())}
           </span>
           </div>
         </Show>
@@ -1044,8 +1037,8 @@ export function SheetShell(props: SheetShellProps) {
             >
               {props.language.text("sheetConditionalRemove")}
             </button>
-            <span class="sheet-query-bar__error" aria-live="polite">
-              {props.repository.conditionalFormatErrorCode() ?? ""}
+            <span class="sheet-query-bar__error" aria-live="polite" data-error-code={sheetDiagnosticCode(props.repository.conditionalFormatErrorCode())}>
+              {sheetErrorMessage(props.language, props.repository.conditionalFormatErrorCode())}
             </span>
           </div>
         </Show>
@@ -1091,7 +1084,7 @@ export function SheetShell(props: SheetShellProps) {
               }
             }}
           />
-          <span class="sheet-formula-bar__evaluated">
+          <span class="sheet-formula-bar__evaluated" data-error-code={sheetDiagnosticCode(props.repository.selection()?.evaluationErrorCode)}>
             {props.language.text("sheetEvaluatedValue")}: {evaluatedText()}
           </span>
         </div>
@@ -1342,9 +1335,9 @@ export function SheetShell(props: SheetShellProps) {
           </For>
         </nav>
       <footer class="sheet-statusbar">
-        <span>{statusText()}</span>
+        <span aria-live="polite" data-error-code={sheetDiagnosticCode(props.repository.errorCode())}>{statusText()}</span>
         <Show when={props.repository.autosaveError() !== null}>
-          <span role="alert">{props.language.text("autosaveRecoveryFailed")}: {props.repository.autosaveError()}</span>
+          <span role="alert" data-error-code={sheetDiagnosticCode(props.repository.autosaveError())}>{props.language.text("autosaveRecoveryFailed")}: {sheetErrorMessage(props.language, props.repository.autosaveError())}</span>
         </Show>
         <Show when={props.repository.autosaveError() === null && props.repository.dirty() && props.repository.autosaveReceipt()?.revision === props.repository.document()?.revision && props.repository.autosaveReceipt() !== null}>
           <span>{props.language.text("autosaveRecovery")}</span>
@@ -1372,7 +1365,7 @@ export function SheetShell(props: SheetShellProps) {
           </Show>
         </Show>
         <Show when={props.repository.rangeSummaryErrorCode() !== null}>
-          <span>{props.repository.rangeSummaryErrorCode()}</span>
+          <span role="status" data-error-code={sheetDiagnosticCode(props.repository.rangeSummaryErrorCode())}>{sheetErrorMessage(props.language, props.repository.rangeSummaryErrorCode())}</span>
         </Show>
         <span class="sheet-statusbar__spacer" />
         <span>

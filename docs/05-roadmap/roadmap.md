@@ -306,6 +306,16 @@ aktif session'da reddedilir. Uncommitted editor draft snapshot'a
 dahil degildir. Shutdown guard, aktif/crashed owner ayrimi, native
 GUI acceptance ve tum hata lokalizasyonu sonraki kapilardir.
 
+P1.10f: Sheet error presentation typed Language mapping kullanir.
+51 native Sheet code ve 2 UI code TR/EN label'a baglanir; state-lock
+ve unknown fallback ayrica desteklenir. Status, formula evaluation,
+properties, row query, range summary, conditional format, chart,
+autosave ve recovery panel ham code yerine localized message gosterir.
+Stable known code data-error-code attribute'ta tanisal olarak korunur;
+unknown raw payload UI/attribute'a aktarilmaz. Native error contract
+ve repository state degismez. Writer/localization disi scope yok.
+Coverage test, frontend build ve platform acceptance ayridir.
+
 Bu plan R2 tarihsel baseline kapsamini degistirmez. Yeni uzanti, ikinci
 container, sahte menu veya sessiz veri kaybi kabul edilmez. Persistence
 schema, eski/future schema ve bilinmeyen capability reddi P1.2'de

@@ -7,6 +7,7 @@
 
 import { For, Show } from "solid-js";
 import type { LanguageService } from "../language/language-service";
+import { sheetDiagnosticCode, sheetErrorMessage } from "../language/sheet-error-message";
 import type { SheetSessionRepository } from "../repositories/sheet-session.repository";
 
 interface SheetRecoveryPanelProps {
@@ -37,7 +38,7 @@ export function SheetRecoveryPanel(props: SheetRecoveryPanelProps) {
           <p role="status">{props.language.text("sheetRecoveryScanning")}</p>
         </Show>
         <Show when={props.repository.recoveryError() !== null}>
-          <p role="alert">{props.language.text("sheetRecoveryError")}: {props.repository.recoveryError()}</p>
+          <p role="alert" data-error-code={sheetDiagnosticCode(props.repository.recoveryError())}>{props.language.text("sheetRecoveryError")}: {sheetErrorMessage(props.language, props.repository.recoveryError())}</p>
         </Show>
         <Show when={!props.repository.recoveryBusy() && props.repository.recoveryScan()?.candidates.length === 0}>
           <p>{props.language.text("sheetRecoveryEmpty")}</p>

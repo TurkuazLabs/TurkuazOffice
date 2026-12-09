@@ -16,6 +16,7 @@ import {
 } from "../config/sheet-charts";
 import type { SheetController } from "../controllers/sheet.controller";
 import type { LanguageService } from "../language/language-service";
+import { sheetDiagnosticCode, sheetErrorMessage } from "../language/sheet-error-message";
 import type { SheetSessionRepository } from "../repositories/sheet-session.repository";
 import { SheetChartRenderer } from "./sheet-chart-renderer";
 
@@ -133,8 +134,8 @@ export function SheetChartsSidebar(props: SheetChartsSidebarProps) {
 
       <Show when={props.repository.chartErrorCode() !== null}>
         <section class="sheet-sidebar__section">
-          <div class="sheet-charts-sidebar__error">
-            {props.language.text("sheetChartDataError")}: {props.repository.chartErrorCode()}
+          <div class="sheet-charts-sidebar__error" role="alert" data-error-code={sheetDiagnosticCode(props.repository.chartErrorCode())}>
+            {props.language.text("sheetChartDataError")}: {sheetErrorMessage(props.language, props.repository.chartErrorCode())}
           </div>
         </section>
       </Show>

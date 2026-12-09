@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { KEYBOARD_MODIFIER_STATES } from "../config/keyboard";
 import type { SheetController } from "../controllers/sheet.controller";
+import { ERROR_CODES } from "../config/error-codes";
 import { LanguageService } from "../language/language-service";
 import { SheetSessionRepository } from "../repositories/sheet-session.repository";
 import { SheetKeyboardShortcutService } from "../services/sheet-keyboard-shortcut.service";
@@ -758,5 +759,33 @@ describe("Sheet recovery panel", () => {
     recover!.click();
     await vi.waitFor(() => expect(restore).toHaveBeenCalledWith("100-2-0"));
     await vi.waitFor(() => expect(root.querySelector(".sheet-recovery-panel")).toBeNull());
+  });
+});
+
+
+describe("Sheet localized errors", () => {
+  it("shows a user-readable message and keeps the stable diagnostic code", () => {
+    const repository = new SheetSessionRepository();
+    repository.setDocument(DOCUMENT);
+    repository.setError(ERROR_CODES.sheetExternalChangeConflict);
+    const root = mount(repository);
+    expect(root.textContent).toContain("Save to a new location");
+    expect(root.textContent).not.toContain(ERROR_CODES.sheetExternalChangeConflict);
+    expect(root.querySelector('[data-error-code="sheet.external_change_conflict"]')).not.toBeNull();
+    repository.setError("C:/private/book.tko");
+    expect(root.textContent).toContain("Sheet operation failed");
+    expect(root.textContent).not.toContain("C:/private/book.tko");
+    expect(root.querySelector("[data-error-code]")).toBeNull();
+  });
+
+  it("localizes autosave errors without changing the dirty state", () => {
+    const repository = new SheetSessionRepository();
+    repository.setDocument(DOCUMENT);
+    repository.markDirty();
+    repository.setAutosaveError(ERROR_CODES.sheetFileWriteFailed);
+    const root = mount(repository);
+    expect(root.textContent).toContain("The file could not be written.");
+    expect(root.querySelector('[data-error-code="sheet.file_write_failed"]')).not.toBeNull();
+    expect(repository.dirty()).toBe(true);
   });
 });
