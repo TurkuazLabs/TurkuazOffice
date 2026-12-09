@@ -15,7 +15,7 @@ use crate::config::constants::{
     DEFAULT_TABLE_NAME_PREFIX, DEFAULT_WORKSHEET_NAME, MAX_CELL_DECIMAL_PLACES,
     MAX_CELL_TEXT_LENGTH, MAX_CHART_POINTS, MAX_CHART_TITLE_LENGTH, MAX_CONDITIONAL_FORMAT_RULES,
     MAX_FORMULA_EVALUATION_DEPTH, MAX_FORMULA_RANGE_CELLS, MAX_SHEET_COLUMNS, MAX_SHEET_QUERY_ROWS,
-    MAX_SHEET_ROWS,
+    MAX_SHEET_REVISION, MAX_SHEET_ROWS,
 };
 use crate::repositories::sheet_document_repository::SheetDocumentRepository;
 use crate::services::sheet_history_service::{SheetEdit, SheetHistory};
@@ -156,6 +156,7 @@ where
         document.revision = document
             .revision
             .checked_add(1)
+            .filter(|revision| *revision <= MAX_SHEET_REVISION)
             .ok_or(SheetError::RevisionExhausted)?;
         self.histories
             .entry(document.id.clone())
@@ -207,6 +208,7 @@ where
         let revision = document
             .revision
             .checked_add(1)
+            .filter(|revision| *revision <= MAX_SHEET_REVISION)
             .ok_or(SheetError::RevisionExhausted)?;
         let empty = if redo {
             SheetError::NothingToRedo

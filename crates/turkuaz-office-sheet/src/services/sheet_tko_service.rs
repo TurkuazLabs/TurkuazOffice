@@ -15,7 +15,7 @@ use turkuaz_office_core::tools::tko_archive_tool::{TkoArchiveError, TkoArchiveTo
 use turkuaz_office_core::tools::tko_yaml_tool::{TkoYamlError, TkoYamlTool};
 
 use crate::config::constants::{
-    MAX_CONDITIONAL_FORMAT_RULES, MAX_SHEET_TKO_CHARTS, MAX_SHEET_TKO_TABLES,
+    MAX_CONDITIONAL_FORMAT_RULES, MAX_SHEET_REVISION, MAX_SHEET_TKO_CHARTS, MAX_SHEET_TKO_TABLES,
     MAX_SHEET_TKO_WORKSHEETS, MAX_WORKSHEET_NAME_LENGTH, SHEET_DOCUMENT_KIND,
     SHEET_TKO_FORMAT_VERSION, TKO_SHEET_CONTENT_ENTRY,
 };
@@ -41,6 +41,7 @@ pub enum SheetTkoPackageError {
     MigrationRequired,
     FutureSchema,
     ManifestContentMismatch,
+    RevisionOutOfRange,
     DuplicateRecord,
     DocumentAlreadyLoaded,
     InvalidIdentity,
@@ -150,6 +151,9 @@ impl SheetTkoPackageService {
     }
 
     fn validate(document: &SheetDocument) -> Result<(), SheetTkoPackageError> {
+        if document.revision > MAX_SHEET_REVISION {
+            return Err(SheetTkoPackageError::RevisionOutOfRange);
+        }
         Self::validate_schema(document.schema_version)?;
         if document.id.as_str().trim().is_empty() {
             return Err(SheetTkoPackageError::InvalidIdentity);

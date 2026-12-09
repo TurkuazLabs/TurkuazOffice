@@ -226,7 +226,8 @@ format, table, conditional rule ve chart icin tersinir delta kullanir.
 Belge basina en fazla 100 kayit; yeni mutation redo dalini temizler.
 No-op ve validation failure history/revision degistirmez. Undo/redo
 expected revision kontrol eder ve yeni monotonic revision uretir.
-Revision overflow fail-closed. Close/reopen history'yi temizler; TKO
+Revision ceiling 2^53-1 (YAML/JavaScript exact integer contract),
+mutation and TKO validation fail-closed. Close/reopen history'yi temizler; TKO
 schema/history persistence degismez. Dirty-state saved revision
 karsilastirmasi konservatif kalir. Desktop backend API var; IPC,
 keyboard, ribbon ve GUI acceptance sonraki kapidir.

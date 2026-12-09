@@ -5,11 +5,11 @@
 // Aciklama: Cell, format, object, history limit ve session isolation
 // Bagimli Oldugu Katman: Service -> Repo
 
-use turkuaz_office_sheet::config::constants::MAX_SHEET_HISTORY_ENTRIES;
+use turkuaz_office_sheet::config::constants::{MAX_SHEET_HISTORY_ENTRIES, MAX_SHEET_REVISION};
 use turkuaz_office_sheet::{
     CellFormat, CellValue, ChartType, InMemorySheetDocumentRepository, SequentialSheetIdTool,
     SheetConditionalFormatCondition, SheetConditionalFormatStyle, SheetError, SheetRange,
-    SheetService, SheetTkoPackageService,
+    SheetService, SheetTkoPackageError, SheetTkoPackageService,
 };
 
 type Service = SheetService<InMemorySheetDocumentRepository, SequentialSheetIdTool>;
@@ -154,7 +154,12 @@ fn revision_overflow_never_commits_a_mutation() {
     let mut service = service();
     let mut doc = service.create_document("Revision");
     service.close_document(&doc.id);
-    doc.revision = u64::MAX;
+    doc.revision = MAX_SHEET_REVISION + 1;
+    assert_eq!(
+        SheetTkoPackageService::serialize(&doc, "0.3.1"),
+        Err(SheetTkoPackageError::RevisionOutOfRange)
+    );
+    doc.revision = MAX_SHEET_REVISION;
     let bytes = SheetTkoPackageService::serialize(&doc, "0.3.1").expect("serialize");
     service.load_tko(&bytes).expect("load");
     assert_eq!(

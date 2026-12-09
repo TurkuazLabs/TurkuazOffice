@@ -50,3 +50,6 @@ pub const MAX_SHEET_TKO_CHARTS: usize = 1_024;
 
 // Session-only inverse edits; no full workbook snapshots retained.
 pub const MAX_SHEET_HISTORY_ENTRIES: usize = 100;
+
+// Exact integer range shared by native YAML and JavaScript document revisions.
+pub const MAX_SHEET_REVISION: u64 = 9_007_199_254_740_991;
