@@ -253,7 +253,10 @@ fn save_as_recovers_to_unused_path_after_external_source_change() {
     let saved = desktop
         .save_document_as(&changed.id, changed.revision, text(&target))
         .expect("recover to unused file");
-    assert_eq!(fs::read(&source).expect("external source"), b"external edit");
+    assert_eq!(
+        fs::read(&source).expect("external source"),
+        b"external edit"
+    );
     desktop
         .close_document(&changed.id, changed.revision, false)
         .expect("close recovered");

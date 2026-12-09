@@ -9,6 +9,7 @@ use std::fs;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use turkuaz_office_desktop_lib::services::sheet_desktop_service::SheetDesktopService;
+use turkuaz_office_desktop_lib::tools::file_lock_tool::FileLockTool;
 use turkuaz_office_sheet::{
     InMemorySheetDocumentRepository, SequentialSheetIdTool, SheetService, SheetTkoPackageService,
 };
@@ -43,6 +44,15 @@ fn native_sheet_open_reads_file_and_preserves_existing_on_failure() {
         desktop.get_document(&opened.id).expect("existing").revision,
         opened.revision
     );
+    let corrupt = directory.join("corrupt.tko");
+    fs::write(&corrupt, b"bad package").expect("fixture");
+    assert!(
+        desktop
+            .open_document(corrupt.to_str().expect("path"))
+            .is_err()
+    );
+    let lease = FileLockTool::acquire(&corrupt).expect("failed open released lease");
+    FileLockTool::release(&lease).expect("release");
     let wrong = directory.join("workbook.txt");
     fs::write(&wrong, b"invalid").expect("fixture");
     assert!(
