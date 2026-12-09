@@ -1,4 +1,4 @@
-# 📄 Dosya Yolu: E:/Projects/TurkuazOffice/crates/turkuaz-office-sheet/Cargo.toml
+# 📄 Dosya Yolu: REPO_ROOT/crates/turkuaz-office-sheet/Cargo.toml
 # 📌 Amac: Platformdan bagimsiz Sheet domain modulunu Rust workspace icinde tanimlar
 # 📌 Modul - FileType: Config - TOML
 # Version: 0.3.0
@@ -14,7 +14,8 @@ authors.workspace = true
 repository.workspace = true
 
 [dependencies]
-turkuaz-office-core = { path = "../turkuaz-office-core" }
+turkuaz-office-core = { path = "../turkuaz-office-core", features = ["tko-package"] }
+serde = { version = "1.0", features = ["derive"] }
 
 [lib]
 name = "turkuaz_office_sheet"

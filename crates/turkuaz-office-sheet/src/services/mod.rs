@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/crates/turkuaz-office-sheet/src/services/mod.rs
+// # 📄 Dosya Yolu: REPO_ROOT/crates/turkuaz-office-sheet/src/services/mod.rs
 // # 📌 Amac: Sheet Service katmani modul giris noktasini tanimlar
 // # 📌 Modul - FileType: Service - Rust
 // Version: 0.3.0
@@ -6,4 +6,6 @@
 // Bagimli Oldugu Katman: Service
 
 pub mod sheet_service;
+pub mod sheet_tko_service;
+mod sheet_tko_types;
 pub mod sheet_types;

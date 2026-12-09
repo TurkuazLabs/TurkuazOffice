@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/crates/turkuaz-office-sheet/src/services/sheet_service.rs
+// # 📄 Dosya Yolu: REPO_ROOT/crates/turkuaz-office-sheet/src/services/sheet_service.rs
 // # 📌 Amac: Sheet document yasam dongusu, cell validation, table object, conditional formatting, function library, formula evaluation, range summary ve sparse mutation business kurallarini yonetir
 // # 📌 Modul - FileType: Service - Rust
 // Version: 0.8.0
@@ -805,7 +805,7 @@ where
         Ok(points)
     }
 
-    fn validate_chart_definition(
+    pub(crate) fn validate_chart_definition(
         title: &str,
         start_row: u32,
         end_row: u32,
@@ -1158,7 +1158,7 @@ where
         }
     }
 
-    const fn ranges_overlap(left: SheetRange, right: SheetRange) -> bool {
+    pub(crate) const fn ranges_overlap(left: SheetRange, right: SheetRange) -> bool {
         left.start_row <= right.end_row
             && right.start_row <= left.end_row
             && left.start_column <= right.end_column
@@ -1172,7 +1172,7 @@ where
             && address.column <= range.end_column
     }
 
-    fn validate_conditional_format_condition(
+    pub(crate) fn validate_conditional_format_condition(
         condition: &SheetConditionalFormatCondition,
     ) -> Result<(), SheetError> {
         match condition {
@@ -1214,14 +1214,14 @@ where
         }
     }
 
-    fn validate_table_range(range: SheetRange) -> Result<(), SheetError> {
+    pub(crate) fn validate_table_range(range: SheetRange) -> Result<(), SheetError> {
         if range.start_row >= range.end_row {
             return Err(SheetError::InvalidTableRange);
         }
         Self::validate_range(range).map_err(|_| SheetError::InvalidTableRange)
     }
 
-    fn validate_format(format: CellFormat) -> Result<(), SheetError> {
+    pub(crate) fn validate_format(format: CellFormat) -> Result<(), SheetError> {
         if format
             .decimal_places
             .is_some_and(|places| places > MAX_CELL_DECIMAL_PLACES)
@@ -1231,7 +1231,7 @@ where
         Ok(())
     }
 
-    fn validate_range(range: SheetRange) -> Result<(), SheetError> {
+    pub(crate) fn validate_range(range: SheetRange) -> Result<(), SheetError> {
         if range.start_row > range.end_row
             || range.start_column > range.end_column
             || range.end_row >= MAX_SHEET_ROWS
@@ -1269,14 +1269,14 @@ where
         }
     }
 
-    fn validate_address(address: CellAddress) -> Result<(), SheetError> {
+    pub(crate) fn validate_address(address: CellAddress) -> Result<(), SheetError> {
         if address.row >= MAX_SHEET_ROWS || address.column >= MAX_SHEET_COLUMNS {
             return Err(SheetError::CellOutOfBounds);
         }
         Ok(())
     }
 
-    fn validate_value(value: &CellValue) -> Result<(), SheetError> {
+    pub(crate) fn validate_value(value: &CellValue) -> Result<(), SheetError> {
         match value {
             CellValue::Text(text) if text.chars().count() > MAX_CELL_TEXT_LENGTH => {
                 Err(SheetError::CellTextTooLong)
