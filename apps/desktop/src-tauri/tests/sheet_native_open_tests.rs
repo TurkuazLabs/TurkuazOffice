@@ -50,5 +50,6 @@ fn native_sheet_open_reads_file_and_preserves_existing_on_failure() {
             .open_document(wrong.to_str().expect("path"))
             .is_err()
     );
+    drop(desktop);
     fs::remove_dir_all(directory).expect("cleanup");
 }

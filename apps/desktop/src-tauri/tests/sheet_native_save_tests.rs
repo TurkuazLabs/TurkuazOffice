@@ -57,7 +57,7 @@ fn save_new_and_update_preserve_native_content_and_revision() {
     let first = desktop
         .save_document(&updated.id, updated.revision, text(&path))
         .expect("first save");
-    assert!(first.lock_released);
+    assert!(first.lock_owned);
     let bytes = fs::read(&path).expect("saved bytes");
     let restored = SheetTkoPackageService::deserialize(&bytes).expect("restore");
     assert_eq!(restored.id.as_str(), updated.id);
@@ -69,9 +69,16 @@ fn save_new_and_update_preserve_native_content_and_revision() {
     let saved = desktop
         .save_document(&next.id, next.revision, &first.path)
         .expect("update");
-    assert!(saved.lock_released);
+    assert!(saved.lock_owned);
     assert_eq!(saved.revision, next.revision);
     let mut reopened = SheetDesktopService::new();
+    assert!(matches!(
+        reopened.open_document(&saved.path),
+        Err(SheetStorageError::Lock(FileLockError::Locked))
+    ));
+    desktop
+        .close_document(&next.id, next.revision, false)
+        .expect("close");
     let (view, _) = reopened.open_document(&saved.path).expect("reopen");
     assert_eq!(view, next);
 }
@@ -109,12 +116,10 @@ fn saved_baseline_rejects_conflicts_and_unapproved_path_changes() {
         Err(SheetStorageError::SaveAsRequired)
     );
     assert!(!other.exists());
-    let lease = FileLockTool::acquire(Path::new(&saved.path)).expect("other lock");
     assert_eq!(
-        desktop.save_document(&created.id, created.revision, &saved.path),
-        Err(SheetStorageError::Lock(FileLockError::Locked))
+        FileLockTool::acquire(Path::new(&saved.path)),
+        Err(FileLockError::Locked)
     );
-    FileLockTool::release(&lease).expect("release");
 
     fs::write(&path, b"external edit").expect("edit");
     assert_eq!(
@@ -150,12 +155,17 @@ fn save_as_preserves_source_and_switches_normal_save_baseline() {
     let receipt = desktop
         .save_document_as(&changed.id, changed.revision, text(&target))
         .expect("save as");
-    assert!(receipt.lock_released);
+    assert!(receipt.lock_owned);
     assert_eq!(receipt.revision, changed.revision);
     assert_eq!(fs::read(&source).expect("source unchanged"), original);
+    assert!(receipt.previous_lock_released);
+    let source_lease = FileLockTool::acquire(Path::new(&first.path)).expect("old lock released");
+    FileLockTool::release(&source_lease).expect("release old");
     let mut reopened = SheetDesktopService::new();
-    let (view, _) = reopened.open_document(&receipt.path).expect("reopen copy");
-    assert_eq!(view, changed);
+    assert!(matches!(
+        reopened.open_document(&receipt.path),
+        Err(SheetStorageError::Lock(FileLockError::Locked))
+    ));
 
     let next = desktop
         .set_number(&changed.id, worksheet, "B1", 42.0)
@@ -171,6 +181,11 @@ fn save_as_preserves_source_and_switches_normal_save_baseline() {
     let bytes = fs::read(&target).expect("target bytes");
     let restored = SheetTkoPackageService::deserialize(&bytes).expect("restore");
     assert_eq!(restored.revision, next.revision);
+    desktop
+        .close_document(&next.id, next.revision, false)
+        .expect("close copy");
+    let (view, _) = reopened.open_document(&receipt.path).expect("reopen copy");
+    assert_eq!(view, next);
 }
 
 #[test]
@@ -239,6 +254,9 @@ fn save_as_recovers_to_unused_path_after_external_source_change() {
         .save_document_as(&changed.id, changed.revision, text(&target))
         .expect("recover to unused file");
     assert_eq!(fs::read(&source).expect("external source"), b"external edit");
+    desktop
+        .close_document(&changed.id, changed.revision, false)
+        .expect("close recovered");
     let mut reopened = SheetDesktopService::new();
     let (view, _) = reopened.open_document(&saved.path).expect("reopen");
     assert_eq!(view, changed);
@@ -258,4 +276,77 @@ fn save_as_can_publish_a_previously_unsaved_document() {
     desktop
         .save_document(&document.id, document.revision, &receipt.path)
         .expect("normal save");
+}
+
+#[test]
+fn close_requires_current_revision_and_explicit_discard_of_dirty_document() {
+    let dir = TempDirectory::new();
+    let path = dir.0.join("close.tko");
+    let mut desktop = SheetDesktopService::new();
+    let created = desktop.create_document();
+    let saved = desktop
+        .save_document(&created.id, created.revision, text(&path))
+        .expect("save");
+    let changed = desktop
+        .set_boolean(&created.id, &created.worksheets[0].id, "A1", true)
+        .expect("edit");
+    assert_eq!(
+        desktop.close_document(&created.id, created.revision, true),
+        Err(SheetStorageError::RevisionConflict)
+    );
+    assert_eq!(
+        desktop.close_document(&changed.id, changed.revision, false),
+        Err(SheetStorageError::UnsavedChanges)
+    );
+    assert_eq!(
+        FileLockTool::acquire(Path::new(&saved.path)),
+        Err(FileLockError::Locked)
+    );
+    desktop
+        .close_document(&changed.id, changed.revision, true)
+        .expect("discard");
+    assert!(desktop.get_document(&changed.id).is_err());
+    let (reopened, _) = desktop.open_document(&saved.path).expect("reopen");
+    assert_eq!(reopened, created);
+}
+
+#[test]
+fn lost_lock_blocks_save_and_never_removes_replacement_owner() {
+    let dir = TempDirectory::new();
+    let path = dir.0.join("lease.tko");
+    let mut desktop = SheetDesktopService::new();
+    let document = desktop.create_document();
+    let saved = desktop
+        .save_document(&document.id, document.revision, text(&path))
+        .expect("save");
+    let lock = FileLockTool::lock_path(Path::new(&saved.path)).expect("lock path");
+    let bytes = fs::read(&path).expect("original");
+    fs::remove_file(&lock).expect("remove lease");
+    assert_eq!(
+        desktop.save_document(&document.id, document.revision, &saved.path),
+        Err(SheetStorageError::Lock(FileLockError::Locked))
+    );
+    let other = FileLockTool::acquire(Path::new(&saved.path)).expect("replacement owner");
+    assert_eq!(
+        desktop.save_document(&document.id, document.revision, &saved.path),
+        Err(SheetStorageError::Lock(FileLockError::Locked))
+    );
+    drop(desktop);
+    FileLockTool::verify_owner(&other).expect("foreign lock preserved");
+    assert_eq!(fs::read(&path).expect("unchanged"), bytes);
+    FileLockTool::release(&other).expect("release");
+}
+
+#[test]
+fn service_drop_releases_its_open_file_lease() {
+    let dir = TempDirectory::new();
+    let path = dir.0.join("drop.tko");
+    let mut desktop = SheetDesktopService::new();
+    let created = desktop.create_document();
+    let saved = desktop
+        .save_document(&created.id, created.revision, text(&path))
+        .expect("save");
+    drop(desktop);
+    let lease = FileLockTool::acquire(Path::new(&saved.path)).expect("released");
+    FileLockTool::release(&lease).expect("release");
 }

@@ -1,7 +1,7 @@
 // Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/services/sheet_storage_service.rs
 // Amac: Sheet native TKO local open/save akisinin IO sinirini saglar
 // Modul - Service Rust
-// Version: 0.3.0
+// Version: 0.4.0
 // Aciklama: Bounded read, revision save baseline, lock ve safe publication
 // Bagimli Oldugu Katman: Service -> Tool
 
@@ -12,7 +12,7 @@ use turkuaz_office_writer::config::constants::{MAX_TKO_PACKAGE_BYTES, TKO_FILE_E
 
 use crate::config::constants::CURRENT_DIRECTORY_PATH;
 use crate::tools::file_fingerprint_tool::{FileFingerprint, FileFingerprintTool};
-use crate::tools::file_lock_tool::{FileLockError, FileLockTool};
+use crate::tools::file_lock_tool::{FileLockError, FileLockLease, FileLockTool};
 use crate::tools::local_file_tool::{LocalFileError, LocalFileTool};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -22,6 +22,7 @@ pub enum SheetStorageError {
     RevisionConflict,
     SaveAsRequired,
     SaveAsSamePath,
+    UnsavedChanges,
     ExternalChangeConflict,
     Lock(FileLockError),
     File(LocalFileError),
@@ -40,23 +41,76 @@ impl From<SheetTkoPackageError> for SheetStorageError {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub(crate) struct SheetSavedFile {
     pub path: PathBuf,
     pub fingerprint: FileFingerprint,
+    pub saved_revision: u64,
+    lease: Option<FileLockLease>,
+}
+
+impl SheetSavedFile {
+    fn acquire(path: PathBuf) -> Result<Self, SheetStorageError> {
+        let lease = FileLockTool::acquire(&path).map_err(SheetStorageError::Lock)?;
+        Ok(Self {
+            path,
+            fingerprint: FileFingerprintTool::from_bytes(&[]),
+            saved_revision: 0,
+            lease: Some(lease),
+        })
+    }
+
+    pub fn verify_owner(&self) -> Result<(), SheetStorageError> {
+        let lease = self
+            .lease
+            .as_ref()
+            .ok_or(SheetStorageError::Lock(FileLockError::Locked))?;
+        FileLockTool::verify_owner(lease).map_err(SheetStorageError::Lock)
+    }
+
+    pub fn release(&mut self) -> Result<(), SheetStorageError> {
+        if let Some(lease) = &self.lease {
+            FileLockTool::release(lease).map_err(SheetStorageError::Lock)?;
+            self.lease = None;
+        }
+        Ok(())
+    }
+
+    fn mark_saved(&mut self, revision: u64, bytes: &[u8]) {
+        self.saved_revision = revision;
+        self.fingerprint = FileFingerprintTool::from_bytes(bytes);
+    }
+
+    fn receipt(&self) -> SheetSaveReceipt {
+        SheetSaveReceipt {
+            path: self.path.to_string_lossy().into_owned(),
+            revision: self.saved_revision,
+            lock_owned: true,
+            previous_lock_released: true,
+        }
+    }
+}
+
+impl Drop for SheetSavedFile {
+    fn drop(&mut self) {
+        let _ = self.release();
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SheetSaveReceipt {
     pub path: String,
     pub revision: u64,
-    pub lock_released: bool,
+    pub lock_owned: bool,
+    pub previous_lock_released: bool,
 }
 
 pub struct SheetStorageService;
 
 impl SheetStorageService {
-    pub fn read_native(path_text: &str) -> Result<(Vec<u8>, String), SheetStorageError> {
+    pub(crate) fn read_native(
+        path_text: &str,
+    ) -> Result<(Vec<u8>, SheetSavedFile), SheetStorageError> {
         if path_text.trim().is_empty() {
             return Err(LocalFileError::InvalidPath.into());
         }
@@ -68,8 +122,11 @@ impl SheetStorageService {
         if !Self::has_native_extension(&canonical) {
             return Err(SheetStorageError::InvalidExtension);
         }
-        let bytes = LocalFileTool::read(&canonical, MAX_TKO_PACKAGE_BYTES)?;
-        Ok((bytes, canonical.to_string_lossy().into_owned()))
+        let mut session = SheetSavedFile::acquire(canonical)?;
+        let bytes = LocalFileTool::read(&session.path, MAX_TKO_PACKAGE_BYTES)?;
+        session.verify_owner()?;
+        session.fingerprint = FileFingerprintTool::from_bytes(&bytes);
+        Ok((bytes, session))
     }
 
     pub(crate) fn resolve_save_path(path_text: &str) -> Result<PathBuf, SheetStorageError> {
@@ -88,56 +145,39 @@ impl SheetStorageService {
         Ok(LocalFileTool::canonicalize_directory(parent)?.join(name))
     }
 
-    pub(crate) fn save(
+    pub(crate) fn save_existing(
         document: &SheetDocument,
-        path: PathBuf,
-        baseline: Option<&SheetSavedFile>,
-    ) -> Result<(SheetSavedFile, SheetSaveReceipt), SheetStorageError> {
-        if baseline.is_some_and(|file| file.path != path) {
+        path: &Path,
+        session: &mut SheetSavedFile,
+    ) -> Result<SheetSaveReceipt, SheetStorageError> {
+        if session.path != path {
             return Err(SheetStorageError::SaveAsRequired);
         }
         let bytes = SheetTkoPackageService::serialize(document, env!("CARGO_PKG_VERSION"))?;
-        let lease = FileLockTool::acquire(&path).map_err(SheetStorageError::Lock)?;
-        let result: Result<(), SheetStorageError> = if let Some(file) = baseline {
-            match LocalFileTool::canonicalize_file(&path) {
-                Ok(current) if current == path => {
-                    match FileFingerprintTool::read(&path, MAX_TKO_PACKAGE_BYTES) {
-                        Ok(actual) if actual == file.fingerprint => {
-                            LocalFileTool::write_safe_replace(&path, &bytes).map_err(Into::into)
-                        }
-                        _ => Err(SheetStorageError::ExternalChangeConflict),
-                    }
-                }
-                _ => Err(SheetStorageError::ExternalChangeConflict),
-            }
-        } else {
-            LocalFileTool::write_safe_new(&path, &bytes).map_err(Into::into)
-        };
-        let lock_released = FileLockTool::release(&lease).is_ok();
-        result?;
-        let receipt = SheetSaveReceipt {
-            path: path.to_string_lossy().into_owned(),
-            revision: document.revision,
-            lock_released,
-        };
-        let saved = SheetSavedFile {
-            path,
-            fingerprint: FileFingerprintTool::from_bytes(&bytes),
-        };
-        Ok((saved, receipt))
+        session.verify_owner()?;
+        if !LocalFileTool::canonicalize_file(path).is_ok_and(|current| current == path)
+            || !FileFingerprintTool::read(path, MAX_TKO_PACKAGE_BYTES)
+                .is_ok_and(|actual| actual == session.fingerprint)
+        {
+            return Err(SheetStorageError::ExternalChangeConflict);
+        }
+        session.verify_owner()?;
+        LocalFileTool::write_safe_replace(path, &bytes)?;
+        session.mark_saved(document.revision, &bytes);
+        Ok(session.receipt())
     }
 
-    pub(crate) fn save_as(
+    pub(crate) fn save_new(
         document: &SheetDocument,
         path: PathBuf,
-        baseline: Option<&SheetSavedFile>,
     ) -> Result<(SheetSavedFile, SheetSaveReceipt), SheetStorageError> {
-        if baseline.is_some_and(|file| file.path == path) {
-            return Err(SheetStorageError::SaveAsSamePath);
-        }
-        // Reuse first-save publication: no existing destination is overwritten.
-        // Source changes do not prevent recovery to a separate, unused path.
-        Self::save(document, path, None)
+        let bytes = SheetTkoPackageService::serialize(document, env!("CARGO_PKG_VERSION"))?;
+        let mut session = SheetSavedFile::acquire(path)?;
+        session.verify_owner()?;
+        LocalFileTool::write_safe_new(&session.path, &bytes)?;
+        session.mark_saved(document.revision, &bytes);
+        let receipt = session.receipt();
+        Ok((session, receipt))
     }
 
     fn has_native_extension(path: &Path) -> bool {

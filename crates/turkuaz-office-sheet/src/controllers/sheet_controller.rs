@@ -46,6 +46,10 @@ where
         self.service.load_tko(bytes).map(SheetDocumentView::from)
     }
 
+    pub fn close(&mut self, document_id: &str) {
+        self.service.close_document(&DocumentId::new(document_id));
+    }
+
     pub fn snapshot(&self, document_id: &str) -> Option<SheetDocument> {
         self.service.get_document(&DocumentId::new(document_id))
     }

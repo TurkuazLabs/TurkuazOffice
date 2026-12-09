@@ -132,6 +132,10 @@ where
         Ok(document)
     }
 
+    pub fn close_document(&mut self, id: &DocumentId) {
+        self.repository.remove(id);
+    }
+
     pub fn get_document(&self, id: &DocumentId) -> Option<SheetDocument> {
         self.repository.find(id)
     }

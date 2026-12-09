@@ -6,7 +6,6 @@
 // Bagimli Oldugu Katman: Service -> Controller -> Service -> Repo -> Tool
 
 use std::collections::HashMap;
-use std::path::PathBuf;
 
 use turkuaz_office_sheet::{
     CellFormat, CellFormatView, CellValue, CellView, ChartDataView, ChartType,
@@ -19,7 +18,6 @@ use turkuaz_office_sheet::{
 use crate::services::sheet_storage_service::{
     SheetSaveReceipt, SheetSavedFile, SheetStorageError, SheetStorageService,
 };
-use crate::tools::file_fingerprint_tool::FileFingerprintTool;
 
 type DesktopSheetController =
     SheetController<InMemorySheetDocumentRepository, SequentialSheetIdTool>;
@@ -45,20 +43,16 @@ impl SheetDesktopService {
         self.controller.create("")
     }
 
-    /// Backend-only open. UI dirty guard and persistent lock tracking remain separate.
+    /// Backend-only open with an owned lease; locked paths fail closed.
     pub fn open_document(
         &mut self,
         path: &str,
     ) -> Result<(SheetDocumentView, String), SheetStorageError> {
-        let (bytes, resolved_path) = SheetStorageService::read_native(path)?;
+        let (bytes, mut session) = SheetStorageService::read_native(path)?;
         let view = self.controller.load_tko(&bytes)?;
-        self.saved_files.insert(
-            view.id.clone(),
-            SheetSavedFile {
-                path: PathBuf::from(&resolved_path),
-                fingerprint: FileFingerprintTool::from_bytes(&bytes),
-            },
-        );
+        session.saved_revision = view.revision;
+        let resolved_path = session.path.to_string_lossy().into_owned();
+        self.saved_files.insert(view.id.clone(), session);
         Ok((view, resolved_path))
     }
 
@@ -96,14 +90,48 @@ impl SheetDesktopService {
             return Err(SheetStorageError::RevisionConflict);
         }
         let target = SheetStorageService::resolve_save_path(path)?;
-        let baseline = self.saved_files.get(document_id);
-        let (saved, receipt) = if save_as {
-            SheetStorageService::save_as(&document, target, baseline)?
-        } else {
-            SheetStorageService::save(&document, target, baseline)?
-        };
-        self.saved_files.insert(document_id.to_owned(), saved);
+        if let Some(session) = self.saved_files.get_mut(document_id) {
+            if !save_as {
+                return SheetStorageService::save_existing(&document, &target, session);
+            }
+            if session.path == target {
+                return Err(SheetStorageError::SaveAsSamePath);
+            }
+        }
+        let (saved, mut receipt) = SheetStorageService::save_new(&document, target)?;
+        if let Some(mut previous) = self.saved_files.insert(document_id.to_owned(), saved) {
+            receipt.previous_lock_released = previous.release().is_ok();
+        }
         Ok(receipt)
+    }
+
+    pub fn close_document(
+        &mut self,
+        document_id: &str,
+        expected_revision: u64,
+        discard_unsaved: bool,
+    ) -> Result<(), SheetStorageError> {
+        let document = self
+            .controller
+            .snapshot(document_id)
+            .ok_or(SheetStorageError::DocumentNotFound)?;
+        if document.revision != expected_revision {
+            return Err(SheetStorageError::RevisionConflict);
+        }
+        if !discard_unsaved
+            && !self
+                .saved_files
+                .get(document_id)
+                .is_some_and(|session| session.saved_revision == document.revision)
+        {
+            return Err(SheetStorageError::UnsavedChanges);
+        }
+        if let Some(session) = self.saved_files.get_mut(document_id) {
+            session.release()?;
+        }
+        self.saved_files.remove(document_id);
+        self.controller.close(document_id);
+        Ok(())
     }
 
     pub fn get_document(&self, document_id: &str) -> Result<SheetDocumentView, SheetError> {
