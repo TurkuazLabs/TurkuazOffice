@@ -52,6 +52,8 @@ export const EN_LABELS: Readonly<Record<DesktopLabelKey, string>> = {
   sheetReady: "Sheet ready",
   sheetLoading: "Sheet loading",
   sheetError: "Sheet operation failed",
+  sheetCloseUnsavedMessage: "The Sheet document contains unsaved changes or an editing draft. Unsaved data may be lost. Close anyway?",
+  sheetErrorCloseBusy: "A document operation or editing draft is still active. Finish it and try again.",
   sheetErrorStateLock: "The document engine is unavailable. Retry the operation.",
   sheetErrorDocumentNotFound: "Document not found. Reopen the document.",
   sheetErrorRevisionConflict: "The document changed. Retry using the current document.",

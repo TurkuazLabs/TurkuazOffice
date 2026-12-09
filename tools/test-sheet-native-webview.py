@@ -114,6 +114,14 @@ class Session:
                     self.process.wait(timeout=10)
             self.stream.close()
 
+    def force_terminate(self):
+        # Test-only synthetic session: bypass graceful close to simulate a crash.
+        if self.process is None:
+            raise RuntimeError("No process to terminate")
+        os.killpg(self.process.pid, signal.SIGKILL)
+        self.process.wait(timeout=10)
+        self.session_id = None
+
     def command(self, method, path, payload=None):
         return request(method, f"/session/{self.session_id}{path}", payload)
 
@@ -212,6 +220,7 @@ def run(application, evidence, driver):
                 shutil.copy2(metadata, evidence / "recovery.yml")
                 first.screenshot(evidence / "sheet-before-restart.png")
                 report["checks"].append("periodic_autosave_on_disk")
+                first.force_terminate()
             with Session(application, driver, environment, evidence / "restart-driver.log") as second:
                 second.open_sheet()
                 wait_for("startup recovery panel", lambda: second.elements(".sheet-recovery-panel"))
@@ -220,6 +229,7 @@ def run(application, evidence, driver):
                 wait_for("restored cell", lambda: second.value() == MARKER)
                 second.screenshot(evidence / "sheet-restored.png")
                 report["checks"].append("restart_recovery_restored_cell")
+                second.force_terminate()
             report["status"] = "passed"
     finally:
         (evidence / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

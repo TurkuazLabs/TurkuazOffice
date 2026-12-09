@@ -50,6 +50,8 @@ export type DesktopLabelKey =
   | "sheetReady"
   | "sheetLoading"
   | "sheetError"
+  | "sheetCloseUnsavedMessage"
+  | "sheetErrorCloseBusy"
   | "sheetErrorStateLock"
   | "sheetErrorDocumentNotFound"
   | "sheetErrorRevisionConflict"

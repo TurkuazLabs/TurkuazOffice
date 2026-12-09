@@ -53,6 +53,11 @@ screenshots. Mark each case PASS, FAIL or NOT RUN; missing evidence is not PASS.
 | Windows Setup install/uninstall | Actual install, launch, clean uninstall and preserved user data |
 | Linux DEB and AppImage | Actual install/launch where applicable, file permissions and data preservation |
 
-Full native acceptance remains blocked until these cases are evidenced,
-including the known shutdown guard and recovery ownership limitations.
+Full native acceptance remains blocked until these cases are evidenced.
+Sheet close protection is implemented but not yet native-verified; force
+termination and recovery ownership limitations remain. Writer shutdown
+policy is unchanged. The main window capability includes allow-destroy
+because Tauri's onCloseRequested wrapper uses destroy after an allowed
+close. No direct application call to destroy is introduced. A close veto during queued operations or an active
+editor draft is not evidence of successful save.
 A passing package build or launch smoke is not production approval.

@@ -73,6 +73,7 @@ function controllerStub(): SheetController {
 function mount(
   repository: SheetSessionRepository,
   controller: SheetController = controllerStub(),
+  onHome?: () => void,
 ): HTMLElement {
   const root = document.createElement("div");
   document.body.append(root);
@@ -82,6 +83,7 @@ function mount(
         controller={controller}
         repository={repository}
         language={new LanguageService("en-US")}
+        onHome={onHome}
       />
     ),
     root,
@@ -787,5 +789,37 @@ describe("Sheet localized errors", () => {
     expect(root.textContent).toContain("The file could not be written.");
     expect(root.querySelector('[data-error-code="sheet.file_write_failed"]')).not.toBeNull();
     expect(repository.dirty()).toBe(true);
+  });
+});
+
+
+describe("Sheet editor draft close protection", () => {
+  it("tracks a changed grid draft without changing canonical dirty state", async () => {
+    const repository = new SheetSessionRepository();
+    repository.setDocument(DOCUMENT);
+    const root = mount(repository);
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="A1"]')!;
+    input.focus();
+    input.value = "pending draft";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await vi.waitFor(() => expect(repository.pendingDraft()).toBe(true));
+    expect(repository.dirty()).toBe(false);
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await vi.waitFor(() => expect(repository.pendingDraft()).toBe(false));
+  });
+
+  it("does not leave the Sheet view when its controller vetoes the transition", () => {
+    const repository = new SheetSessionRepository();
+    repository.setDocument(DOCUMENT);
+    const controller = controllerStub();
+    controller.canLeaveSheetView = () => false;
+    const home = vi.fn();
+    const root = mount(repository, controller, home);
+    const button = root.querySelector<HTMLButtonElement>(".office-titlebar__home")!;
+    button.click();
+    expect(home).not.toHaveBeenCalled();
+    controller.canLeaveSheetView = () => true;
+    button.click();
+    expect(home).toHaveBeenCalledTimes(1);
   });
 });

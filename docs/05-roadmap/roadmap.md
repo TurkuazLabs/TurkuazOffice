@@ -327,6 +327,19 @@ dirty shutdown ve crash owner policy acceptance yerine gecmez.
 Sonuc ancak exact candidate CI tamamlaninca PASS olur. Kabul matrisi:
 docs/07-quality/sheet-native-platform-acceptance.md.
 
+P1.10g-close: Root native onCloseRequested listener Sheet dirty/draft
+ve queued operation durumunu korur; dirty/draft icin explicit native
+confirmation, busy ve dialog failure icin veto. Confirmation sirasinda
+operation generation degisirse tekrar kapanis gerekir. Home navigation
+pending draft/operation icin engellenir; canonical dirty session root
+autosave ile korunur. Tauri onCloseRequested izin verdiginde framework
+internally destroy cagirir; yalniz mevcut main capability'ye
+core:window:allow-destroy eklenir (no direct app force-close call).
+Native Linux
+smoke synthetic process group terminate ile crash simule eder.
+Writer shutdown, OS force kill, uncommitted draft crash recovery ve
+full native close interaction acceptance ayri kalir.
+
 Bu plan R2 tarihsel baseline kapsamini degistirmez. Yeni uzanti, ikinci
 container, sahte menu veya sessiz veri kaybi kabul edilmez. Persistence
 schema, eski/future schema ve bilinmeyen capability reddi P1.2'de
