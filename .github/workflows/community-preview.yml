@@ -177,8 +177,10 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or $installerCommit -cne '10101dee8b6efe4775f5cf72aa05f3a3da934bfa') { throw 'Installer checkout pin mismatch.' }
           $locks = [ordered]@{}
           foreach ($lock in @('Cargo.lock', 'apps/desktop/package-lock.json')) {
-            git ls-files --error-unmatch -- $lock 2>$null | Out-Null
-            $tracked = $LASTEXITCODE -eq 0
+            # An absent tracked lock is evidence, not a failing native command.
+            $trackedPaths = @(git ls-files -- $lock)
+            if ($LASTEXITCODE -ne 0) { throw 'Git lock inventory query failed.' }
+            $tracked = $trackedPaths -ccontains $lock
             $locks[$lock] = [ordered]@{ tracked = $tracked; sha256 = if ($tracked) { (Get-FileHash -LiteralPath $lock -Algorithm SHA256).Hash.ToLowerInvariant() } else { $null } }
           }
           $outputs = foreach ($file in @($package, $setup)) {
