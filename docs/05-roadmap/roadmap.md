@@ -1,12 +1,36 @@
-# 📄 Dosya Yolu: E:/Projects/TurkuazOffice/docs/05-roadmap/roadmap.md
-# 📌 Amac: Turkuaz Office milestone sirasini ve roadmap deviation yasagini tanimlar
-# 📌 Modul - FileType: Docs - Markdown
-# Version: 0.3.1
-# Aciklama: Foundation, Writer, Sheet engine, Sheet Desktop baseline ve takip eden platform milestone sirasini sabitler
-
+<!--
+Dosya Yolu: REPO_ROOT/docs/05-roadmap/roadmap.md
+Amac: Turkuaz Office milestone ve paralel modul gelistirme sirasini tanimlar
+Modul - FileType: Docs - Markdown
+Version: 0.3.2
+Aciklama: Mevcut milestone'lar ile modul dallari ve entegrasyon kabul kapilarini baglar
 Bagimli Oldugu Katman: Documentation
+-->
 
 # Roadmap
+
+## Paralel modul gelistirme gecisi
+
+Durum: Dallar olusturuldu; kaynak ayrimi, CI ve entegrasyon tamamlanmadi.
+
+Kanonik karar: [ADR 0022 - Parallel module development](../06-adr/0022-parallel-module-development.md).
+Milestone numaralari geriye donuk degistirilmez. M6 Slides/Presentation
+ve Advanced PDF backlog icin bagimsiz foundation calismasi artik
+Writer/Sheet teslimlerini beklemek zorunda degildir. Bu, tamamlanmis
+urun, desteklenen format veya yeni release vaadi degildir.
+
+| Hat | Ilk kabul paketi | Durum |
+| --- | --- | --- |
+| Writer | Native Replace All adayini koru; belge/format ve kapanis regresyonu | PR #70/#73 CI PASS; merge yok |
+| Sheet | P1.11 reddedilen hucre/formul taslagi; kurulum/kaldirma | PR #84 CI PASS; P1.11 NOT RUN |
+| Presentation | Slide scene modeli, typed mutation, kayipsiz serializasyon | NOT STARTED |
+| PDF | Salt-okunur yerel PDF acma, limitler, sayfa metadata/render | NOT STARTED |
+| Core | Ortak kontrat ve entegrasyon kapisi; paket/tema/locale | Gezis kurallari taslagi |
+
+Bir modulun test basarisi diger modullerin veya suite entegrasyonunun
+basarisi degildir. Mevcut Start Center, dosya API ve installer kanonik
+girisleri korunur. UI'da yeni modul ancak gercek runtime yolu hazir
+oldugunda gorunur.
 
 ## M0 - Foundation v0.1.1
 
