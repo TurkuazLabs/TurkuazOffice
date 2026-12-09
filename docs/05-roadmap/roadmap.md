@@ -231,6 +231,17 @@ schema/history persistence degismez. Dirty-state saved revision
 karsilastirmasi konservatif kalir. Desktop backend API var; IPC,
 keyboard, ribbon ve GUI acceptance sonraki kapidir.
 
+P1.8: Sheet autosave tick canonical expected revision ile ayri
+`recovery/sheet` state alanina immutable TKO + mevcut YAML metadata
+sidecar yazar. Metadata en son yayimlanir; source path yazma hedefi
+degildir. Clean/unchanged revision ve yeni bos belge snapshot almaz.
+Session basina belge icin son tamamlanmis snapshot tutulur; onceki
+cleanup hatasi yeni snapshot sayisini sinirlar. Basarili explicit save
+ve onayli close yalniz oturumun sahip oldugu snapshot'lari temizler ve
+cleanup sonucunu bildirir. Drop/crash snapshot'i korur. Diger process
+snapshot'lari otomatik silinmez. Startup scan, restore, orphan/age
+retention, IPC ve 30 saniyelik UI timer entegrasyonu henuz yok.
+
 Bu plan R2 tarihsel baseline kapsamini degistirmez. Yeni uzanti, ikinci
 container, sahte menu veya sessiz veri kaybi kabul edilmez. Persistence
 schema, eski/future schema ve bilinmeyen capability reddi P1.2'de

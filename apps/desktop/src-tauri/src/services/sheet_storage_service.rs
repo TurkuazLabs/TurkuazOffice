@@ -87,6 +87,7 @@ impl SheetSavedFile {
             revision: self.saved_revision,
             lock_owned: true,
             previous_lock_released: true,
+            recovery_cleared: false,
         }
     }
 }
@@ -103,6 +104,7 @@ pub struct SheetSaveReceipt {
     pub revision: u64,
     pub lock_owned: bool,
     pub previous_lock_released: bool,
+    pub recovery_cleared: bool,
 }
 
 pub struct SheetStorageService;

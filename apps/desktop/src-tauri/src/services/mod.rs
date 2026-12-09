@@ -7,6 +7,7 @@
 
 pub mod recent_files_service;
 pub mod sheet_desktop_service;
+pub mod sheet_recovery_service;
 pub mod sheet_storage_service;
 pub mod startup_file_service;
 pub mod writer_desktop_service;

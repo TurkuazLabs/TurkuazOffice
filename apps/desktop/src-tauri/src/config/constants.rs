@@ -80,6 +80,7 @@ pub const APP_DIRECTORY_NAME: &str = "TurkuazOffice";
 pub const LINUX_APP_DIRECTORY_NAME: &str = "turkuaz-office";
 pub const TURKUAZLABS_DIRECTORY_NAME: &str = "TurkuazLabs";
 pub const RECOVERY_DIRECTORY_NAME: &str = "recovery";
+pub const SHEET_RECOVERY_DIRECTORY_NAME: &str = "sheet";
 pub const RECENT_FILES_METADATA_NAME: &str = "recent-files.yml";
 pub const RECENT_FILES_MAX_ENTRIES: usize = 12;
 pub const MAX_RECENT_FILES_METADATA_BYTES: u64 = 65_536;
