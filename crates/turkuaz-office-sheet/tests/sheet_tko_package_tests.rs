@@ -14,9 +14,9 @@ use turkuaz_office_sheet::config::constants::{MAX_SHEET_ROWS, TKO_SHEET_CONTENT_
 use turkuaz_office_sheet::{
     CellAddress, CellFormat, CellValue, ChartId, ChartType, ConditionalFormatRuleId, FormulaCell,
     HorizontalAlignment, InMemorySheetDocumentRepository, SequentialSheetIdTool, SheetChart,
-    SheetConditionalFormatCondition, SheetConditionalFormatRule,
-    SheetConditionalFormatStyle, SheetDocument, SheetError, SheetRange, SheetService, SheetTable,
-    SheetTkoPackageError, SheetTkoPackageService, TableId, Worksheet, WorksheetId,
+    SheetConditionalFormatCondition, SheetConditionalFormatRule, SheetConditionalFormatStyle,
+    SheetDocument, SheetError, SheetRange, SheetService, SheetTable, SheetTkoPackageError,
+    SheetTkoPackageService, TableId, Worksheet, WorksheetId,
 };
 
 fn workbook() -> SheetDocument {

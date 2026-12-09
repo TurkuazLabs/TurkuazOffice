@@ -12,8 +12,8 @@ use crate::services::sheet_service::{SheetError, SheetService};
 use crate::services::sheet_tko_service::SheetTkoPackageError;
 use crate::services::sheet_types::{
     CellFormat, CellValue, ChartId, ChartType, ConditionalFormatRuleId,
-    SheetConditionalFormatCondition, SheetConditionalFormatStyle, SheetFilter, SheetRange,
-    SheetSort, TableId, WorksheetId,
+    SheetConditionalFormatCondition, SheetConditionalFormatStyle, SheetDocument, SheetFilter,
+    SheetRange, SheetSort, TableId, WorksheetId,
 };
 use crate::tools::sheet_id_tool::SheetIdTool;
 use crate::views::sheet_view::{
@@ -44,6 +44,10 @@ where
 
     pub fn load_tko(&mut self, bytes: &[u8]) -> Result<SheetDocumentView, SheetTkoPackageError> {
         self.service.load_tko(bytes).map(SheetDocumentView::from)
+    }
+
+    pub fn snapshot(&self, document_id: &str) -> Option<SheetDocument> {
+        self.service.get_document(&DocumentId::new(document_id))
     }
 
     pub fn get(&self, document_id: &str) -> Option<SheetDocumentView> {

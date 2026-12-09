@@ -49,6 +49,14 @@ impl LocalFileTool {
         Ok(Self::normalize_canonical_path(canonical))
     }
 
+    pub fn canonicalize_directory(path: &Path) -> Result<PathBuf, LocalFileError> {
+        if !path.is_dir() {
+            return Err(LocalFileError::InvalidPath);
+        }
+        let canonical = fs::canonicalize(path).map_err(|_| LocalFileError::InvalidPath)?;
+        Ok(Self::normalize_canonical_path(canonical))
+    }
+
     #[cfg(target_os = "windows")]
     fn normalize_canonical_path(path: PathBuf) -> PathBuf {
         let text = path.to_string_lossy();
@@ -115,6 +123,16 @@ impl LocalFileTool {
     }
 
     pub fn write_safe_replace(path: &Path, bytes: &[u8]) -> Result<(), LocalFileError> {
+        Self::write_staged(path, bytes, true)
+    }
+
+    /// Publish a complete new file without replacing an existing path.
+    /// Filesystems without hard-link support fail closed.
+    pub fn write_safe_new(path: &Path, bytes: &[u8]) -> Result<(), LocalFileError> {
+        Self::write_staged(path, bytes, false)
+    }
+
+    fn write_staged(path: &Path, bytes: &[u8], replace: bool) -> Result<(), LocalFileError> {
         let parent = path
             .parent()
             .filter(|value| !value.as_os_str().is_empty())
@@ -145,8 +163,12 @@ impl LocalFileTool {
         }
         drop(temp);
 
-        let result = Self::replace_file(&temp_path, path, &backup_path);
-        if result.is_err() {
+        let result = if replace {
+            Self::replace_file(&temp_path, path, &backup_path)
+        } else {
+            fs::hard_link(&temp_path, path).map_err(|_| LocalFileError::WriteFailed)
+        };
+        if !replace || result.is_err() {
             let _ = fs::remove_file(&temp_path);
         }
         result

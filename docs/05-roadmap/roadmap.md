@@ -203,6 +203,14 @@ Durum: Plan ve ortak Tool extraction adayi; runtime Open/Save henuz yok.
 - P1.4: Save As, recovery/autosave, corruption, stale revision ve Windows/Linux
   GUI acceptance. Writer TKO ve Web bridge regression kapilari korunur.
 
+Backend adayinda ilk kayit mevcut hedefi ezmeyen synced temp + hard-link
+publication kullanir; hard-link desteklenmeyen filesystem'de fail-closed.
+Normal save sadece tracked path icin beklenen revision ve open/save
+fingerprint eslesirse mevcut LocalFileTool safe-replace kullanir.
+Cooperative lock save suresince tutulur; non-cooperating process ile
+check/replace arasi race tamamen giderilmis sayilmaz. Save As, kalici
+lock/session, UI dirty guard ve platform kabul testleri ayri kapilardir.
+
 Bu plan R2 tarihsel baseline kapsamini degistirmez. Yeni uzanti, ikinci
 container, sahte menu veya sessiz veri kaybi kabul edilmez. Persistence
 schema, eski/future schema ve bilinmeyen capability reddi P1.2'de

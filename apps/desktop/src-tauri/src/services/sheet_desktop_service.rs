@@ -5,6 +5,9 @@
 // Aciklama: Create/get/cell/formula/format/table/conditional-format/chart/range-summary/query/evaluated-cell/clear islemlerini domain Controller uzerinden koordine eder
 // Bagimli Oldugu Katman: Service -> Controller -> Service -> Repo -> Tool
 
+use std::collections::HashMap;
+use std::path::PathBuf;
+
 use turkuaz_office_sheet::{
     CellFormat, CellFormatView, CellValue, CellView, ChartDataView, ChartType,
     InMemorySheetDocumentRepository, SequentialSheetIdTool, SheetConditionalFormatCondition,
@@ -13,13 +16,17 @@ use turkuaz_office_sheet::{
     SheetRowQueryView, SheetService, SheetSort,
 };
 
-use crate::services::sheet_storage_service::{SheetStorageError, SheetStorageService};
+use crate::services::sheet_storage_service::{
+    SheetSaveReceipt, SheetSavedFile, SheetStorageError, SheetStorageService,
+};
+use crate::tools::file_fingerprint_tool::FileFingerprintTool;
 
 type DesktopSheetController =
     SheetController<InMemorySheetDocumentRepository, SequentialSheetIdTool>;
 
 pub struct SheetDesktopService {
     controller: DesktopSheetController,
+    saved_files: HashMap<String, SheetSavedFile>,
 }
 
 impl SheetDesktopService {
@@ -30,6 +37,7 @@ impl SheetDesktopService {
         );
         Self {
             controller: SheetController::new(service),
+            saved_files: HashMap::new(),
         }
     }
 
@@ -37,14 +45,41 @@ impl SheetDesktopService {
         self.controller.create("")
     }
 
-    /// Backend-only open. UI dirty guard and file-session tracking are separate acceptance gates.
+    /// Backend-only open. UI dirty guard and persistent lock tracking remain separate.
     pub fn open_document(
         &mut self,
         path: &str,
     ) -> Result<(SheetDocumentView, String), SheetStorageError> {
         let (bytes, resolved_path) = SheetStorageService::read_native(path)?;
         let view = self.controller.load_tko(&bytes)?;
+        self.saved_files.insert(
+            view.id.clone(),
+            SheetSavedFile {
+                path: PathBuf::from(&resolved_path),
+                fingerprint: FileFingerprintTool::from_bytes(&bytes),
+            },
+        );
         Ok((view, resolved_path))
+    }
+
+    pub fn save_document(
+        &mut self,
+        document_id: &str,
+        expected_revision: u64,
+        path: &str,
+    ) -> Result<SheetSaveReceipt, SheetStorageError> {
+        let document = self
+            .controller
+            .snapshot(document_id)
+            .ok_or(SheetStorageError::DocumentNotFound)?;
+        if document.revision != expected_revision {
+            return Err(SheetStorageError::RevisionConflict);
+        }
+        let target = SheetStorageService::resolve_save_path(path)?;
+        let baseline = self.saved_files.get(document_id);
+        let (saved, receipt) = SheetStorageService::save(&document, target, baseline)?;
+        self.saved_files.insert(document_id.to_owned(), saved);
+        Ok(receipt)
     }
 
     pub fn get_document(&self, document_id: &str) -> Result<SheetDocumentView, SheetError> {

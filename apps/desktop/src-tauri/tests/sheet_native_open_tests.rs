@@ -45,6 +45,10 @@ fn native_sheet_open_reads_file_and_preserves_existing_on_failure() {
     );
     let wrong = directory.join("workbook.txt");
     fs::write(&wrong, b"invalid").expect("fixture");
-    assert!(desktop.open_document(wrong.to_str().expect("path")).is_err());
+    assert!(
+        desktop
+            .open_document(wrong.to_str().expect("path"))
+            .is_err()
+    );
     fs::remove_dir_all(directory).expect("cleanup");
 }
