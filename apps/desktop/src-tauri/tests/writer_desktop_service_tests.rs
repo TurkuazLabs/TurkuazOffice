@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/tests/writer_desktop_service_tests.rs
 // # 📌 Amac: Desktop Writer Service input-to-domain command koprusunu regression testleriyle dogrular
 // # 📌 Modul - FileType: Test - Rust
-// # Version: 0.2.3
+// # Version: 0.2.4
 // # Aciklama: Editor commandlari ile local TKO save/open ve error contractlarini Tauri runtime olmadan test eder
 // Bagimli Oldugu Katman: Service
 
@@ -45,6 +45,57 @@ fn replace_split_merge_and_undo_flow_is_stable() {
 
     let document = service.redo(&document.id).expect("redo should succeed");
     assert_eq!(document.paragraphs.len(), 1);
+}
+
+#[test]
+fn opt_in_live_journal_tracks_native_edits_and_keeps_snapshot_fallback() {
+    let root = temp_file_stem("live-recovery-journal");
+    let mut service = WriterDesktopService::with_recovery_root(root.clone()).with_recovery_journal();
+    let initial = service.create_document();
+    assert!(service.recovery_journal_head().is_none());
+    let paragraph = initial.paragraphs[0].id.clone();
+    let edited = service
+        .replace_paragraph_text(&initial.id, &paragraph, "A🙂çB")
+        .expect("edit");
+    let head = service.recovery_journal_head().expect("recorded edit");
+    assert_eq!(head.revision, edited.revision);
+    assert!(service.split_paragraph(&edited.id, &paragraph, 999).is_err());
+    assert_eq!(service.recovery_journal_head(), Some(head));
+    let split = service
+        .split_paragraph(&edited.id, &paragraph, 2)
+        .expect("split");
+    assert_eq!(
+        service.recovery_journal_head().expect("split head").revision,
+        split.revision
+    );
+    let undone = service.undo(&split.id).expect("undo");
+    assert_eq!(
+        service.recovery_journal_head().expect("undo head").revision,
+        undone.revision
+    );
+    let snapshot = service
+        .create_recovery_snapshot(&undone.id, None, 0)
+        .expect("snapshot");
+    let mut restarted = WriterDesktopService::with_recovery_root(root.clone());
+    let (restored, _) = restarted
+        .restore_recovery_snapshot(&snapshot.snapshot_id)
+        .expect("restore");
+    assert_eq!(restored.plain_text, undone.plain_text);
+    assert_eq!(restored.revision, undone.revision);
+    let next = service.create_document();
+    assert!(service.recovery_journal_head().is_none());
+    let large = service
+        .replace_paragraph_text(&next.id, &next.paragraphs[0].id, &"x".repeat(70_000))
+        .expect("unsupported journal payload must not reject the edit");
+    assert!(service.recovery_journal_head().is_none());
+    let snapshot = service
+        .create_recovery_snapshot(&large.id, None, 0)
+        .expect("canonical fallback");
+    let (restored, _) = restarted
+        .restore_recovery_snapshot(&snapshot.snapshot_id)
+        .expect("fallback restore");
+    assert_eq!(restored.plain_text, large.plain_text);
+    let _ = std::fs::remove_dir_all(root);
 }
 
 #[test]

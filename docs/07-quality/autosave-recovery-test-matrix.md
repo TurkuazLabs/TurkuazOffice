@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.12
+Version: 0.2.13
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -76,3 +76,8 @@ Bagimli Oldugu Katman: Test
 ## Paragraph splice (not runtime-enabled)
 
 - Large unchanged paragraph plus real split/merge of short paragraph: journal stores only changed range, exact replay preserves generated IDs; incorrect removed ID rejected. Existing run text, paragraph and full package replay remain supported.
+
+## Live desktop bridge (explicit opt-in)
+
+- Native typing, invalid split, valid split, undo and existing snapshot restore; journal head matches successful revisions and stays unchanged on rejected command. New document resets journal; oversized insertion remains successful and falls back to canonical snapshot.
+- Default constructor unchanged; no runtime durability or crash recovery improvement until generation publication and lifecycle acceptance.

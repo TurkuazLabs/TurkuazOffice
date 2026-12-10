@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/services/writer_desktop_service.rs
 // # 📌 Amac: Desktop Writer requestlerini canonical Writer command, storage ve recovery servislerine cevirir
 // # 📌 Modul - FileType: Service - Rust
-// # Version: 0.2.0
+// # Version: 0.2.1
 // # Aciklama: Edit, local TKO Open/Save ve autosave recovery akislarini domain Controller uzerinden koordine eder
 // Bagimli Oldugu Katman: Service -> Controller -> Service -> Repo -> Tool
 
@@ -28,11 +28,13 @@ use crate::services::writer_file_session_service::{
     WriterFileSessionService, WriterFileSessionStatus,
 };
 use crate::services::writer_pdf_service::WriterPdfService;
+use crate::services::writer_recovery_journal_service::LiveWriterJournal;
 use crate::services::writer_recovery_service::{
     RecoveryComparison, RecoverySnapshot, WriterRecoveryService,
 };
 use crate::services::writer_storage_service::WriterStorageService;
 use crate::tools::app_state_path_tool::AppStatePathTool;
+use crate::tools::recovery_journal_tool::JournalHead;
 use crate::tools::recovery_path_tool::RecoveryPathTool;
 use crate::tools::startup_arguments_tool::StartupArgumentsTool;
 use crate::views::error_dto::DesktopErrorDto;
@@ -50,6 +52,8 @@ pub struct WriterDesktopService {
     file_session_service: WriterFileSessionService,
     recent_files_service: RecentFilesService,
     startup_file_service: StartupFileService,
+    recovery_journal_enabled: bool,
+    live_recovery_journal: Option<LiveWriterJournal>,
 }
 
 impl WriterDesktopService {
@@ -109,7 +113,59 @@ impl WriterDesktopService {
                 recent_metadata_path,
             )),
             startup_file_service,
+            recovery_journal_enabled: false,
+            live_recovery_journal: None,
         }
+    }
+
+    // Explicit opt-in for integration and acceptance tests. The normal
+    // desktop constructor keeps the existing snapshot-only behavior.
+    pub fn with_recovery_journal(mut self) -> Self {
+        self.recovery_journal_enabled = true;
+        self
+    }
+
+    pub fn recovery_journal_head(&self) -> Option<JournalHead> {
+        self.live_recovery_journal
+            .as_ref()
+            .map(LiveWriterJournal::head)
+    }
+
+    fn edit_with_recovery_journal(
+        &mut self,
+        document_id: &str,
+        operation: impl FnOnce(
+            &mut WriterController<InMemoryWriterDocumentRepository, SequentialWriterIdTool>,
+        ) -> Result<WriterDocumentView, DesktopErrorDto>,
+    ) -> Result<WriterDocumentView, DesktopErrorDto> {
+        if !self.recovery_journal_enabled {
+            return operation(&mut self.controller);
+        }
+        let before = self.controller.snapshot(document_id);
+        let view = operation(&mut self.controller)?;
+        let Some(before) = before else {
+            self.live_recovery_journal = None;
+            return Ok(view);
+        };
+        let Some(after) = self.controller.snapshot(document_id) else {
+            self.live_recovery_journal = None;
+            return Ok(view);
+        };
+        if before == after {
+            return Ok(view);
+        }
+        self.live_recovery_journal = self
+            .live_recovery_journal
+            .take()
+            .or_else(|| LiveWriterJournal::begin(&before).ok())
+            .and_then(|mut journal| {
+                journal.record(&before, &after).ok()?;
+                Some(journal)
+            });
+        // Unsupported or failed recording leaves the acknowledged edit intact.
+        // The next edit can start from a fresh checkpoint; autosave always
+        // retains the canonical snapshot fallback.
+        Ok(view)
     }
 
     pub fn take_startup_file(&mut self) -> Option<String> {
@@ -129,6 +185,7 @@ impl WriterDesktopService {
     }
 
     pub fn create_document(&mut self) -> WriterDocumentView {
+        self.live_recovery_journal = None;
         self.file_session_service.reset_untracked();
         self.controller.create("")
     }
@@ -143,6 +200,7 @@ impl WriterDesktopService {
         &mut self,
         template_id: &str,
     ) -> Result<WriterDocumentView, DesktopErrorDto> {
+        self.live_recovery_journal = None;
         self.file_session_service.reset_untracked();
         self.controller
             .create_from_template(template_id)
@@ -155,6 +213,7 @@ impl WriterDesktopService {
     ) -> Result<(WriterDocumentView, DocxCompatibilityReport), DesktopErrorDto> {
         let imported = WriterDocxService::import(path).map_err(DesktopErrorDto::from)?;
         let compatibility = imported.compatibility;
+        self.live_recovery_journal = None;
         let view = self.controller.load_external(imported.document);
         self.file_session_service.reset_untracked();
         Ok((view, compatibility))
@@ -182,6 +241,7 @@ impl WriterDesktopService {
         let resolved_path =
             WriterStorageService::resolve_open_path(path).map_err(DesktopErrorDto::from)?;
         let document = WriterStorageService::open(path).map_err(DesktopErrorDto::from)?;
+        self.live_recovery_journal = None;
         let view = self.controller.load(document);
         self.file_session_service
             .track_open(&view.id, &resolved_path)
@@ -215,6 +275,7 @@ impl WriterDesktopService {
         self.file_session_service
             .commit_save(document_id, prepared)
             .map_err(DesktopErrorDto::from)?;
+        self.live_recovery_journal = None;
         let _ = self.recovery_service.clear_document(document_id);
         Ok((WriterDocumentView::from(document), saved_path))
     }
@@ -247,6 +308,7 @@ impl WriterDesktopService {
             .ok_or_else(|| DesktopErrorDto::from(crate::services::writer_file_session_service::WriterFileSessionError::InvalidPath))?;
         let document = WriterStorageService::open(path.to_string_lossy().as_ref())
             .map_err(DesktopErrorDto::from)?;
+        self.live_recovery_journal = None;
         let view = self.controller.load(document);
         self.file_session_service
             .refresh_baseline(&view.id)
@@ -268,8 +330,17 @@ impl WriterDesktopService {
             .controller
             .snapshot(document_id)
             .ok_or_else(|| DesktopErrorDto::from(WriterEditorError::DocumentNotFound))?;
+        let verified = self
+            .live_recovery_journal
+            .as_ref()
+            .and_then(|journal| journal.verified_document().ok())
+            .filter(|replayed| replayed == &document);
         self.recovery_service
-            .create_snapshot(&document, source_path, persisted_revision)
+            .create_snapshot(
+                verified.as_ref().unwrap_or(&document),
+                source_path,
+                persisted_revision,
+            )
             .map_err(DesktopErrorDto::from)
     }
 
@@ -287,6 +358,7 @@ impl WriterDesktopService {
             .recovery_service
             .restore(snapshot_id)
             .map_err(DesktopErrorDto::from)?;
+        self.live_recovery_journal = None;
         let view = self.controller.load(restored.document);
         if let Some(source_path) = restored.snapshot.source_path.as_deref() {
             if let Ok(path) = WriterStorageService::resolve_open_path(source_path) {
@@ -370,9 +442,11 @@ impl WriterDesktopService {
         let scoped_group = typing_group
             .filter(|group| !group.is_empty() && group.len() <= 64)
             .map(|group| format!("{paragraph_id}:{group}"));
-        self.controller
-            .execute_batch_with_typing_group(document_id, &commands, scoped_group.as_deref())
-            .map_err(DesktopErrorDto::from)
+        self.edit_with_recovery_journal(document_id, |controller| {
+            controller
+                .execute_batch_with_typing_group(document_id, &commands, scoped_group.as_deref())
+                .map_err(DesktopErrorDto::from)
+        })
     }
 
     fn paragraph_text_commands(
@@ -446,19 +520,21 @@ impl WriterDesktopService {
         self.file_session_service
             .ensure_writable(document_id)
             .map_err(DesktopErrorDto::from)?;
-        self.controller
-            .execute(
-                document_id,
-                WriterCommand::InsertImageData {
-                    after_paragraph_id: NodeId::new(after_paragraph_id),
-                    media_type: media_type.to_owned(),
-                    data,
-                    alt_text: alt_text.to_owned(),
-                    width_twips,
-                    height_twips,
-                },
-            )
-            .map_err(DesktopErrorDto::from)
+        self.edit_with_recovery_journal(document_id, |controller| {
+            controller
+                .execute(
+                    document_id,
+                    WriterCommand::InsertImageData {
+                        after_paragraph_id: NodeId::new(after_paragraph_id),
+                        media_type: media_type.to_owned(),
+                        data,
+                        alt_text: alt_text.to_owned(),
+                        width_twips,
+                        height_twips,
+                    },
+                )
+                .map_err(DesktopErrorDto::from)
+        })
     }
 
     pub fn replace_range_with_styled_runs(
@@ -503,18 +579,20 @@ impl WriterDesktopService {
         let start = start_offset.min(end_offset);
         let end = start_offset.max(end_offset);
 
-        self.controller
-            .execute(
-                document_id,
-                WriterCommand::ReplaceRangeWithStyledRuns {
-                    range: TextRange {
-                        anchor: Self::position_at_offset(paragraph, start)?,
-                        focus: Self::position_at_offset(paragraph, end)?,
+        self.edit_with_recovery_journal(document_id, |controller| {
+            controller
+                .execute(
+                    document_id,
+                    WriterCommand::ReplaceRangeWithStyledRuns {
+                        range: TextRange {
+                            anchor: Self::position_at_offset(paragraph, start)?,
+                            focus: Self::position_at_offset(paragraph, end)?,
+                        },
+                        runs,
                     },
-                    runs,
-                },
-            )
-            .map_err(DesktopErrorDto::from)
+                )
+                .map_err(DesktopErrorDto::from)
+        })
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -588,9 +666,11 @@ impl WriterDesktopService {
             });
         }
         Self::append_paragraph_splits(&mut commands, start_paragraph_id, offsets);
-        self.controller
-            .execute_batch(document_id, &commands)
-            .map_err(DesktopErrorDto::from)
+        self.edit_with_recovery_journal(document_id, |controller| {
+            controller
+                .execute_batch(document_id, &commands)
+                .map_err(DesktopErrorDto::from)
+        })
     }
 
     pub fn replace_range_with_paragraphs_checked(
@@ -640,9 +720,11 @@ impl WriterDesktopService {
             });
         }
         Self::append_paragraph_splits(&mut commands, paragraph_id, offsets);
-        self.controller
-            .execute_batch(document_id, &commands)
-            .map_err(DesktopErrorDto::from)
+        self.edit_with_recovery_journal(document_id, |controller| {
+            controller
+                .execute_batch(document_id, &commands)
+                .map_err(DesktopErrorDto::from)
+        })
     }
 
     fn flatten_paragraph_runs(
@@ -745,9 +827,11 @@ impl WriterDesktopService {
             });
         }
 
-        self.controller
-            .execute_batch(document_id, &commands)
-            .map_err(DesktopErrorDto::from)
+        self.edit_with_recovery_journal(document_id, |controller| {
+            controller
+                .execute_batch(document_id, &commands)
+                .map_err(DesktopErrorDto::from)
+        })
     }
 
     pub fn apply_character_style(
@@ -770,18 +854,20 @@ impl WriterDesktopService {
         let start = start_offset.min(end_offset);
         let end = start_offset.max(end_offset);
 
-        self.controller
-            .execute(
-                document_id,
-                WriterCommand::ApplyCharacterStyle {
-                    range: TextRange {
-                        anchor: Self::position_at_offset(paragraph, start)?,
-                        focus: Self::position_at_offset(paragraph, end)?,
+        self.edit_with_recovery_journal(document_id, |controller| {
+            controller
+                .execute(
+                    document_id,
+                    WriterCommand::ApplyCharacterStyle {
+                        range: TextRange {
+                            anchor: Self::position_at_offset(paragraph, start)?,
+                            focus: Self::position_at_offset(paragraph, end)?,
+                        },
+                        patch,
                     },
-                    patch,
-                },
-            )
-            .map_err(DesktopErrorDto::from)
+                )
+                .map_err(DesktopErrorDto::from)
+        })
     }
 
     pub fn apply_paragraph_alignment(
@@ -793,17 +879,19 @@ impl WriterDesktopService {
         self.file_session_service
             .ensure_writable(document_id)
             .map_err(DesktopErrorDto::from)?;
-        self.controller
-            .execute(
-                document_id,
-                WriterCommand::ApplyParagraphStyle {
-                    paragraph_id: NodeId::new(paragraph_id),
-                    patch: ParagraphStylePatch {
-                        alignment: Some(alignment),
+        self.edit_with_recovery_journal(document_id, |controller| {
+            controller
+                .execute(
+                    document_id,
+                    WriterCommand::ApplyParagraphStyle {
+                        paragraph_id: NodeId::new(paragraph_id),
+                        patch: ParagraphStylePatch {
+                            alignment: Some(alignment),
+                        },
                     },
-                },
-            )
-            .map_err(DesktopErrorDto::from)
+                )
+                .map_err(DesktopErrorDto::from)
+        })
     }
 
     pub fn split_paragraph(
@@ -823,9 +911,11 @@ impl WriterDesktopService {
             .ok_or_else(|| DesktopErrorDto::new(ERROR_PARAGRAPH_NOT_FOUND))?;
         let position = Self::position_at_offset(paragraph, offset)?;
 
-        self.controller
-            .execute(document_id, WriterCommand::SplitParagraph { position })
-            .map_err(DesktopErrorDto::from)
+        self.edit_with_recovery_journal(document_id, |controller| {
+            controller
+                .execute(document_id, WriterCommand::SplitParagraph { position })
+                .map_err(DesktopErrorDto::from)
+        })
     }
 
     pub fn replace_and_split_paragraph(
@@ -853,9 +943,11 @@ impl WriterDesktopService {
             paragraph_id: NodeId::new(paragraph_id),
             offset,
         });
-        self.controller
-            .execute_batch(document_id, &commands)
-            .map_err(DesktopErrorDto::from)
+        self.edit_with_recovery_journal(document_id, |controller| {
+            controller
+                .execute_batch(document_id, &commands)
+                .map_err(DesktopErrorDto::from)
+        })
     }
 
     pub fn merge_with_previous(
@@ -877,33 +969,39 @@ impl WriterDesktopService {
             .and_then(|index| current.paragraphs.get(index))
             .ok_or_else(|| DesktopErrorDto::new(ERROR_PARAGRAPH_NOT_FOUND))?;
 
-        self.controller
-            .execute(
-                document_id,
-                WriterCommand::MergeParagraph {
-                    first_paragraph_id: NodeId::new(&previous.id),
-                    second_paragraph_id: NodeId::new(paragraph_id),
-                },
-            )
-            .map_err(DesktopErrorDto::from)
+        self.edit_with_recovery_journal(document_id, |controller| {
+            controller
+                .execute(
+                    document_id,
+                    WriterCommand::MergeParagraph {
+                        first_paragraph_id: NodeId::new(&previous.id),
+                        second_paragraph_id: NodeId::new(paragraph_id),
+                    },
+                )
+                .map_err(DesktopErrorDto::from)
+        })
     }
 
     pub fn undo(&mut self, document_id: &str) -> Result<WriterDocumentView, DesktopErrorDto> {
         self.file_session_service
             .ensure_writable(document_id)
             .map_err(DesktopErrorDto::from)?;
-        self.controller
-            .undo(document_id)
-            .map_err(DesktopErrorDto::from)
+        self.edit_with_recovery_journal(document_id, |controller| {
+            controller
+                .undo(document_id)
+                .map_err(DesktopErrorDto::from)
+        })
     }
 
     pub fn redo(&mut self, document_id: &str) -> Result<WriterDocumentView, DesktopErrorDto> {
         self.file_session_service
             .ensure_writable(document_id)
             .map_err(DesktopErrorDto::from)?;
-        self.controller
-            .redo(document_id)
-            .map_err(DesktopErrorDto::from)
+        self.edit_with_recovery_journal(document_id, |controller| {
+            controller
+                .redo(document_id)
+                .map_err(DesktopErrorDto::from)
+        })
     }
 
     fn document(&self, document_id: &str) -> Result<WriterDocumentView, DesktopErrorDto> {

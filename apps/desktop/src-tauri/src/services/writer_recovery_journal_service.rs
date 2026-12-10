@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/services/writer_recovery_journal_service.rs
 // # 📌 Amac: Writer canonical revizyonlarini recovery journal ile deterministik yeniden yukler
 // # 📌 Modul - FileType: Service - Rust
-// # Version: 0.1.3
+// # Version: 0.1.4
 // # Aciklama: Sinirli TKO postimage replay; canli editor entegrasyonu henuz yoktur
 // Bagimli Oldugu Katman: Service -> Tool -> Config
 
@@ -48,6 +48,44 @@ struct ParagraphSplice {
     start: usize,
     removed_ids: Vec<String>,
     inserted: Vec<ParagraphDtoV1>,
+}
+
+// Bounded in-memory bridge for an explicitly enabled desktop session.
+// No disk generation is published by this bridge.
+pub struct LiveWriterJournal {
+    checkpoint: Vec<u8>,
+    journal: RecoveryJournal,
+}
+
+impl LiveWriterJournal {
+    pub fn begin(document: &WriterDocument) -> Result<Self, JournalError> {
+        let checkpoint = TkoPackageService::serialize(document, env!("CARGO_PKG_VERSION"))
+            .map_err(|_| JournalError::InvalidFormat)?;
+        let journal = WriterRecoveryJournalService::from_checkpoint(&checkpoint)?;
+        Ok(Self { checkpoint, journal })
+    }
+
+    pub fn record(
+        &mut self,
+        before: &WriterDocument,
+        after: &WriterDocument,
+    ) -> Result<(), JournalError> {
+        WriterRecoveryJournalService::append_revision(
+            &mut self.journal,
+            &self.checkpoint,
+            before,
+            after,
+        )?;
+        Ok(())
+    }
+
+    pub fn head(&self) -> JournalHead {
+        self.journal.head()
+    }
+
+    pub fn verified_document(&self) -> Result<WriterDocument, JournalError> {
+        WriterRecoveryJournalService::replay(&self.journal, &self.checkpoint, &self.head())
+    }
 }
 
 pub struct WriterRecoveryJournalService;
@@ -351,13 +389,15 @@ impl WriterRecoveryJournalService {
         Ok(candidate)
     }
 
-    fn paragraph_splice(before: &WriterDocument, after: &WriterDocument) -> Option<ParagraphSplice> {
+    fn paragraph_splice(
+        before: &WriterDocument,
+        after: &WriterDocument,
+    ) -> Option<ParagraphSplice> {
         if before.sections.len() != after.sections.len() {
             return None;
         }
         let mut splice = None;
-        for (section_index, (old, new)) in before.sections.iter().zip(&after.sections).enumerate()
-        {
+        for (section_index, (old, new)) in before.sections.iter().zip(&after.sections).enumerate() {
             if old == new {
                 continue;
             }
@@ -704,7 +744,8 @@ mod tests {
             .strip_prefix(RECOVERY_JOURNAL_BLOCK_PREFIX)
             .expect("splice payload");
         assert!(records[1].1.len() < 4096);
-        let mut invalid: ParagraphSplice = TkoYamlTool::deserialize(yaml.as_bytes()).expect("splice");
+        let mut invalid: ParagraphSplice =
+            TkoYamlTool::deserialize(yaml.as_bytes()).expect("splice");
         invalid.removed_ids[0] = "wrong".to_owned();
         assert_eq!(
             WriterRecoveryJournalService::apply_paragraph_splice(&after, invalid, split.revision),

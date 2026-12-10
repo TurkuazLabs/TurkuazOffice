@@ -2,7 +2,7 @@
 📄 Dosya Yolu: REPO_ROOT/docs/02-architecture/autosave-recovery.md
 📌 Amac: Autosave, crash recovery ve session restore davranislarini tanimlar
 📌 Modul - FileType: Docs - Markdown
-Version: 0.2.12
+Version: 0.2.13
 Aciklama: Kayip veri riskini azaltan recovery state machine ve retention sinirini tanimlar
 
 Bagimli Oldugu Katman: Documentation
@@ -96,3 +96,8 @@ Session restore, acik tab listesi ve unsaved state referanslarini tutabilir; bel
 
 - `paragraph-splice-v1` replaces a contiguous top-level paragraph range within one section using existing TKO paragraph DTOs. Unchanged prefix/suffix blocks are omitted. Section ID, removed paragraph IDs and checked range are validated; images/tables cannot be removed through this payload. Exact canonical equality and existing TKO validation precede append. Other changes use full postimage fallback. Large changed ranges remain bounded by the journal payload limit.
 - No live editor integration. Recovery does not regenerate IDs or preserve undo history itself; it restores the canonical resulting document.
+
+## Live desktop bridge (P0.33, explicit opt-in)
+
+- `with_recovery_journal` enables a single in-memory journal for native desktop mutations. Successful command/batch/undo/redo transitions record canonical before/after; failed commands leave the journal unchanged. Failed/unsupported journal append clears the bridge, never rejects an acknowledged edit. Next edit can seed a new checkpoint. Create/open/import/reload/restore/successful Save reset the bridge.
+- Autosave verifies replay equals the canonical document before using it for the existing TKO snapshot; otherwise the canonical snapshot fallback remains. Default desktop behavior is unchanged. This is not per-edit durable publication or restart journal discovery. No new journal files are created by the bridge.
