@@ -81,6 +81,20 @@ export class DomSelectionTool {
     paragraphIds: readonly string[],
     direction: "left" | "right",
   ): boolean {
+    return this.extendKeyboardSelection(paragraphIds, direction);
+  }
+
+  public extendVerticalSelection(
+    paragraphIds: readonly string[],
+    direction: "up" | "down",
+  ): boolean {
+    return this.extendKeyboardSelection(paragraphIds, direction);
+  }
+
+  private extendKeyboardSelection(
+    paragraphIds: readonly string[],
+    direction: "left" | "right" | "up" | "down",
+  ): boolean {
     const active = this.activeWriterParagraph();
     const selection = window.getSelection();
     const parent = active?.parentElement;
@@ -111,6 +125,59 @@ export class DomSelectionTool {
       return false;
     }
     const offset = this.textOffsetTool.utf16ToLogical(text, utf16);
+    if (direction === "up" || direction === "down") {
+      const forward = direction === "down";
+      const neighbor = editors[focusIndex + (forward ? 1 : -1)];
+      const cross = anchorIndex !== focusIndex;
+      const caret = document.createRange();
+      caret.setStart(focusNode, selection.focusOffset);
+      caret.collapse(true);
+      if (typeof caret.getBoundingClientRect !== "function") {
+        return cross;
+      }
+      const rect = caret.getBoundingClientRect();
+      const bounds = focus.getBoundingClientRect();
+      if (rect.height <= 0 || bounds.height <= 0) {
+        return cross;
+      }
+      const lineHeight = this.visualLineHeight(focus, rect.height);
+      const tolerance = Math.max(lineHeight * 0.6, 6);
+      const boundary = forward ? rect.bottom >= bounds.bottom - tolerance
+        : rect.top <= bounds.top + tolerance;
+      if (!boundary && !cross) {
+        return false;
+      }
+      let target = focus;
+      let projected: number | null;
+      if (boundary) {
+        if (neighbor === undefined ||
+            (forward ? focus.nextElementSibling : focus.previousElementSibling) !== neighbor) {
+          return cross || neighbor !== undefined;
+        }
+        target = neighbor;
+        projected = this.projectBoundaryOffset(target, rect, direction);
+      } else {
+        const point = this.caretPointFromViewport(rect.left,
+          (rect.top + rect.bottom) / 2 + (forward ? lineHeight : -lineHeight));
+        projected = point !== null && this.containsPoint(target, point.node)
+          ? this.logicalOffsetFromPoint(target, point.node, point.offset) : null;
+        if (projected === offset) {
+          return true;
+        }
+      }
+      if (projected === null && boundary && this.plainText(target) === "") {
+        projected = 0;
+      }
+      if (projected === null) {
+        return cross;
+      }
+      const point = this.domPointFromLogicalOffset(target, projected);
+      if (point !== null) {
+        selection.setBaseAndExtent(anchorNode, anchorOffset, point.node, point.utf16Offset);
+        target.scrollIntoView?.({ block: "nearest" });
+      }
+      return true;
+    }
     const forward = direction === "right";
     const length = this.textOffsetTool.logicalLength(text);
     let target = focus;
@@ -321,12 +388,26 @@ export class DomSelectionTool {
     }
 
     const sourceCaretRect = selection.getRangeAt(0).getBoundingClientRect();
+    const logicalOffset = this.projectBoundaryOffset(targetRoot, sourceCaretRect, direction);
+    return logicalOffset === null ? null : {
+      paragraphId: targetParagraphId,
+      startOffset: logicalOffset,
+      endOffset: logicalOffset,
+    };
+  }
+
+  private visualLineHeight(root: HTMLElement, caretHeight: number): number {
+    const computed = Number.parseFloat(window.getComputedStyle(root).lineHeight);
+    return Number.isFinite(computed) && computed > 0 ? computed : Math.max(caretHeight, 16);
+  }
+
+  private projectBoundaryOffset(
+    targetRoot: HTMLElement,
+    sourceCaretRect: DOMRect,
+    direction: "up" | "down",
+  ): number | null {
     const targetRect = targetRoot.getBoundingClientRect();
-    const computedLineHeight = Number.parseFloat(window.getComputedStyle(targetRoot).lineHeight);
-    const lineHeight =
-      Number.isFinite(computedLineHeight) && computedLineHeight > 0
-        ? computedLineHeight
-        : Math.max(sourceCaretRect.height, 16);
+    const lineHeight = this.visualLineHeight(targetRoot, sourceCaretRect.height);
     const targetX = Math.min(
       Math.max(sourceCaretRect.left, targetRect.left + 1),
       Math.max(targetRect.left + 1, targetRect.right - 1),
@@ -342,17 +423,21 @@ export class DomSelectionTool {
       return null;
     }
 
-    const utf16Offset = this.utf16OffsetFromPoint(targetRoot, point.node, point.offset);
-    if (utf16Offset === null) {
+    return this.logicalOffsetFromPoint(targetRoot, point.node, point.offset);
+  }
+
+  private logicalOffsetFromPoint(root: HTMLElement, node: Node, offset: number): number | null {
+    const utf16 = this.utf16OffsetFromPoint(root, node, offset);
+    if (utf16 === null) {
       return null;
     }
-    const text = targetRoot.textContent ?? "";
-    const logicalOffset = this.textOffsetTool.utf16ToLogical(text, utf16Offset);
-    return {
-      paragraphId: targetParagraphId,
-      startOffset: logicalOffset,
-      endOffset: logicalOffset,
-    };
+    const text = this.plainText(root);
+    const logical = this.textOffsetTool.utf16ToLogical(text, utf16);
+    const cluster = this.textOffsetTool.graphemeDeletionRange(text, logical, "delete");
+    if (cluster !== null && logical > cluster.start && logical < cluster.end) {
+      return logical - cluster.start <= cluster.end - logical ? cluster.start : cluster.end;
+    }
+    return logical;
   }
 
   private containsPoint(root: HTMLElement, node: Node): boolean {

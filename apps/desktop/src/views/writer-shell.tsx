@@ -222,7 +222,8 @@ export function WriterShell(props: WriterShellProps) {
   const onShiftSelection = (event: KeyboardEvent) => {
     if (event.defaultPrevented || event.isComposing || !event.shiftKey ||
         event.ctrlKey || event.metaKey || event.altKey ||
-        (event.key !== KEYBOARD_KEYS.arrowLeft && event.key !== KEYBOARD_KEYS.arrowRight) ||
+        (event.key !== KEYBOARD_KEYS.arrowLeft && event.key !== KEYBOARD_KEYS.arrowRight &&
+          event.key !== KEYBOARD_KEYS.arrowUp && event.key !== KEYBOARD_KEYS.arrowDown) ||
         shortcutBelongsToOtherTextControl(event.target, WRITER_PARAGRAPH_SELECTOR) ||
         shortcutBelongsToOtherTextControl(document.activeElement, WRITER_PARAGRAPH_SELECTOR)) {
       return;
@@ -232,7 +233,10 @@ export function WriterShell(props: WriterShellProps) {
       event.stopPropagation();
       return;
     }
-    if (props.controller.extendHorizontalSelection(event.key === KEYBOARD_KEYS.arrowLeft ? "left" : "right")) {
+    const handled = event.key === KEYBOARD_KEYS.arrowUp || event.key === KEYBOARD_KEYS.arrowDown
+      ? props.controller.extendVerticalSelection(event.key === KEYBOARD_KEYS.arrowUp ? "up" : "down")
+      : props.controller.extendHorizontalSelection(event.key === KEYBOARD_KEYS.arrowLeft ? "left" : "right");
+    if (handled) {
       event.preventDefault();
       event.stopPropagation();
     }

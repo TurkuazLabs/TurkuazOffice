@@ -475,15 +475,24 @@ export class WriterSessionService {
   }
 
   public extendHorizontalSelection(direction: "left" | "right"): boolean {
+    return this.extendKeyboardSelection(direction);
+  }
+
+  public extendVerticalSelection(direction: "up" | "down"): boolean {
+    return this.extendKeyboardSelection(direction);
+  }
+
+  private extendKeyboardSelection(direction: "left" | "right" | "up" | "down"): boolean {
     const document = this.repository.document();
     const active = this.domSelectionTool.activeWriterParagraph();
     if (document === null || active === null || this.pendingEditorSplits.has(active) ||
         this.pendingRangeTyping.has(active)) {
       return false;
     }
-    const handled = this.domSelectionTool.extendHorizontalSelection(
-      document.paragraphs.map((paragraph) => paragraph.id), direction,
-    );
+    const ids = document.paragraphs.map((paragraph) => paragraph.id);
+    const handled = direction === "up" || direction === "down"
+      ? this.domSelectionTool.extendVerticalSelection(ids, direction)
+      : this.domSelectionTool.extendHorizontalSelection(ids, direction);
     if (handled) {
       this.repository.setTypingStyle(null);
       const paragraphId = active.dataset.writerParagraphId;

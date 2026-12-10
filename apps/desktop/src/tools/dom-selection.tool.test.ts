@@ -216,6 +216,93 @@ describe("DomSelectionTool selection direction", () => {
   });
 });
 
+describe("DomSelectionTool vertical range selection", () => {
+  it("projects the focus column across adjacent paragraphs and preserves the original anchor", () => {
+    const page = document.createElement("section");
+    const source = document.createElement("div");
+    const target = document.createElement("div");
+    for (const [editor, id, text] of [[source, "p1", "abcdef"], [target, "p2", "A👩‍💻Z"]] as const) {
+      editor.tabIndex = 0;
+      editor.dataset.writerParagraph = WRITER_PARAGRAPH_MARKER_VALUE;
+      editor.dataset.writerParagraphId = id;
+      editor.textContent = text;
+      editor.style.lineHeight = "20px";
+      page.append(editor);
+    }
+    document.body.append(page);
+    const rect = (left: number, top: number, width: number, height: number) => ({
+      left, top, width, height, right: left + width, bottom: top + height,
+      x: left, y: top, toJSON: () => ({}),
+    });
+    vi.spyOn(source, "getBoundingClientRect").mockReturnValue(rect(100, 100, 200, 20));
+    vi.spyOn(target, "getBoundingClientRect").mockReturnValue(rect(100, 140, 200, 20));
+    const createRange = document.createRange.bind(document);
+    vi.spyOn(document, "createRange").mockImplementation(() => {
+      const range = createRange();
+      Object.defineProperty(range, "getBoundingClientRect", {
+        value: () => rect(160, target.contains(range.startContainer) ? 140 : 100, 0, 20),
+      });
+      return range;
+    });
+    source.focus();
+    const selection = window.getSelection()!;
+    selection.collapse(source.firstChild!, 4);
+    const hit = vi.fn((x: number, y: number) => {
+      expect(x).toBe(160);
+      const range = createRange();
+      // Browser hit testing may point inside a combined emoji. Snap to a
+      // grapheme boundary rather than splitting the user's character.
+      range.setStart(y > 130 ? target.firstChild! : source.firstChild!, y > 130 ? 3 : 4);
+      range.collapse(true);
+      return range;
+    });
+    Object.defineProperty(document, "caretRangeFromPoint", { configurable: true, writable: true, value: hit });
+    const tool = new DomSelectionTool(new TextOffsetTool());
+    expect(tool.extendVerticalSelection(["p1", "p2"], "down")).toBe(true);
+    expect(selection.anchorNode).toBe(source.firstChild);
+    expect(selection.anchorOffset).toBe(4);
+    expect(tool.readCrossParagraphSelection()?.at(-1)?.endOffset).toBe(1);
+    expect(tool.extendVerticalSelection(["p1", "p2"], "up")).toBe(true);
+    expect(selection.isCollapsed).toBe(true);
+    expect(selection.anchorOffset).toBe(4);
+    expect(hit).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps native movement within a single paragraph and blocks crossing an embedded object", () => {
+    const page = document.createElement("section");
+    const source = document.createElement("div");
+    const target = document.createElement("div");
+    for (const [editor, id] of [[source, "p1"], [target, "p2"]] as const) {
+      editor.tabIndex = 0;
+      editor.dataset.writerParagraph = WRITER_PARAGRAPH_MARKER_VALUE;
+      editor.dataset.writerParagraphId = id;
+      editor.textContent = "abc";
+      editor.style.lineHeight = "20px";
+    }
+    page.append(source, document.createElement("figure"), target);
+    document.body.append(page);
+    const rect = (top: number, height: number) => ({
+      left: 100, top, width: 200, height, right: 300, bottom: top + height,
+      x: 100, y: top, toJSON: () => ({}),
+    });
+    vi.spyOn(source, "getBoundingClientRect").mockReturnValue(rect(100, 60));
+    let caretTop = 100;
+    const createRange = document.createRange.bind(document);
+    vi.spyOn(document, "createRange").mockImplementation(() => {
+      const range = createRange();
+      Object.defineProperty(range, "getBoundingClientRect", { value: () => rect(caretTop, 20) });
+      return range;
+    });
+    source.focus();
+    window.getSelection()!.collapse(source.firstChild!, 1);
+    const tool = new DomSelectionTool(new TextOffsetTool());
+    expect(tool.extendVerticalSelection(["p1", "p2"], "down")).toBe(false);
+    caretTop = 140;
+    expect(tool.extendVerticalSelection(["p1", "p2"], "down")).toBe(true);
+    expect(window.getSelection()?.isCollapsed).toBe(true);
+  });
+});
+
 describe("DomSelectionTool adjacent paragraph selection", () => {
   it("projects the source caret X coordinate onto the target boundary line", () => {
     const source = document.createElement("div");

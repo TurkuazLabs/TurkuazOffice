@@ -281,6 +281,10 @@ export class WriterController {
     return this.service.extendHorizontalSelection(direction);
   }
 
+  public extendVerticalSelection(direction: "up" | "down"): boolean {
+    return this.service.extendVerticalSelection(direction);
+  }
+
   public selectDocumentText(): boolean {
     return this.service.selectDocumentText();
   }
