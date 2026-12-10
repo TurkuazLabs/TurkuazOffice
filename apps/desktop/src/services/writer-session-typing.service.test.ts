@@ -276,6 +276,36 @@ describe("WriterSessionService live typing synchronization", () => {
     }
   });
 
+  it("restores the caret before the suffix of a multiline paste", async () => {
+    const repository = new WriterSessionRepository();
+    repository.setNewDocument(document(0, "AB"));
+    const pasted = {
+      ...document(1, "A🙂"),
+      plainText: "A🙂\n\nçB",
+      paragraphs: [
+        paragraph("A🙂"),
+        { ...paragraph(""), id: "p2" },
+        { ...paragraph("çB"), id: "p3" },
+      ],
+    };
+    const editor = { dataset: { writerParagraphId: "p1" } } as unknown as HTMLElement;
+    const replaceRangeWithStyledRuns = vi.fn().mockResolvedValue(pasted);
+    const focusAndRestoreParagraphSelection = vi.fn().mockReturnValue(true);
+    const service = new WriterSessionService(
+      repository, { replaceRangeWithStyledRuns } as never, new TextOffsetTool(),
+      { activeWriterParagraph: vi.fn().mockReturnValue(editor), focusAndRestoreParagraphSelection } as never,
+      {} as never, {} as never, {} as never,
+      { pageLayout: vi.fn().mockReturnValue(null), resolveDocumentFonts: vi.fn().mockReturnValue([]) } as never,
+      {} as never,
+    );
+    const runs = [{ text: "🙂\n\nç", style: STYLE }];
+    await service.replaceSelectionWithStyledRuns("p1", 1, 1, runs,
+      { documentId: "writer-typing-test", paragraphText: "AB" });
+    expect(replaceRangeWithStyledRuns).toHaveBeenCalledWith("writer-typing-test", "p1", 1, 1, runs, 0, true);
+    expect(repository.selection()).toEqual({ paragraphId: "p3", startOffset: 1, endOffset: 1 });
+    expect(focusAndRestoreParagraphSelection).toHaveBeenCalledWith({ paragraphId: "p3", startOffset: 1, endOffset: 1 });
+  });
+
   it("does not apply clipboard edits to another document with the same paragraph ID", async () => {
     const repository = new WriterSessionRepository();
     repository.setNewDocument(document(0, "AB"));

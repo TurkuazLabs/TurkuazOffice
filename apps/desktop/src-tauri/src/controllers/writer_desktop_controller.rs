@@ -345,6 +345,7 @@ pub fn writer_replace_paragraph_text(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub fn writer_replace_range_with_styled_runs(
     state: State<'_, WriterDesktopState>,
     document_id: String,
@@ -353,20 +354,32 @@ pub fn writer_replace_range_with_styled_runs(
     end_offset: usize,
     runs: Vec<WriterStyledRunInputDto>,
     expected_revision: Option<u64>,
+    multiline: Option<bool>,
 ) -> Result<WriterDocumentDto, DesktopErrorDto> {
     let mut service = state
         .lock()
         .map_err(|_| DesktopErrorDto::new(ERROR_STATE_LOCK))?;
-    service
-        .replace_range_with_styled_runs_checked(
+    let runs = runs.into_iter().map(Into::into).collect();
+    if multiline.unwrap_or(false) {
+        service.replace_range_with_paragraphs_checked(
             &document_id,
             &paragraph_id,
             start_offset,
             end_offset,
-            runs.into_iter().map(Into::into).collect(),
+            runs,
             expected_revision,
         )
-        .map(WriterDocumentDto::from)
+    } else {
+        service.replace_range_with_styled_runs_checked(
+            &document_id,
+            &paragraph_id,
+            start_offset,
+            end_offset,
+            runs,
+            expected_revision,
+        )
+    }
+    .map(WriterDocumentDto::from)
 }
 
 #[tauri::command]

@@ -18,7 +18,7 @@ use turkuaz_office_writer::{
 use crate::config::constants::RECENT_FILES_METADATA_NAME;
 use crate::config::constants::{
     ERROR_ASSET_NOT_FOUND, ERROR_DOCUMENT_REVISION_CONFLICT, ERROR_INVALID_OFFSET,
-    ERROR_INVALID_REPLACE_BATCH, ERROR_PARAGRAPH_NOT_FOUND,
+    ERROR_INVALID_REPLACE_BATCH, ERROR_PARAGRAPH_NOT_FOUND, MAX_WRITER_PASTE_PARAGRAPHS,
 };
 use crate::repositories::recent_files_repository::RecentFilesRepository;
 use crate::services::recent_files_service::{RecentFileEntry, RecentFilesService};
@@ -514,6 +514,84 @@ impl WriterDesktopService {
                     runs,
                 },
             )
+            .map_err(DesktopErrorDto::from)
+    }
+
+    pub fn replace_range_with_paragraphs_checked(
+        &mut self,
+        document_id: &str,
+        paragraph_id: &str,
+        start_offset: usize,
+        end_offset: usize,
+        runs: Vec<StyledTextRun>,
+        expected_revision: Option<u64>,
+    ) -> Result<WriterDocumentView, DesktopErrorDto> {
+        self.file_session_service
+            .ensure_writable(document_id)
+            .map_err(DesktopErrorDto::from)?;
+        let current = self.document(document_id)?;
+        if expected_revision.is_some_and(|expected| current.revision != expected) {
+            return Err(DesktopErrorDto::new(ERROR_DOCUMENT_REVISION_CONFLICT));
+        }
+        let paragraph = current
+            .paragraphs
+            .iter()
+            .find(|item| item.id == paragraph_id)
+            .ok_or_else(|| DesktopErrorDto::new(ERROR_PARAGRAPH_NOT_FOUND))?;
+        if start_offset > end_offset {
+            return Err(DesktopErrorDto::new(ERROR_INVALID_OFFSET));
+        }
+        let range = TextRange {
+            anchor: Self::position_at_offset(paragraph, start_offset)?,
+            focus: Self::position_at_offset(paragraph, end_offset)?,
+        };
+        let mut flattened = Vec::new();
+        let mut offsets = Vec::new();
+        let mut offset = start_offset;
+        for run in runs {
+            for (index, part) in run.text.split('\n').enumerate() {
+                if index > 0 {
+                    if offsets.len() >= MAX_WRITER_PASTE_PARAGRAPHS - 1 {
+                        return Err(DesktopErrorDto::new(ERROR_INVALID_REPLACE_BATCH));
+                    }
+                    offsets.push(offset);
+                }
+                if !part.is_empty() {
+                    offset = offset.saturating_add(part.chars().count());
+                    flattened.push(StyledTextRun {
+                        text: part.to_owned(),
+                        style: run.style.clone(),
+                    });
+                }
+            }
+        }
+        if offsets.is_empty() {
+            return self.replace_range_with_styled_runs_checked(
+                document_id,
+                paragraph_id,
+                start_offset,
+                end_offset,
+                flattened,
+                expected_revision,
+            );
+        }
+        let mut commands = Vec::new();
+        if start_offset != end_offset || !flattened.is_empty() {
+            commands.push(WriterCommand::ReplaceRangeWithStyledRuns {
+                range,
+                runs: flattened,
+            });
+        }
+        // Split right-to-left against the original paragraph ID. Equal
+        // offsets intentionally produce empty paragraphs.
+        for offset in offsets.into_iter().rev() {
+            commands.push(WriterCommand::SplitParagraphAtOffset {
+                paragraph_id: NodeId::new(paragraph_id),
+                offset,
+            });
+        }
+        self.controller
+            .execute_batch(document_id, &commands)
             .map_err(DesktopErrorDto::from)
     }
 

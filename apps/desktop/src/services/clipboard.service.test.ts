@@ -232,8 +232,22 @@ describe("ClipboardService", () => {
     );
 
     expect(replace).toHaveBeenCalledWith(PARAGRAPH_ID, 2, 2, [
-      { text: "Line A Line B", style: BASE_STYLE },
+      { text: "Line A\nLine B", style: BASE_STYLE },
     ], { documentId: "document-1", paragraphText: "AB" });
+  });
+
+  it("preserves CRLF, blank lines, and trailing newline in plain paste", async () => {
+    const replace = vi.fn(async () => undefined);
+    const clipboardMock = clipboard(transfer({ plainText: "A🙂\r\n\r\nç\r" }));
+    const service = new ClipboardService(
+      repository(), session(1, 1, replace),
+      clipboardMock as unknown as ClipboardTool,
+      { parse: vi.fn(() => null) } as unknown as ClipboardDomTool,
+    );
+    await service.pasteSelection(PARAGRAPH_ID, { textContent: "AB" } as HTMLElement, {} as ClipboardEvent);
+    expect(replace).toHaveBeenCalledWith(PARAGRAPH_ID, 1, 1,
+      [{ text: "A🙂\n\nç\n", style: BASE_STYLE }],
+      { documentId: "document-1", paragraphText: "AB" });
   });
 
   it("copy writes internal HTML and plain-text representations", () => {

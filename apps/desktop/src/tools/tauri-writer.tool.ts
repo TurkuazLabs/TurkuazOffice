@@ -171,6 +171,7 @@ export class TauriWriterTool {
     endOffset: number,
     runs: readonly WriterStyledRunInputView[],
     expectedRevision?: number,
+    multiline = false,
   ): Promise<WriterDocumentView> {
     return invoke<WriterDocumentView>(IPC_COMMANDS.writerReplaceRangeWithStyledRuns, {
       documentId,
@@ -179,6 +180,7 @@ export class TauriWriterTool {
       endOffset,
       runs,
       expectedRevision,
+      ...(multiline ? { multiline: true } : {}),
     });
   }
 

@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src-tauri/src/config/constants.rs
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/config/constants.rs
 // # 📌 Amac: Desktop Rust shell error code ve state sabitlerini merkezi tutar
 // # 📌 Modul - FileType: Config - Rust
 // # Version: 0.8.0
@@ -14,6 +14,7 @@ pub const ERROR_NOTHING_TO_UNDO: &str = "writer.nothing_to_undo";
 pub const ERROR_NOTHING_TO_REDO: &str = "writer.nothing_to_redo";
 pub const ERROR_COMMAND_FAILED: &str = "writer.command_failed";
 pub const ERROR_DOCUMENT_REVISION_CONFLICT: &str = "writer.document_revision_conflict";
+pub const MAX_WRITER_PASTE_PARAGRAPHS: usize = 1024;
 pub const ERROR_INVALID_REPLACE_BATCH: &str = "writer.invalid_replace_batch";
 pub const ERROR_TEMPLATE_INVALID: &str = "writer.template_invalid";
 pub const ERROR_TEMPLATE_NOT_FOUND: &str = "writer.template_not_found";

@@ -177,6 +177,93 @@ fn deletion_and_structural_edit_break_typing_history_groups() {
 }
 
 #[test]
+fn multiline_paste_preserves_blank_paragraphs_styles_and_one_step_history() {
+    let mut service = WriterDesktopService::new();
+    let original = service.create_document();
+    let paragraph_id = original.paragraphs[0].id.clone();
+    let seeded = service
+        .replace_paragraph_text(&original.id, &paragraph_id, "AXZ")
+        .expect("seed");
+    let pasted = service
+        .replace_range_with_paragraphs_checked(
+            &seeded.id,
+            &paragraph_id,
+            1,
+            2,
+            vec![StyledTextRun {
+                text: "🙂\n\nç\n".to_owned(),
+                style: CharacterStyle {
+                    bold: true,
+                    ..CharacterStyle::default()
+                },
+            }],
+            Some(seeded.revision),
+        )
+        .expect("multiline paste");
+    assert_eq!(pasted.revision, seeded.revision + 1);
+    assert_eq!(pasted.paragraphs.len(), 4);
+    assert_eq!(pasted.paragraphs[0].id, paragraph_id);
+    assert_eq!(pasted.paragraphs[0].plain_text, "A🙂");
+    assert_eq!(pasted.paragraphs[1].plain_text, "");
+    assert_eq!(pasted.paragraphs[2].plain_text, "ç");
+    assert_eq!(pasted.paragraphs[3].plain_text, "Z");
+    assert!(
+        pasted.paragraphs[2]
+            .runs
+            .iter()
+            .any(|run| run.text == "ç" && run.style.bold)
+    );
+    assert!(
+        pasted.paragraphs[3]
+            .runs
+            .iter()
+            .any(|run| run.text == "Z" && !run.style.bold)
+    );
+    let undone = service.undo(&pasted.id).expect("one undo");
+    assert_eq!(undone.plain_text, "AXZ");
+    assert_eq!(undone.paragraphs.len(), 1);
+    let redone = service.redo(&pasted.id).expect("one redo");
+    assert_eq!(redone.plain_text, pasted.plain_text);
+    assert_eq!(redone.paragraphs.len(), 4);
+}
+
+#[test]
+fn multiline_paste_rejects_stale_revision_and_paragraph_limit() {
+    let mut service = WriterDesktopService::new();
+    let original = service.create_document();
+    let paragraph_id = original.paragraphs[0].id.clone();
+    let seeded = service
+        .replace_paragraph_text(&original.id, &paragraph_id, "AB")
+        .expect("seed");
+    let stale = service.replace_range_with_paragraphs_checked(
+        &seeded.id,
+        &paragraph_id,
+        1,
+        1,
+        vec![StyledTextRun {
+            text: "x\ny".to_owned(),
+            style: CharacterStyle::default(),
+        }],
+        Some(original.revision),
+    );
+    assert!(stale.is_err());
+    let oversized = service.replace_range_with_paragraphs_checked(
+        &seeded.id,
+        &paragraph_id,
+        1,
+        1,
+        vec![StyledTextRun {
+            text: "\n".repeat(1024),
+            style: CharacterStyle::default(),
+        }],
+        Some(seeded.revision),
+    );
+    assert!(oversized.is_err());
+    let undone = service.undo(&seeded.id).expect("undo only seed");
+    assert_eq!(undone.plain_text, "");
+}
+
+#[test]
 fn unicode_offset_is_logical_not_utf8_byte_based() {
     let mut service = WriterDesktopService::new();
     let document = service.create_document();

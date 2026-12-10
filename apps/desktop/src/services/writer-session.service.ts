@@ -991,10 +991,10 @@ export class WriterSessionService {
     }
 
     const expectedDocumentId = this.repository.document()?.id;
-    const insertedLength = runs.reduce(
-      (total, run) => total + this.textOffsetTool.logicalLength(run.text),
-      0,
-    );
+    const insertedText = runs.map((run) => run.text).join("");
+    const lines = guard === undefined ? [insertedText] : insertedText.split("\n");
+    const multiline = lines.length > 1;
+    const insertedLength = this.textOffsetTool.logicalLength(lines.at(-1) ?? "");
 
     return this.enqueue(async () => {
       const currentDocument = this.repository.document();
@@ -1008,21 +1008,37 @@ export class WriterSessionService {
         this.repository.setError(ERROR_CODES.unknown);
         return;
       }
-      const changed = await this.run(() => guard === undefined
+      const activeBefore = this.domSelectionTool.activeWriterParagraph?.();
+      const result = await this.runDocument(() => guard === undefined
         ? this.writerTool.replaceRangeWithStyledRuns(
             currentDocument.id, paragraphId, startOffset, endOffset, runs,
           )
-        : this.writerTool.replaceRangeWithStyledRuns(
-            currentDocument.id, paragraphId, startOffset, endOffset, runs, currentDocument.revision,
-          ),
+        : multiline
+          ? this.writerTool.replaceRangeWithStyledRuns(
+              currentDocument.id, paragraphId, startOffset, endOffset, runs, currentDocument.revision, true,
+            )
+          : this.writerTool.replaceRangeWithStyledRuns(
+              currentDocument.id, paragraphId, startOffset, endOffset, runs, currentDocument.revision,
+            ),
       );
-      if (changed) {
-        const caretOffset = startOffset + insertedLength;
-        this.repository.setSelection({
-          paragraphId,
+      if (result !== null) {
+        const sourceIndex = result.paragraphs.findIndex((item) => item.id === paragraphId);
+        const target = sourceIndex < 0 ? undefined : result.paragraphs[sourceIndex + lines.length - 1];
+        if (target === undefined) {
+          this.repository.setError(ERROR_CODES.unknown);
+          return;
+        }
+        const caretOffset = (multiline ? 0 : startOffset) + insertedLength;
+        const nextSelection = {
+          paragraphId: target.id,
           startOffset: caretOffset,
           endOffset: caretOffset,
-        });
+        };
+        this.repository.setSelection(nextSelection);
+        if (multiline && activeBefore?.dataset.writerParagraphId === paragraphId &&
+            this.domSelectionTool.activeWriterParagraph() === activeBefore) {
+          await this.restoreSelectionAfterRender(nextSelection);
+        }
       }
       this.repository.setTypingStyle(null);
     });

@@ -14,6 +14,7 @@ import {
   WRITER_CLIPBOARD_FRAGMENT_SCHEMA_VERSION,
   WRITER_CLIPBOARD_ITALIC_TAGS,
   WRITER_CLIPBOARD_MAX_PAYLOAD_CHARS,
+  WRITER_CLIPBOARD_MAX_PARAGRAPHS,
   WRITER_CLIPBOARD_MAX_RUNS,
   WRITER_CLIPBOARD_MAX_TEXT_LENGTH,
   WRITER_CLIPBOARD_UNDERLINE_TAGS,
@@ -254,8 +255,9 @@ export class ClipboardService {
       return html.map((run) => this.toWriterRun(run));
     }
 
-    const plainText = this.normalizeInlineText(transfer.plainText);
-    if (plainText.length === 0 || Array.from(plainText).length > WRITER_CLIPBOARD_MAX_TEXT_LENGTH) {
+    const plainText = transfer.plainText.replace(/\u0000/gu, "").replace(/\r\n?/gu, "\n");
+    if (plainText.length === 0 || Array.from(plainText).length > WRITER_CLIPBOARD_MAX_TEXT_LENGTH ||
+        plainText.split("\n").length > WRITER_CLIPBOARD_MAX_PARAGRAPHS) {
       return null;
     }
     return [{ text: plainText, style: baseStyle }];
