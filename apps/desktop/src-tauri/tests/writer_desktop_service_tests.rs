@@ -770,7 +770,9 @@ fn recovery_scan_ignores_misnamed_metadata_and_falls_back_from_corrupt_latest() 
     )
     .expect("simulate interrupted or corrupt snapshot");
     let mut restarted = WriterDesktopService::with_recovery_root(root.clone());
-    let listed = restarted.list_recovery_snapshots().expect("valid candidates");
+    let listed = restarted
+        .list_recovery_snapshots()
+        .expect("valid candidates");
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].snapshot_id, old.snapshot_id);
     assert!(
