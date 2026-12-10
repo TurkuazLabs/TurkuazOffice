@@ -6,8 +6,9 @@
 // Bagimli Oldugu Katman: Service -> Model
 
 use crate::model::{
-    ElementId, MAX_DIMENSION, MAX_ELEMENTS_PER_SLIDE, MAX_PRESENTATION_TEXT_BYTES, MAX_SAFE_INTEGER,
-    MAX_SLIDES, MAX_TEXT_BYTES, Presentation, SceneRect, Slide, SlideId, SlideSize, TextElement,
+    ElementId, MAX_DIMENSION, MAX_ELEMENTS_PER_SLIDE, MAX_PRESENTATION_TEXT_BYTES,
+    MAX_SAFE_INTEGER, MAX_SLIDES, MAX_TEXT_BYTES, Presentation, SceneRect, Slide, SlideId,
+    SlideSize, TextElement,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

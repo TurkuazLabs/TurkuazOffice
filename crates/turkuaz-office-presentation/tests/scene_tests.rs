@@ -140,5 +140,8 @@ fn total_text_budget_is_bounded_and_reclaimed() {
     );
     doc.remove_slide(257, slide).unwrap();
     let replacement = doc.append_slide(258).unwrap();
-    assert!(doc.append_text(259, replacement, rect(), "x".into()).is_ok());
+    assert!(
+        doc.append_text(259, replacement, rect(), "x".into())
+            .is_ok()
+    );
 }
