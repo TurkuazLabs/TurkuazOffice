@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/views/writer-paragraph.test.tsx
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/views/writer-paragraph.test.tsx
 // # 📌 Amac: Writer Enter focus gecisinde stale blur commit tekrarini engeller
 // # 📌 Modul - FileType: Test - TSX
-// Version: 0.2.4
+// Version: 0.2.5
 // Aciklama: Enter ile split basladiginda eski contenteditable paragraf blur olsa bile ikinci kez commit edilmedigini dogrular
 // Bagimli Oldugu Katman: View -> Controller
 
@@ -97,6 +97,17 @@ describe("WriterParagraphEditor keyboard navigation", () => {
     editor?.dispatchEvent(new FocusEvent("blur"));
 
     expect(commitParagraphFromEditor).not.toHaveBeenCalled();
+
+    const repeatedEnter = new KeyboardEvent("keydown", {
+      key: "Enter", bubbles: true, cancelable: true,
+    });
+    editor?.dispatchEvent(repeatedEnter);
+    expect(repeatedEnter.defaultPrevented).toBe(true);
+    expect(splitParagraphFromEditor).toHaveBeenCalledTimes(1);
+
+    const pendingInput = new Event("beforeinput", { bubbles: true, cancelable: true });
+    editor?.dispatchEvent(pendingInput);
+    expect(pendingInput.defaultPrevented).toBe(true);
 
     resolveSplit();
     await splitPromise;
@@ -211,6 +222,59 @@ describe("WriterParagraphEditor keyboard navigation", () => {
 
     expect(editor?.dataset.writerParagraphId).toBe("p2");
     expect(editor?.textContent).toBe("next paragraph");
+  });
+
+  it("renders the canonical shortened paragraph after Enter even when the old editor is active", async () => {
+    const [paragraph, setParagraph] = createSignal<WriterParagraphView>(PARAGRAPH);
+    let resolveSplit!: () => void;
+    const splitPromise = new Promise<void>((resolve) => { resolveSplit = resolve; });
+    const controller = {
+      restoreSelection: vi.fn().mockReturnValue(false),
+      captureSelection: vi.fn().mockReturnValue(null),
+      clearTypingStyle: vi.fn(),
+      splitParagraphFromEditor: vi.fn().mockReturnValue(splitPromise),
+      commitParagraphFromEditor: vi.fn().mockResolvedValue(undefined),
+      isCaretAtParagraphStart: vi.fn().mockReturnValue(false),
+      mergeWithPreviousFromEditor: vi.fn().mockResolvedValue(undefined),
+      copySelection: vi.fn(),
+      cutSelection: vi.fn().mockResolvedValue(undefined),
+      pasteSelection: vi.fn().mockResolvedValue(undefined),
+    } as never;
+
+    const root = document.createElement("div");
+    document.body.append(root);
+    dispose = render(
+      () => (
+        <WriterParagraphEditor
+          paragraph={paragraph()}
+          controller={controller}
+          language={new LanguageService("tr-TR")}
+          canMergeWithPrevious={false}
+          readOnly={false}
+          renderScale={1}
+          fontResolutions={[]}
+        />
+      ),
+      root,
+    );
+    const editor = root.querySelector<HTMLDivElement>(".writer-paragraph")!;
+    editor.focus();
+    editor.querySelector("span")!.textContent = "abcdef";
+    editor.dispatchEvent(new KeyboardEvent("keydown", {
+      key: "Enter", bubbles: true, cancelable: true,
+    }));
+    // A canonical split result can have the same text as the original run
+    // even though the browser has replaced the actual DOM text node.
+    setParagraph({
+      ...PARAGRAPH,
+      runs: [{ ...PARAGRAPH.runs[0]! }],
+      plainText: "abc",
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(editor.textContent).toBe("abc");
+    resolveSplit();
+    await splitPromise;
   });
 
   it("delegates ArrowDown paragraph-boundary navigation and prevents native movement when handled", () => {

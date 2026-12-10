@@ -1,11 +1,11 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/views/writer-paragraph.tsx
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/views/writer-paragraph.tsx
 // # 📌 Amac: Writer paragraph runlarini IME-aware contenteditable rich-text yuzeyinde render eder
 // # 📌 Modul - FileType: View - TSX
-// # Version: 0.2.4
+// # Version: 0.2.5
 // # Aciklama: Typography, paragraph alignment, clipboard, DOM input ve selection eventlerini Controller'a aktarir
 // Bagimli Oldugu Katman: View -> Controller -> Language
 
-import { createEffect, createSignal, Index, onCleanup, type Accessor } from "solid-js";
+import { createEffect, createSignal, Index, onCleanup, Show, type Accessor } from "solid-js";
 
 import { WRITER_PARAGRAPH_MARKER_VALUE } from "../config/dom-contract";
 import { CARET_NAVIGATION_KEYS, KEYBOARD_KEYS } from "../config/keyboard";
@@ -33,34 +33,46 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
   let editor!: HTMLDivElement;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let suppressNextBlurCommit = false;
+  let splitPending = false;
+  let renderGeneration = 0;
+  let disposed = false;
 
   createEffect(() => {
     const nextParagraphId = props.paragraph.id;
     const nextRuns = props.paragraph.runs;
     const nextText = props.paragraph.plainText;
     props.paragraph.style.alignment;
+    const generation = ++renderGeneration;
+    const authoritativeSplit = splitPending;
 
     if (renderedParagraphId !== nextParagraphId) {
       renderedParagraphId = nextParagraphId;
-      setRenderedRuns(nextRuns);
+      clearPendingCommit();
+      setRenderedRuns([...nextRuns]);
       return;
     }
 
     queueMicrotask(() => {
+      if (disposed || generation !== renderGeneration) {
+        return;
+      }
       const editorIsActive = document.activeElement === editor;
       const liveText = editor.textContent ?? "";
 
-      if (!editorIsActive || liveText === nextText) {
-        setRenderedRuns(nextRuns);
+      if (!editorIsActive || liveText === nextText || authoritativeSplit) {
+        // Browser contenteditable can replace Solid-owned text nodes. Rebuild
+        // the run subtree when accepting an authoritative snapshot.
+        setRenderedRuns([...nextRuns]);
       }
 
-      if (editorIsActive) {
+      if (editorIsActive && !authoritativeSplit) {
         props.controller.restoreSelection(props.paragraph.id, editor);
       }
     });
   });
 
   onCleanup(() => {
+    disposed = true;
     if (timer !== undefined) {
       clearTimeout(timer);
     }
@@ -104,12 +116,17 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
 
     if (event.key === KEYBOARD_KEYS.enter) {
       event.preventDefault();
+      if (splitPending) {
+        return;
+      }
       clearPendingCommit();
+      splitPending = true;
       suppressNextBlurCommit = true;
       void props.controller
         .splitParagraphFromEditor(props.paragraph.id, editor)
         .finally(() => {
           queueMicrotask(() => {
+            splitPending = false;
             suppressNextBlurCommit = false;
           });
         });
@@ -168,6 +185,11 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
       onPointerDown={() => props.controller.clearTypingStyle()}
       onMouseUp={captureSelection}
       onKeyUp={captureSelection}
+      onBeforeInput={(event) => {
+        if (splitPending) {
+          event.preventDefault();
+        }
+      }}
       onInput={() => {
         if (props.readOnly) {
           return;
@@ -181,6 +203,10 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
         props.controller.copySelection(props.paragraph.id, editor, event);
       }}
       onCut={(event) => {
+        if (splitPending) {
+          event.preventDefault();
+          return;
+        }
         if (props.readOnly) {
           return;
         }
@@ -188,6 +214,10 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
         void props.controller.cutSelection(props.paragraph.id, editor, event);
       }}
       onPaste={(event) => {
+        if (splitPending) {
+          event.preventDefault();
+          return;
+        }
         if (props.readOnly) {
           return;
         }
@@ -212,8 +242,10 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
         queueMicrotask(commitNow);
       }}
     >
-      <Index each={renderedRuns()}>
-        {(run: Accessor<WriterRunView>) => (
+      <Show when={renderedRuns()} keyed>
+        {(runs) => (
+          <Index each={runs}>
+            {(run: Accessor<WriterRunView>) => (
           <span
             data-writer-run-id={run().id}
             classList={{
@@ -225,8 +257,10 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
           >
             {run().text}
           </span>
+            )}
+          </Index>
         )}
-      </Index>
+      </Show>
     </div>
   );
 }
