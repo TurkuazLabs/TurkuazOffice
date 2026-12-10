@@ -9,7 +9,7 @@ import {
   WRITER_PARAGRAPH_MARKER_VALUE,
   WRITER_PARAGRAPH_SELECTOR,
 } from "../config/dom-contract";
-import type { WriterSelectionView } from "../views/writer-types";
+import type { WriterClipboardSelectionSlice, WriterSelectionView } from "../views/writer-types";
 import type { TextOffsetTool } from "./text-offset.tool";
 
 export class DomSelectionTool {
@@ -46,6 +46,48 @@ export class DomSelectionTool {
       endOffset: Math.max(anchor, focus),
       ...(anchor > focus ? { direction: "backward" as const } : {}),
     };
+  }
+
+  public readCrossParagraphSelection(): readonly WriterClipboardSelectionSlice[] | null {
+    const selection = window.getSelection();
+    if (selection === null || selection.rangeCount !== 1 || selection.isCollapsed) {
+      return null;
+    }
+    const range = selection.getRangeAt(0);
+    const editors = Array.from(document.querySelectorAll<HTMLElement>(WRITER_PARAGRAPH_SELECTOR));
+    const startIndex = editors.findIndex((editor) => this.containsPoint(editor, range.startContainer));
+    const endIndex = editors.findIndex((editor) => this.containsPoint(editor, range.endContainer));
+    if (startIndex < 0 || endIndex <= startIndex) {
+      return null;
+    }
+    const first = editors[startIndex]!;
+    const last = editors[endIndex]!;
+    if (first.parentElement === null || first.parentElement !== last.parentElement) {
+      return null;
+    }
+    const start = this.utf16OffsetFromPoint(first, range.startContainer, range.startOffset);
+    const end = this.utf16OffsetFromPoint(last, range.endContainer, range.endOffset);
+    if (start === null || end === null) {
+      return null;
+    }
+    const slices: WriterClipboardSelectionSlice[] = [];
+    for (let index = startIndex; index <= endIndex; index += 1) {
+      const editor = editors[index]!;
+      const paragraphId = editor.dataset.writerParagraphId;
+      if (paragraphId === undefined || editor.parentElement !== first.parentElement) {
+        return null;
+      }
+      const liveText = this.plainText(editor);
+      slices.push({
+        paragraphId,
+        liveText,
+        startOffset: index === startIndex ? this.textOffsetTool.utf16ToLogical(liveText, start) : 0,
+        endOffset: index === endIndex
+          ? this.textOffsetTool.utf16ToLogical(liveText, end)
+          : this.textOffsetTool.logicalLength(liveText),
+      });
+    }
+    return slices;
   }
 
   public restoreParagraphSelection(

@@ -184,6 +184,13 @@ export interface WriterClipboardEditGuard {
   readonly paragraphText: string;
 }
 
+export interface WriterClipboardSelectionSlice {
+  readonly paragraphId: string;
+  readonly startOffset: number;
+  readonly endOffset: number;
+  readonly liveText: string;
+}
+
 export interface WriterSelectionView {
   readonly paragraphId: string;
   readonly startOffset: number;

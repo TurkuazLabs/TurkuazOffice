@@ -269,6 +269,10 @@ export class WriterController {
     );
   }
 
+  public copyCrossParagraphSelection(event: ClipboardEvent): boolean {
+    return this.clipboardService.copyCrossParagraphSelection(event);
+  }
+
   public copySelection(
     paragraphId: string,
     editor: HTMLElement,

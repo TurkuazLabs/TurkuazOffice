@@ -50,6 +50,10 @@ Bu matrix atomic canonical mutation dilimini kapsar. OS clipboard event, sanitiz
 | HTML style override | Inline font-weight normal/400, font-style normal ve text-decoration none inherited stilleri kapatabilir |
 | Rich paragraph limit | 1024 paragraph, run ve text limitleri asilirsa sonraki representation'a fallback edilir |
 | Acik | Paragraph alignment, list/table structure, soft line break farki ve Word-specific CSS; gercek Windows kabul testi |
+| Cross-paragraph copy | Ayni page parent icinde DOM range sirasi ve Unicode scalar offset ile ilk/son secim, bos ara paragraflar, internal MIME ve HTML br korunur |
+| Cross-paragraph live draft | Herhangi bir paragraph canonical text ile uyusmazsa tum gorunen secim plain text olur; stale rich runs kullanilmaz |
+| Cross-paragraph event scope | Document copy capture yalniz Writer range icin; diger form kontrollerine mudahale etmez |
+| Acik | Cross-paragraph cut/delete/paste replacement, Ctrl+A, Shift navigation ve gercek WebView2 mouse selection kabul testi henuz tamamlanmadi |
 
 | Asiri derin veya cok node'lu HTML | HTML representation reddedilir, plain text varsa fallback edilir |
 | Font family icinde HTML entity/metacharacter | Copy HTML serializer CSS ve HTML baglaminda escape eder |

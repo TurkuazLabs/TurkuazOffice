@@ -52,6 +52,64 @@ export class ClipboardService {
     private readonly clipboardDomTool: ClipboardDomTool,
   ) {}
 
+  public copyCrossParagraphSelection(event: ClipboardEvent): boolean {
+    const slices = this.writerSessionService.readCrossParagraphSelection();
+    const document = this.repository.document();
+    if (slices === null || document === null || slices.length < 2 ||
+        slices.length > WRITER_CLIPBOARD_MAX_PARAGRAPHS) {
+      return false;
+    }
+    const firstIndex = document.paragraphs.findIndex((item) => item.id === slices[0]?.paragraphId);
+    if (firstIndex < 0) {
+      return false;
+    }
+    const runs: ClipboardStyledRunModel[] = [];
+    const plainParts: string[] = [];
+    let allCanonical = true;
+    let length = slices.length - 1;
+    for (const [index, slice] of slices.entries()) {
+      const paragraph = document.paragraphs[firstIndex + index];
+      const chars = Array.from(slice.liveText);
+      if (paragraph?.id !== slice.paragraphId ||
+          slice.startOffset < 0 || slice.endOffset < slice.startOffset ||
+          slice.endOffset > chars.length) {
+        return false;
+      }
+      const text = chars.slice(slice.startOffset, slice.endOffset).join("");
+      length += slice.endOffset - slice.startOffset;
+      if (length > WRITER_CLIPBOARD_MAX_TEXT_LENGTH) {
+        return false;
+      }
+      plainParts.push(text);
+      if (paragraph.plainText !== slice.liveText) {
+        allCanonical = false;
+      }
+      if (index > 0) {
+        this.pushRun(runs, { text: "\n", style: this.toClipboardStyle(
+          paragraph.runs[0]?.style ?? this.writerSessionService.insertionStyle(paragraph.id, 0),
+        ) });
+      }
+      for (const run of this.sliceParagraphRuns(paragraph, slice)) {
+        this.pushRun(runs, run);
+      }
+    }
+    const plainText = plainParts.join("\n");
+    const fragment: WriterClipboardFragmentModel = {
+      kind: WRITER_CLIPBOARD_FRAGMENT_KIND,
+      schemaVersion: WRITER_CLIPBOARD_FRAGMENT_SCHEMA_VERSION,
+      runs,
+    };
+    const payload = allCanonical && runs.length <= WRITER_CLIPBOARD_MAX_RUNS
+      ? this.toWritePayload(fragment)
+      : { plainText, html: "", internalFragment: "" };
+    if (payload.plainText !== plainText ||
+        payload.internalFragment.length > WRITER_CLIPBOARD_MAX_PAYLOAD_CHARS ||
+        payload.html.length > WRITER_CLIPBOARD_MAX_PAYLOAD_CHARS) {
+      return this.clipboardTool.write(event, { plainText, html: "", internalFragment: "" });
+    }
+    return this.clipboardTool.write(event, payload);
+  }
+
   public copySelection(
     paragraphId: string,
     editor: HTMLElement,
@@ -236,7 +294,9 @@ export class ClipboardService {
   private toWritePayload(fragment: WriterClipboardFragmentModel): ClipboardWriteModel {
     return {
       internalFragment: JSON.stringify(fragment),
-      html: fragment.runs.map((run) => this.runToHtml(run)).join(""),
+      html: fragment.runs.map((run) => run.text.split("\n")
+        .map((text) => text === "" ? "" : this.runToHtml({ ...run, text }))
+        .join("<br>")).join(""),
       plainText: fragment.runs.map((run) => run.text).join(""),
     };
   }

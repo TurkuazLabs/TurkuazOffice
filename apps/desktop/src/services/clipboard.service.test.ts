@@ -133,6 +133,47 @@ function paragraphDocument(): WriterDocumentView {
 }
 
 describe("ClipboardService", () => {
+  it.each([false, true])("copies across paragraphs with safe live-draft fallback=%s", (dirty) => {
+    const base = paragraphDocument();
+    const first = { ...base.paragraphs[0]!, plainText: "A🙂", runs: [
+      { id: "r1", text: "A🙂", style: INTERNAL_STYLE },
+    ] };
+    const middle = { ...first, id: "p2", plainText: "", runs: [
+      { id: "r2", text: "", style: BASE_STYLE },
+    ] };
+    const last = { ...first, id: "p3", plainText: "çZ", runs: [
+      { id: "r3", text: "çZ", style: BASE_STYLE },
+    ] };
+    const replace = vi.fn();
+    const writerSession = {
+      ...session(0, 0, replace),
+      readCrossParagraphSelection: vi.fn(() => [
+        { paragraphId: first.id, liveText: first.plainText, startOffset: 1, endOffset: 2 },
+        { paragraphId: middle.id, liveText: "", startOffset: 0, endOffset: 0 },
+        { paragraphId: last.id, liveText: dirty ? "xZ" : "çZ", startOffset: 0, endOffset: 1 },
+      ]),
+    };
+    const clipboardMock = clipboard(transfer());
+    const service = new ClipboardService(
+      repository({ ...base, paragraphs: [first, middle, last] }),
+      writerSession as unknown as WriterSessionService,
+      clipboardMock as unknown as ClipboardTool, {} as ClipboardDomTool,
+    );
+    expect(service.copyCrossParagraphSelection({} as ClipboardEvent)).toBe(true);
+    const payload = clipboardMock.write.mock.calls[0]?.[1];
+    expect(payload?.plainText).toBe(dirty ? "🙂\n\nx" : "🙂\n\nç");
+    if (dirty) {
+      expect(payload?.html).toBe("");
+      expect(payload?.internalFragment).toBe("");
+    } else {
+      expect(payload?.html).toContain("<br><br>");
+      expect(JSON.parse(payload?.internalFragment ?? "{}").runs[0]).toEqual({
+        text: "🙂", style: INTERNAL_STYLE,
+      });
+    }
+    expect(replace).not.toHaveBeenCalled();
+  });
+
   it("internal MIME has paste priority", async () => {
     const replace = vi.fn(async () => undefined);
     const clipboardMock = clipboard(

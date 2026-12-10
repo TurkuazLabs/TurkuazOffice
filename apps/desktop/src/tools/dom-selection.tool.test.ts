@@ -52,6 +52,26 @@ describe("DomSelectionTool selection direction", () => {
     expect(selection.toString()).toBe("🙂ç");
   });
 
+  it("reads a backward cross-paragraph range with Unicode and empty middle paragraphs", () => {
+    const parent = document.createElement("section");
+    for (const [id, text] of [["p1", "A🙂"], ["p2", ""], ["p3", "çZ"]] as const) {
+      const editor = document.createElement("div");
+      editor.dataset.writerParagraph = WRITER_PARAGRAPH_MARKER_VALUE;
+      editor.dataset.writerParagraphId = id;
+      editor.textContent = text;
+      parent.append(editor);
+    }
+    document.body.append(parent);
+    window.getSelection()!.setBaseAndExtent(parent.children[2]!.firstChild!, 1,
+      parent.children[0]!.firstChild!, 1);
+    const tool = new DomSelectionTool(new TextOffsetTool());
+    expect(tool.readCrossParagraphSelection()).toEqual([
+      { paragraphId: "p1", liveText: "A🙂", startOffset: 1, endOffset: 2 },
+      { paragraphId: "p2", liveText: "", startOffset: 0, endOffset: 0 },
+      { paragraphId: "p3", liveText: "çZ", startOffset: 0, endOffset: 1 },
+    ]);
+  });
+
   it("does not restore history focus over an unrelated form control", () => {
     const input = document.createElement("input");
     document.body.append(input);

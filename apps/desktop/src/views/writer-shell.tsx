@@ -166,8 +166,20 @@ export function WriterShell(props: WriterShellProps) {
   let autosaveTimer: ReturnType<typeof setInterval> | undefined;
   let externalChangeTimer: ReturnType<typeof setInterval> | undefined;
 
+  const onDocumentCopy = (event: ClipboardEvent) => {
+    if (event.defaultPrevented ||
+        shortcutBelongsToOtherTextControl(event.target, WRITER_PARAGRAPH_SELECTOR) ||
+        shortcutBelongsToOtherTextControl(document.activeElement, WRITER_PARAGRAPH_SELECTOR)) {
+      return;
+    }
+    if (props.controller.copyCrossParagraphSelection(event)) {
+      event.stopPropagation();
+    }
+  };
+
   onMount(() => {
     window.addEventListener("keydown", onShortcut);
+    document.addEventListener("copy", onDocumentCopy, true);
     void props.controller.initializeSession();
     autosaveTimer = setInterval(() => {
       void props.controller.autosaveRecovery();
@@ -179,6 +191,7 @@ export function WriterShell(props: WriterShellProps) {
 
   onCleanup(() => {
     window.removeEventListener("keydown", onShortcut);
+    document.removeEventListener("copy", onDocumentCopy, true);
     if (autosaveTimer !== undefined) {
       clearInterval(autosaveTimer);
     }

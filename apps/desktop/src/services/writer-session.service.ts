@@ -31,6 +31,7 @@ import type {
   WriterCharacterStylePatchView,
   WriterCharacterStyleView,
   WriterClipboardEditGuard,
+  WriterClipboardSelectionSlice,
   WriterDocumentView,
   WriterFormatStateView,
   WriterParagraphView,
@@ -453,6 +454,10 @@ export class WriterSessionService {
   public resetZoom(): void {
     this.repository.setZoomPercent(this.layoutService.resetZoom());
     this.refreshPageLayout();
+  }
+
+  public readCrossParagraphSelection(): readonly WriterClipboardSelectionSlice[] | null {
+    return this.domSelectionTool.readCrossParagraphSelection();
   }
 
   public captureSelection(paragraphId: string, editor: HTMLElement): WriterSelectionView | null {
