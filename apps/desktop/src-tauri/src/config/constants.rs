@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/config/constants.rs
 // # 📌 Amac: Desktop Rust shell error code ve state sabitlerini merkezi tutar
 // # 📌 Modul - FileType: Config - Rust
-// # Version: 0.8.4
+// # Version: 0.8.5
 // # Aciklama: Writer, Sheet, storage, recovery ve Service katmanlarinda magic string kullanilmasini engeller
 // Bagimli Oldugu Katman: Config
 
@@ -98,6 +98,7 @@ pub const RECOVERY_JOURNAL_GENERATION_PREFIX: &str = "journal-";
 pub const RECOVERY_JOURNAL_DATA_SUFFIX: &str = ".data.yml";
 pub const RECOVERY_JOURNAL_RECEIPT_SUFFIX: &str = ".head.yml";
 pub const RECOVERY_JOURNAL_LOCK_FILE: &str = "journal.lock";
+pub const RECOVERY_JOURNAL_PARAGRAPH_PREFIX: &str = "paragraph-v1\n";
 pub const WINDOWS_LOCAL_APP_DATA_ENV: &str = "LOCALAPPDATA";
 pub const XDG_STATE_HOME_ENV: &str = "XDG_STATE_HOME";
 pub const HOME_DIRECTORY_ENV: &str = "HOME";

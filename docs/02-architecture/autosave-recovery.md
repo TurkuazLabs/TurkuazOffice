@@ -2,7 +2,7 @@
 📄 Dosya Yolu: REPO_ROOT/docs/02-architecture/autosave-recovery.md
 📌 Amac: Autosave, crash recovery ve session restore davranislarini tanimlar
 📌 Modul - FileType: Docs - Markdown
-Version: 0.2.9
+Version: 0.2.10
 Aciklama: Kayip veri riskini azaltan recovery state machine ve retention sinirini tanimlar
 
 Bagimli Oldugu Katman: Documentation
@@ -80,3 +80,9 @@ Session restore, acik tab listesi ve unsaved state referanslarini tutabilir; bel
 - Bounded proof of integration: journal payload contains the hex-encoded existing TKO package of an acknowledged Writer revision; no second document serializer or nondeterministic command replay. Checkpoint hash, document ID, base revision, independent head and each postimage revision/schema are verified before returning a document.
 - Append verifies the supplied before document against replayed state, requires exactly one revision increase and preserves the journal on rejection. A 65536-byte payload permits at most 32768 package bytes. Larger documents require a future delta/checkpoint policy, not truncation.
 - Test real domain editing (Unicode insertion, split, undo), persist and reload generation, reject invalid payload/revision/base. No live mutation hook, startup UI, compaction or durable editor acknowledgement yet.
+
+## Paragraph delta (P0.30)
+
+- `append_revision` prefers one changed top-level paragraph's existing TKO DTO (paragraph-v1 payload) if exact reconstructed canonical document equals the new state. Title, page settings, assets, other blocks and IDs cannot be silently omitted. Structural/multiple changes fall back to full postimage. Payload and journal limits remain in effect; unsupported large changes return an error without mutation.
+- Replay supports mixed legacy hex TKO and paragraph delta records; validates paragraph location/ID and existing TKO package constraints. Full package validation is still CPU/memory work; delta reduces journal payload size, not all serialization cost.
+- No live editor integration or new durability claim. Large individual paragraphs and structural changes need further delta/checkpoint policy.

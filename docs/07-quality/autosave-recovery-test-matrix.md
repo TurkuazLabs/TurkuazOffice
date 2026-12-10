@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.9
+Version: 0.2.10
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -64,3 +64,7 @@ Bagimli Oldugu Katman: Test
 
 - Actual Writer domain revisions round-trip from verified TKO checkpoint through journal, including split-generated IDs, Unicode and undo; exact canonical equality after generation reload.
 - Reject wrong checkpoint digest, stale before state, skipped revision, invalid TKO payload and oversized package without partial result.
+
+## Paragraph delta (not runtime-enabled)
+
+- A 40000-character unchanged paragraph plus small Unicode edit exceeds full-postimage limit but fits bounded paragraph delta; replay equals canonical after state. Unsupported oversized title-only change is rejected without mutation. Mixed paragraph delta and full postimage split/undo replay retained.
