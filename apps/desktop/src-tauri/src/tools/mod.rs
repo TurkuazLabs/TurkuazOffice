@@ -1,7 +1,7 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src-tauri/src/tools/mod.rs
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/tools/mod.rs
 // # 📌 Amac: Desktop Rust dis dunya adaptorlerini merkezi modul yuzeyinde acar
 // # 📌 Modul - FileType: Tool - Rust
-// # Version: 0.5.0
+// # Version: 0.5.1
 // # Aciklama: Suite launch, local file, recovery path ve recovery metadata Tool adaptorlerini Desktop katmanlarina sunar
 // Bagimli Oldugu Katman: Tool
 
@@ -14,6 +14,7 @@ pub mod startup_arguments_tool;
 pub mod system_font_tool;
 
 pub mod recent_files_metadata_tool;
+pub mod recovery_journal_tool;
 pub mod recovery_metadata_tool;
 
 pub mod recovery_path_tool;

@@ -849,8 +849,7 @@ fn recovery_digest_rejects_valid_but_changed_package_and_missing_hash() {
         .expect("version suffix")
         .0;
     metadata.snapshot_id = legacy_id.to_owned();
-    std::fs::write(path(legacy_id, RECOVERY_SNAPSHOT_EXTENSION), original)
-        .expect("legacy package");
+    std::fs::write(path(legacy_id, RECOVERY_SNAPSHOT_EXTENSION), original).expect("legacy package");
     std::fs::write(
         path(legacy_id, RECOVERY_METADATA_EXTENSION),
         RecoveryMetadataTool::serialize(&metadata).expect("legacy metadata"),

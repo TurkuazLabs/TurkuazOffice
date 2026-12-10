@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.4
+Version: 0.2.5
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -49,3 +49,9 @@ Bagimli Oldugu Katman: Test
 - Linux XDG_STATE_HOME veya HOME fallback recovery rootu.
 - Crash sonrasi gercek process restart ile startup recovery paneli.
 - Recovery snapshot privacy ve filesystem permission smoke testi.
+
+## Journal foundation (not runtime-enabled)
+
+- Hash chain binds document ID, checkpoint digest, before/after revision, sequence and opaque payload.
+- Reject changed payload, changed checkpoint, reordered/deleted middle record, invalid revision, wrong sequence, oversized payload/file and unknown format version.
+- Write then reopen validated local journal; no partial replay on failure. Live editing integration and process crash acceptance remain open.
