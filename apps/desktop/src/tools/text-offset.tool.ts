@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/tools/text-offset.tool.ts
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/tools/text-offset.tool.ts
 // # 📌 Amac: Browser UTF-16 offsetleri ile Writer logical Unicode scalar offsetleri arasinda ceviri yapar
 // # 📌 Modul - FileType: Tool - TypeScript
 // # Version: 0.2.0
@@ -16,6 +16,26 @@ export class TextOffsetTool {
 
   public logicalLength(text: string): number {
     return Array.from(text).length;
+  }
+
+  public graphemeDeletionRange(
+    text: string,
+    offset: number,
+    direction: "backspace" | "delete",
+  ): { start: number; end: number } | null {
+    const length = this.logicalLength(text);
+    if (!Number.isInteger(offset) || offset < 0 || offset > length) {
+      return null;
+    }
+    let start = 0;
+    for (const { segment } of new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text)) {
+      const end = start + this.logicalLength(segment);
+      if (direction === "backspace" ? start < offset && offset <= end : start <= offset && offset < end) {
+        return { start, end };
+      }
+      start = end;
+    }
+    return null;
   }
 
   public removeLogicalRange(text: string, startOffset: number, endOffset: number): string {

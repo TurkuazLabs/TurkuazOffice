@@ -164,6 +164,46 @@ describe("WriterSessionService Enter paragraph split", () => {
     expect(focusAndRestoreParagraphSelection).toHaveBeenCalledTimes(1);
   });
 
+  it("deletes complete graphemes and merges at the paragraph boundary during replay", async () => {
+    const repository = new WriterSessionRepository();
+    repository.setNewDocument(document(0, [paragraph("p1", "r1", "abc👩‍💻Z")]));
+    const first = document(1, [paragraph("p1", "r1", "abc"), paragraph("p2", "r2", "👩‍💻Z")]);
+    const typed = document(2, [paragraph("p1", "r1", "abc"), paragraph("p2", "r2", "e\u0301👩‍💻Z")]);
+    const backward = document(3, [paragraph("p1", "r1", "abc"), paragraph("p2", "r2", "👩‍💻Z")]);
+    const forward = document(4, [paragraph("p1", "r1", "abc"), paragraph("p2", "r2", "Z")]);
+    const merged = document(5, [paragraph("p1", "r1", "abcZ")]);
+    const splitParagraph = vi.fn().mockResolvedValue(first);
+    const replaceParagraphText = vi.fn().mockResolvedValue(typed);
+    const replaceRangeWithStyledRuns = vi.fn().mockResolvedValueOnce(backward).mockResolvedValueOnce(forward);
+    const mergeWithPrevious = vi.fn().mockResolvedValue(merged);
+    const focusAndRestoreParagraphSelection = vi.fn().mockReturnValue(true);
+    const editor = { dataset: { writerParagraphId: "p1" } } as unknown as HTMLElement;
+    const service = new WriterSessionService(
+      repository, { splitParagraph, replaceParagraphText, replaceRangeWithStyledRuns, mergeWithPrevious } as never,
+      new TextOffsetTool(),
+      {
+        readParagraphSelection: vi.fn().mockReturnValue({ paragraphId: "p1", startOffset: 3, endOffset: 3 }),
+        plainText: vi.fn().mockReturnValue("abc👩‍💻Z"),
+        activeWriterParagraph: vi.fn().mockReturnValue(editor),
+        focusAndRestoreParagraphSelection,
+      } as never,
+      {} as never, {} as never, {} as never,
+      { pageLayout: vi.fn().mockReturnValue(null), resolveDocumentFonts: vi.fn().mockReturnValue([]) } as never,
+      {} as never,
+    );
+    const pending: WriterPendingSplitInput[] = [
+      { kind: "text", text: "e\u0301" }, { kind: "backspace" },
+      { kind: "delete" }, { kind: "backspace" },
+    ];
+    await service.splitParagraphFromEditor("p1", editor, pending);
+    expect(replaceRangeWithStyledRuns).toHaveBeenNthCalledWith(1, "writer-document-1", "p2", 0, 2, [], 2);
+    expect(replaceRangeWithStyledRuns).toHaveBeenNthCalledWith(2, "writer-document-1", "p2", 0, 3, [], 3);
+    expect(mergeWithPrevious).toHaveBeenCalledWith("writer-document-1", "p2");
+    expect(pending).toEqual([]);
+    expect(repository.document()).toBe(merged);
+    expect(repository.selection()).toEqual({ paragraphId: "p1", startOffset: 3, endOffset: 3 });
+  });
+
   it("preserves a newer focus choice while the split request is pending", async () => {
     const repository = new WriterSessionRepository();
     repository.setNewDocument(document(0, [paragraph("p1", "r1", "")]));
@@ -196,9 +236,9 @@ describe("WriterSessionService Enter paragraph split", () => {
           endOffset: 3,
         }),
         plainText: vi.fn().mockReturnValue("abc"),
-        activeWriterParagraph: vi.fn().mockImplementation(() => ({
-          dataset: { writerParagraphId: activeParagraphId },
-        })),
+        activeWriterParagraph: vi.fn().mockImplementation(() =>
+          activeParagraphId === "p1" ? editor : { dataset: { writerParagraphId: activeParagraphId } },
+        ),
         focusAndRestoreParagraphSelection,
       } as never,
       {} as never,
@@ -225,6 +265,10 @@ describe("WriterSessionService Enter paragraph split", () => {
       expect(splitParagraph).toHaveBeenCalledTimes(1);
     });
 
+    // A file command flushing the still-active source editor must await
+    // the split rather than queue a stale full-text replacement behind it.
+    const flush = service.flushFocusedParagraph();
+    expect(flush).toBe(operation);
     activeParagraphId = "p9";
     repository.setSelection({
       paragraphId: "p9",
@@ -232,7 +276,7 @@ describe("WriterSessionService Enter paragraph split", () => {
       endOffset: 2,
     });
     resolveSplit(split);
-    await operation;
+    await Promise.all([operation, flush]);
 
     expect(replaceParagraphText).not.toHaveBeenCalled();
     expect(repository.document()).toBe(split);

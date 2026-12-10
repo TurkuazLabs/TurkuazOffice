@@ -38,6 +38,7 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
   let splitPending = false;
   let pendingInput: WriterPendingSplitInput[] = [];
   const [unappliedInput, setUnappliedInput] = createSignal("");
+  const [hasUnappliedInput, setHasUnappliedInput] = createSignal(false);
   let renderGeneration = 0;
   let disposed = false;
 
@@ -137,8 +138,9 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
             // expose remaining text for copying rather than silently dropping it.
             if (!disposed && inputBatch.length > 0) {
               const remaining = inputBatch.map((input) =>
-                input.kind === "text" ? input.text : "\n").join("");
+                input.kind === "text" ? input.text : input.kind === "enter" ? "\n" : "").join("");
               setUnappliedInput((previous) => previous + remaining);
+              setHasUnappliedInput(true);
             }
             splitPending = false;
             suppressNextBlurCommit = false;
@@ -161,8 +163,13 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
       }
     }
 
-    if (splitPending && event.key === KEYBOARD_KEYS.backspace) {
+    if (splitPending && (event.key === KEYBOARD_KEYS.backspace || event.key === KEYBOARD_KEYS.delete)) {
       event.preventDefault();
+      if (!event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+        pendingInput.push({ kind: event.key === KEYBOARD_KEYS.backspace ? "backspace" : "delete" });
+      } else {
+        setHasUnappliedInput(true);
+      }
       return;
     }
 
@@ -212,6 +219,10 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
               pendingInput.push({ kind: "text", text: event.data });
             } else if (event.inputType === "insertParagraph") {
               pendingInput.push({ kind: "enter" });
+            } else if (event.inputType === "deleteContentBackward") {
+              pendingInput.push({ kind: "backspace" });
+            } else if (event.inputType === "deleteContentForward") {
+              pendingInput.push({ kind: "delete" });
             }
           }
           event.preventDefault();
@@ -252,7 +263,7 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
         void props.controller.pasteSelection(props.paragraph.id, editor, event);
       }}
       onBlur={() => {
-        if (suppressNextBlurCommit) {
+        if (splitPending || suppressNextBlurCommit) {
           suppressNextBlurCommit = false;
           return;
         }
@@ -291,14 +302,16 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
         )}
       </Show>
     </div>
-    <Show when={unappliedInput() !== ""}>
+    <Show when={hasUnappliedInput()}>
       <div role="alert">
         <span>{props.language.text("writerError")}</span>
-        <textarea
-          readOnly
-          aria-label={props.language.text("writerError")}
-          value={unappliedInput()}
-        />
+        <Show when={unappliedInput() !== ""}>
+          <textarea
+            readOnly
+            aria-label={props.language.text("writerError")}
+            value={unappliedInput()}
+          />
+        </Show>
       </div>
     </Show>
     </>

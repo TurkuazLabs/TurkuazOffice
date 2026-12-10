@@ -175,7 +175,9 @@ export interface RecoveryComparisonView {
 // Ordered user input received while a native paragraph split is pending.
 export type WriterPendingSplitInput =
   | { readonly kind: "text"; readonly text: string }
-  | { readonly kind: "enter" };
+  | { readonly kind: "enter" }
+  | { readonly kind: "backspace" }
+  | { readonly kind: "delete" };
 
 export interface WriterSelectionView {
   readonly paragraphId: string;

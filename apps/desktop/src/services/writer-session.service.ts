@@ -52,6 +52,7 @@ const EMPTY_FORMAT_STATE: WriterFormatStateView = {
 
 export class WriterSessionService {
   private mutationQueue: Promise<void> = Promise.resolve();
+  private readonly pendingEditorSplits = new WeakMap<HTMLElement, Promise<void>>();
 
   public constructor(
     private readonly repository: WriterSessionRepository,
@@ -674,6 +675,12 @@ export class WriterSessionService {
   }
 
   public commitParagraphFromEditor(paragraphId: string, editor: HTMLElement): Promise<void> {
+    // File commands and blur must not capture the pre-split DOM while
+    // the same editor's authoritative mutation is still in flight.
+    const pendingSplit = this.pendingEditorSplits.get(editor);
+    if (pendingSplit !== undefined) {
+      return pendingSplit;
+    }
     if (this.isReadOnly()) {
       return Promise.resolve();
     }
@@ -790,7 +797,7 @@ export class WriterSessionService {
 
     const expectedDocumentId = this.repository.document()?.id;
     this.repository.setSelection(null);
-    return this.enqueue(async () => {
+    const operation = this.enqueue(async () => {
       const document = this.repository.document();
       if (
         document === null ||
@@ -855,6 +862,39 @@ export class WriterSessionService {
             }
             target = next;
             caretOffset = 0;
+          } else if (input.kind === "backspace" || input.kind === "delete") {
+            const range = this.textOffsetTool.graphemeDeletionRange(
+              target.plainText, caretOffset, input.kind,
+            );
+            let targetId: string = target.id;
+            if (range !== null) {
+              splitDocument = await this.writerTool.replaceRangeWithStyledRuns(
+                document.id, targetId, range.start, range.end, [], splitDocument.revision,
+              );
+              caretOffset = range.start;
+            } else {
+              const index = splitDocument.paragraphs.findIndex((paragraph) => paragraph.id === targetId);
+              const neighbor = splitDocument.paragraphs[index + (input.kind === "backspace" ? -1 : 1)];
+              if (neighbor === undefined) {
+                pendingInput.shift();
+                continue;
+              }
+              const first = input.kind === "backspace" ? neighbor : target;
+              const second = input.kind === "backspace" ? target : neighbor;
+              // Native merge verifies adjacency; do not skip over an image/table.
+              caretOffset = this.textOffsetTool.logicalLength(first.plainText);
+              targetId = first.id;
+              splitDocument = await this.writerTool.mergeWithPrevious(document.id, second.id);
+            }
+            pendingInput.shift();
+            this.repository.setDocument(splitDocument);
+            this.refreshLayoutEnvironment();
+            const updated = splitDocument.paragraphs.find((paragraph) => paragraph.id === targetId);
+            if (updated === undefined) {
+              this.repository.setError(ERROR_CODES.unknown);
+              return;
+            }
+            target = updated;
           } else {
             const chars = Array.from(target.plainText);
             const text = chars.slice(0, caretOffset).join("") + input.text
@@ -891,6 +931,13 @@ export class WriterSessionService {
       this.repository.setSelection(nextSelection);
       await this.restoreSelectionAfterRender(nextSelection);
     });
+    const tracked = operation.finally(() => {
+      if (this.pendingEditorSplits.get(editor) === tracked) {
+        this.pendingEditorSplits.delete(editor);
+      }
+    });
+    this.pendingEditorSplits.set(editor, tracked);
+    return tracked;
   }
 
   public mergeWithPreviousFromEditor(paragraphId: string, editor: HTMLElement): Promise<void> {

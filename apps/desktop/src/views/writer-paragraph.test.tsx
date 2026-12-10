@@ -96,6 +96,7 @@ describe("WriterParagraphEditor keyboard navigation", () => {
 
     editor?.dispatchEvent(new FocusEvent("blur"));
 
+    editor?.dispatchEvent(new FocusEvent("blur"));
     expect(commitParagraphFromEditor).not.toHaveBeenCalled();
 
     const repeatedEnter = new KeyboardEvent("keydown", {
@@ -112,7 +113,16 @@ describe("WriterParagraphEditor keyboard navigation", () => {
     expect(pendingInput.defaultPrevented).toBe(true);
 
     const batch = splitParagraphFromEditor.mock.calls[0]?.[2] as WriterPendingSplitInput[];
-    expect(batch).toEqual([{ kind: "enter" }, { kind: "text", text: "ç🙂" }]);
+    editor?.dispatchEvent(new KeyboardEvent("keydown", {
+      key: "Backspace", bubbles: true, cancelable: true,
+    }));
+    editor?.dispatchEvent(new InputEvent("beforeinput", {
+      inputType: "deleteContentForward", bubbles: true, cancelable: true,
+    }));
+    expect(batch).toEqual([
+      { kind: "enter" }, { kind: "text", text: "ç🙂" },
+      { kind: "backspace" }, { kind: "delete" },
+    ]);
     // Simulate native acknowledgement of all buffered entries.
     batch.splice(0);
     resolveSplit();

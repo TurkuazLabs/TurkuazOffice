@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/config/keyboard.ts
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/config/keyboard.ts
 // # 📌 Amac: Desktop keyboard event key degerlerini merkezi sabit olarak tanimlar
 // # 📌 Modul - FileType: Config - TypeScript
 // # Version: 0.4.1
@@ -8,6 +8,7 @@
 export const KEYBOARD_KEYS = {
   enter: "Enter",
   backspace: "Backspace",
+  delete: "Delete",
   arrowLeft: "ArrowLeft",
   arrowRight: "ArrowRight",
   arrowUp: "ArrowUp",

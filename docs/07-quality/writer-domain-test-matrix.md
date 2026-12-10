@@ -39,7 +39,10 @@ Bagimli Oldugu Katman: Documentation
 - Split beklerken normal insertText ve tekrar Enter girdileri sirali native replay ile islenir.
 - Native onayi alinmadan buffer entry silinmez; islenemeyen normal metin mevcut view'da kopyalanabilir olarak gosterilir.
 - Unicode scalar caret, sonraki paragraf suffix'i ve kullanicinin baska focus tercihi korunur.
-- Acik P0: Gercek Windows hizli typing/Enter ve hata sonrasi remount kabul testi; IME, delete, cut/paste, navigation ve crash-durable buffer kapsami henuz tamamlanmadi.
+- Bekleyen Enter sirasinda Backspace/Delete sirali islenir; grapheme sinirlari Unicode scalar offset'e cevrilir, stil koruyan native range silme kullanilir.
+- Paragraf sinirinda silme native adjacency kontrolu ile merge eder; desteklenmeyen blok gecisi hata olarak kalir.
+- Split bekleyen editor'un flush/blur istegi eski DOM metnini tekrar commit etmez; flush mevcut split islemini bekler.
+- Acik P0: Gercek Windows hizli typing/Enter/delete ve hata sonrasi remount kabul testi; IME, modifier ile silme, cut/paste, navigation ve crash-durable buffer kapsami henuz tamamlanmadi.
 - MergeParagraph sadece adjacent paragraph icin kabul edilir.
 - InsertTable rows/columns limitlerini Config'ten uygular.
 - Her table cell canonical paragraph/run ile baslar.
