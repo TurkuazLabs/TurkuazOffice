@@ -1,7 +1,8 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/config/ipc-commands.ts
 // # 📌 Amac: Tauri IPC command adlarini tek merkezi kontratta toplar
 // # 📌 Modul - FileType: Config - TypeScript
-// # Version: 0.11.1
+// # Version: 0.11.0
+// Writer recovery revision: P0.40 (shared module contract unchanged)
 // # Aciklama: Frontend Tool katmaninda Writer ve Sheet IPC magic string kullanilmasini engeller
 // Bagimli Oldugu Katman: Config
 

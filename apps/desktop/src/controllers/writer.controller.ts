@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/controllers/writer.controller.ts
 // # 📌 Amac: Writer View requestlerini alip yalnizca WriterSessionService cagirir
 // # 📌 Modul - FileType: Controller - TypeScript
-// # Version: 0.2.2
+// # Version: 0.2.3
 // # Aciklama: File, recovery, DOCX, print, IME, clipboard, selection, typography, paragraph ve history requestleri icin ince Controller siniridir
 // Bagimli Oldugu Katman: Controller -> Service
 
@@ -17,6 +17,7 @@ import type { DesktopLocale } from "../config/localization";
 import type { DesktopLocaleOption } from "../language/language-packs";
 import type { WriterShortcutAction } from "../config/keyboard";
 import type {
+  JournalCandidateView,
   RecentFileView,
   WriterFormatStateView,
   WriterSelectionView,
@@ -66,6 +67,18 @@ export class WriterController {
 
   public autosaveRecovery(): Promise<void> {
     return this.service.autosaveRecovery();
+  }
+
+  public refreshJournalSegments(): Promise<void> {
+    return this.service.refreshJournalSegments();
+  }
+
+  public prepareJournalRecovery(segmentId: string, expected: JournalCandidateView): Promise<void> {
+    return this.service.prepareJournalRecovery(segmentId, expected);
+  }
+
+  public continueWithoutRecovery(): Promise<void> {
+    return this.service.continueWithoutRecovery();
   }
 
   public recoverSnapshot(snapshotId: string): Promise<void> {

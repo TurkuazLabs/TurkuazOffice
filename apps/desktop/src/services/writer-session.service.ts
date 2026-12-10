@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/services/writer-session.service.ts
 // # 📌 Amac: Desktop Writer oturum, selection, typing-style ve typography is akisini koordine eder
 // # 📌 Modul - FileType: Service - TypeScript
-// # Version: 0.2.9
+// # Version: 0.2.10
 // # Aciklama: DOM, Repo, dialog, print, DOCX ve Tauri Tool uzerinden edit, import/export, Open/Save, preview, autosave recovery, dirty guard ve history kurallarini yurutur
 // Bagimli Oldugu Katman: Service -> Repo -> Tool
 
@@ -28,6 +28,7 @@ import type { TauriWriterTool } from "../tools/tauri-writer.tool";
 import type { TextOffsetTool } from "../tools/text-offset.tool";
 import type {
   DesktopErrorView,
+  JournalCandidateView,
   WriterCharacterStylePatchView,
   WriterCharacterStyleView,
   WriterClipboardEditGuard,
@@ -58,6 +59,7 @@ export class WriterSessionService {
   private readonly pendingEditorSplits = new WeakMap<HTMLElement, Promise<void>>();
   private readonly pendingRangeTyping = new WeakMap<HTMLElement, Promise<void>>();
   private pendingHistoryRequests = 0;
+  private readonly preparedJournalIds = new Set<string>();
   private recoveryInFlight: Promise<void> | null = null;
   private readonly recoveryDraftFlushers = new Map<HTMLElement, () => WriterRecoveryDraft | null>();
 
@@ -74,7 +76,7 @@ export class WriterSessionService {
   ) {}
 
   public async initializeSession(): Promise<void> {
-    if (this.repository.document() !== null) {
+    if (this.repository.document() !== null || this.repository.recoveryBlocking()) {
       return;
     }
 
@@ -82,14 +84,19 @@ export class WriterSessionService {
     await this.refreshRecentFiles();
     try {
       const candidates = await this.writerTool.listRecoverySnapshots();
-      if (candidates.length > 0) {
-        this.repository.setRecoveryCandidates(candidates);
-        return;
-      }
+      this.repository.setRecoveryCandidates(candidates);
     } catch (error: unknown) {
       this.repository.setRecoveryError(this.errorCode(error));
     }
 
+    await this.refreshJournalSegments();
+    if (this.repository.recoveryBlocking()) {
+      return;
+    }
+    await this.openStartupDocument();
+  }
+
+  private async openStartupDocument(): Promise<void> {
     const startupPath = await this.takeStartupFile();
     if (startupPath !== null) {
       await this.openNativePath(startupPath);
@@ -178,6 +185,54 @@ export class WriterSessionService {
     });
   }
 
+  public async refreshJournalSegments(): Promise<void> {
+    if (this.repository.document() !== null) {
+      return;
+    }
+    try {
+      const segments = await this.writerTool.listJournalSegments();
+      if (this.repository.document() === null) {
+        this.repository.setJournalSegments(segments.filter(
+          (segment) => !this.preparedJournalIds.has(segment.segmentId),
+        ));
+      }
+    } catch (error: unknown) {
+      this.repository.setRecoveryError(this.errorCode(error));
+    }
+  }
+
+  public async prepareJournalRecovery(segmentId: string, expected: JournalCandidateView): Promise<void> {
+    await this.enqueue(async () => {
+      if (this.repository.document() !== null || !this.repository.journalSegments().some(
+        (segment) => segment.segmentId === segmentId && segment.candidate === expected,
+      )) {
+        return;
+      }
+      try {
+        const snapshot = await this.writerTool.prepareJournalRecovery(segmentId, expected);
+        this.preparedJournalIds.add(segmentId);
+        this.repository.setRecoveryCandidates([...this.repository.recoveryCandidates(), snapshot]);
+        this.repository.setJournalSegments(this.repository.journalSegments().filter(
+          (segment) => segment.segmentId !== segmentId,
+        ));
+        this.repository.setRecoveryError(null);
+      } catch (error: unknown) {
+        this.repository.setRecoveryError(this.errorCode(error));
+      }
+    });
+  }
+
+  public async continueWithoutRecovery(): Promise<void> {
+    if (this.repository.document() !== null) {
+      return;
+    }
+    // Defer, never discard. Keep the candidates until startup succeeds.
+    await this.openStartupDocument();
+    if (this.repository.document() !== null) {
+      this.repository.clearRecoveryReview();
+    }
+  }
+
   public async recoverSnapshot(snapshotId: string): Promise<void> {
     this.repository.setLoading();
     try {
@@ -207,7 +262,7 @@ export class WriterSessionService {
       const candidates = await this.writerTool.listRecoverySnapshots();
       this.repository.setRecoveryCandidates(candidates);
       this.repository.setRecoveryComparison(null);
-      if (candidates.length === 0 && this.repository.document() === null) {
+      if (!this.repository.recoveryBlocking() && this.repository.document() === null) {
         await this.createDocument();
       }
     } catch (error: unknown) {

@@ -2,7 +2,7 @@
 📄 Dosya Yolu: REPO_ROOT/docs/02-architecture/autosave-recovery.md
 📌 Amac: Autosave, crash recovery ve session restore davranislarini tanimlar
 📌 Modul - FileType: Docs - Markdown
-Version: 0.2.19
+Version: 0.2.20
 Aciklama: Kayip veri riskini azaltan recovery state machine ve retention sinirini tanimlar
 
 Bagimli Oldugu Katman: Documentation
@@ -134,3 +134,7 @@ Session restore, acik tab listesi ve unsaved state referanslarini tutabilir; bel
 
 - Register `writer_list_journal_segments` and `writer_prepare_journal_recovery` in the native command handler and typed frontend IPC tool. DTOs expose managed segment ID, candidate and per-segment error code, not a local filesystem path. Revisions use canonical decimal strings across IPC to avoid JavaScript u64 precision loss. Reject malformed revision, hash and unknown candidate fields; service still revalidates the exact selection under session lock.
 - Default runtime constructor and startup UI remain unchanged. Commands list no segments unless managed mode was configured; prepare does not load the editor. Frontend picker integration, opt-in runtime configuration, consumption policy and crash acceptance remain open.
+
+## Startup recovery picker (P0.40)
+
+- Query both ordinary TKO snapshots and managed journal segments; show recoverable candidates and per-segment errors, including a newer incomplete revision. Explicit Prepare revalidates the selected journal through IPC and adds a normal recovery copy without opening it. Existing Recover/Compare/Discard apply to that copy, not the journal. Defer continues startup without deleting files; refresh rechecks the managed list. Default native journal mode remains disabled.

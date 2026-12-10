@@ -1,7 +1,7 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/repositories/writer-session.repository.ts
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/repositories/writer-session.repository.ts
 // # 📌 Amac: Desktop Writer oturumunun read-model, recovery, file path, dirty baseline, selection, typing-style, print ve DOCX compatibility durumunu bellekte tutar
 // # 📌 Modul - FileType: Repo - TypeScript
-// # Version: 0.2.0
+// # Version: 0.2.1
 // # Aciklama: Canonical belgeyi degil backend snapshotini, kayit/recovery baseline'ini ve gecici UI editor/print state'ini saklar
 // Bagimli Oldugu Katman: Repo
 
@@ -10,6 +10,7 @@ import { createMemo, createSignal, type Accessor } from "solid-js";
 import { WRITER_DEFAULT_ZOOM_PERCENT } from "../config/layout";
 
 import type {
+  JournalSegmentView,
   RecentFileView,
   RecoveryComparisonView,
   RecoveryRestoreView,
@@ -37,6 +38,8 @@ export class WriterSessionRepository {
   private readonly savedRevisionSignal = createSignal<number | null>(null);
   private readonly statusSignal = createSignal<WriterSessionStatus>("idle");
   private readonly errorCodeSignal = createSignal<string | null>(null);
+  private readonly journalReviewSignal = createSignal(false);
+  private readonly journalSegmentsSignal = createSignal<readonly JournalSegmentView[]>([]);
   private readonly recoveryCandidatesSignal = createSignal<readonly RecoverySnapshotView[]>([]);
   private readonly templatesSignal = createSignal<readonly WriterTemplateView[]>([]);
   private readonly recentFilesSignal = createSignal<readonly RecentFileView[]>([]);
@@ -59,6 +62,7 @@ export class WriterSessionRepository {
   public readonly savedRevision: Accessor<number | null> = this.savedRevisionSignal[0];
   public readonly status: Accessor<WriterSessionStatus> = this.statusSignal[0];
   public readonly errorCode: Accessor<string | null> = this.errorCodeSignal[0];
+  public readonly journalSegments: Accessor<readonly JournalSegmentView[]> = this.journalSegmentsSignal[0];
   public readonly recoveryCandidates: Accessor<readonly RecoverySnapshotView[]> = this.recoveryCandidatesSignal[0];
   public readonly templates: Accessor<readonly WriterTemplateView[]> = this.templatesSignal[0];
   public readonly recentFiles: Accessor<readonly RecentFileView[]> = this.recentFilesSignal[0];
@@ -72,6 +76,9 @@ export class WriterSessionRepository {
   public readonly printPreviewLayout: Accessor<WriterPageLayoutView | null> = this.printPreviewLayoutSignal[0];
   public readonly printErrorCode: Accessor<string | null> = this.printErrorCodeSignal[0];
   public readonly docxCompatibilityFeatures: Accessor<readonly DocxUnsupportedFeatureView[]> = this.docxCompatibilityFeaturesSignal[0];
+  public readonly recoveryBlocking: Accessor<boolean> = createMemo(() =>
+    this.document() === null && (this.recoveryCandidates().length > 0 || this.journalReviewSignal[0]()),
+  );
   public readonly dirty: Accessor<boolean> = createMemo(() => {
     const document = this.document();
     const baseline = this.savedRevision();
@@ -173,6 +180,15 @@ export class WriterSessionRepository {
     this.recentFilesErrorCodeSignal[1](errorCode);
   }
 
+  public setJournalSegments(segments: readonly JournalSegmentView[]): void {
+    const visible = segments.filter((segment) => segment.candidate !== null || segment.errorCode !== null);
+    this.journalSegmentsSignal[1](visible);
+    if (visible.length > 0) {
+      this.journalReviewSignal[1](true);
+    }
+    this.statusSignal[1]("ready");
+  }
+
   public setRecoveryCandidates(candidates: readonly RecoverySnapshotView[]): void {
     this.recoveryCandidatesSignal[1](candidates);
     this.statusSignal[1]("ready");
@@ -187,8 +203,15 @@ export class WriterSessionRepository {
     this.recoveryErrorCodeSignal[1](null);
   }
 
-  public setRecoveryError(errorCode: string): void {
+  public setRecoveryError(errorCode: string | null): void {
     this.recoveryErrorCodeSignal[1](errorCode);
+  }
+
+  public clearRecoveryReview(): void {
+    this.journalReviewSignal[1](false);
+    this.journalSegmentsSignal[1]([]);
+    this.recoveryCandidatesSignal[1]([]);
+    this.recoveryComparisonSignal[1](null);
   }
 
   public setRecoveredDocument(result: RecoveryRestoreView): void {
@@ -196,7 +219,7 @@ export class WriterSessionRepository {
     this.filePathSignal[1](result.snapshot.sourcePath);
     this.savedRevisionSignal[1](result.snapshot.persistedRevision);
     this.recoveryRevisionSignal[1](result.snapshot.recoveryRevision);
-    this.recoveryCandidatesSignal[1]([]);
+    this.clearRecoveryReview();
     this.recoveryComparisonSignal[1](null);
     this.setPrintPreviewLayout(null);
     this.setDocument(result.document);

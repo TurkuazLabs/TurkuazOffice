@@ -2,6 +2,7 @@
 // # 📌 Amac: Turkuaz Office Desktop Writer ana pencere kompozisyonunu render eder
 // # 📌 Modul - FileType: View - TSX
 // # Version: 0.12.0
+// Writer recovery revision: P0.40 (shared module contract unchanged)
 // # Aciklama: Modul secici, ribbon, rich-text page, loading/error ve statusbar View'larini birlestirir
 // Bagimli Oldugu Katman: View -> Controller -> Repo -> Language
 
@@ -71,9 +72,7 @@ export function WriterShell(props: WriterShellProps) {
       shiftKey: event.shiftKey,
       isComposing: event.isComposing,
       printPreviewOpen: props.repository.printPreviewLayout() !== null,
-      recoveryBlocking:
-        props.repository.document() === null &&
-        props.repository.recoveryCandidates().length > 0,
+      recoveryBlocking: props.repository.recoveryBlocking(),
     });
     if (action === null) {
       return;
@@ -372,7 +371,7 @@ export function WriterShell(props: WriterShellProps) {
         onHome={props.onHome}
       />
       <div class="office-command-area">
-        <Show when={props.repository.document() !== null || props.repository.recoveryCandidates().length === 0}>
+        <Show when={!props.repository.recoveryBlocking()}>
           <WriterRibbon controller={props.controller} language={props.language} onFind={() => void openFind()} />
         </Show>
         <WriterFileProtectionBanner
@@ -400,7 +399,7 @@ export function WriterShell(props: WriterShellProps) {
         </div>
       </Show>
       <Switch>
-        <Match when={props.repository.document() === null && props.repository.recoveryCandidates().length > 0}>
+        <Match when={props.repository.recoveryBlocking()}>
           <WriterRecoveryPanel
             controller={props.controller}
             repository={props.repository}

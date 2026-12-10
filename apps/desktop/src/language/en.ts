@@ -1,7 +1,8 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/language/en.ts
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/language/en.ts
 // # 📌 Amac: Turkuaz Office Desktop English UI metinlerini merkezi saglar
 // # 📌 Modul - FileType: Language - TypeScript
 // Version: 0.12.0
+// Writer recovery revision: P0.40 (shared module contract unchanged)
 // Aciklama: Writer and Sheet module, ribbon, grid, file/recovery, print and status labels for en-US
 // Bagimli Oldugu Katman: Language
 
@@ -238,6 +239,12 @@ export const EN_LABELS: Readonly<Record<DesktopLabelKey, string>> = {
   unsavedState: "Unsaved",
   savedState: "Saved",
   untitledDocument: "Untitled Document",
+  journalRecovery: "Operation journal",
+  journalUnavailable: "Recovery journal unavailable",
+  journalNewerIncomplete: "Newer revision incomplete or invalid",
+  journalPrepare: "Prepare recovery copy",
+  journalRefresh: "Refresh journals",
+  journalDefer: "Continue without recovery",
   recoveryTitle: "Recoverable Documents",
   recoveryDescription: "Recovery snapshots from the previous session were found.",
   recover: "Recover",

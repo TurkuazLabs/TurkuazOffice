@@ -1,7 +1,8 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/language/labels.ts
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/language/labels.ts
 // # 📌 Amac: Desktop UI label anahtarlarini typed kontrat olarak tanimlar
 // # 📌 Modul - FileType: Language - TypeScript
 // # Version: 0.12.0
+// Writer recovery revision: P0.40 (shared module contract unchanged)
 // # Aciklama: Writer ve Sheet modul, ribbon, grid, storage ve status kullanici metinlerini merkezi anahtarlara baglar
 // Bagimli Oldugu Katman: Language
 
@@ -236,6 +237,12 @@ export type DesktopLabelKey =
   | "unsavedState"
   | "savedState"
   | "untitledDocument"
+  | "journalRecovery"
+  | "journalUnavailable"
+  | "journalNewerIncomplete"
+  | "journalPrepare"
+  | "journalRefresh"
+  | "journalDefer"
   | "recoveryTitle"
   | "recoveryDescription"
   | "recover"
