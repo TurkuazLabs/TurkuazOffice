@@ -8,7 +8,7 @@
 import { createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 
 import { WRITER_PARAGRAPH_MARKER_VALUE, WRITER_PARAGRAPH_SELECTOR } from "../config/dom-contract";
-import { KEYBOARD_MODIFIER_STATES, WRITER_SHORTCUT_ACTIONS } from "../config/keyboard";
+import { KEYBOARD_KEYS, KEYBOARD_MODIFIER_STATES, WRITER_SHORTCUT_ACTIONS } from "../config/keyboard";
 import { WRITER_AUTOSAVE_INTERVAL_MS, WRITER_EXTERNAL_CHANGE_POLL_MS } from "../config/runtime-config";
 import type { WriterController } from "../controllers/writer.controller";
 import type { LanguageService } from "../language/language-service";
@@ -177,8 +177,35 @@ export function WriterShell(props: WriterShellProps) {
     }
   };
 
+  const onDocumentCut = (event: ClipboardEvent) => {
+    if (event.defaultPrevented ||
+        shortcutBelongsToOtherTextControl(event.target, WRITER_PARAGRAPH_SELECTOR) ||
+        shortcutBelongsToOtherTextControl(document.activeElement, WRITER_PARAGRAPH_SELECTOR)) {
+      return;
+    }
+    if (props.controller.cutCrossParagraphSelection(event)) {
+      event.stopPropagation();
+    }
+  };
+
+  const onRangeDelete = (event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey ||
+        event.altKey || event.shiftKey ||
+        (event.key !== KEYBOARD_KEYS.delete && event.key !== KEYBOARD_KEYS.backspace) ||
+        shortcutBelongsToOtherTextControl(event.target, WRITER_PARAGRAPH_SELECTOR) ||
+        shortcutBelongsToOtherTextControl(document.activeElement, WRITER_PARAGRAPH_SELECTOR)) {
+      return;
+    }
+    if (props.controller.deleteCrossParagraphSelection()) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  };
+
   onMount(() => {
     window.addEventListener("keydown", onShortcut);
+    document.addEventListener("keydown", onRangeDelete, true);
+    document.addEventListener("cut", onDocumentCut, true);
     document.addEventListener("copy", onDocumentCopy, true);
     void props.controller.initializeSession();
     autosaveTimer = setInterval(() => {
@@ -192,6 +219,8 @@ export function WriterShell(props: WriterShellProps) {
   onCleanup(() => {
     window.removeEventListener("keydown", onShortcut);
     document.removeEventListener("copy", onDocumentCopy, true);
+    document.removeEventListener("cut", onDocumentCut, true);
+    document.removeEventListener("keydown", onRangeDelete, true);
     if (autosaveTimer !== undefined) {
       clearInterval(autosaveTimer);
     }

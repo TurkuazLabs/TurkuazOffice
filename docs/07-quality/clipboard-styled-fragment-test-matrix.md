@@ -53,7 +53,10 @@ Bu matrix atomic canonical mutation dilimini kapsar. OS clipboard event, sanitiz
 | Cross-paragraph copy | Ayni page parent icinde DOM range sirasi ve Unicode scalar offset ile ilk/son secim, bos ara paragraflar, internal MIME ve HTML br korunur |
 | Cross-paragraph live draft | Herhangi bir paragraph canonical text ile uyusmazsa tum gorunen secim plain text olur; stale rich runs kullanilmaz |
 | Cross-paragraph event scope | Document copy capture yalniz Writer range icin; diger form kontrollerine mudahale etmez |
-| Acik | Cross-paragraph cut/delete/paste replacement, Ctrl+A, Shift navigation ve gercek WebView2 mouse selection kabul testi henuz tamamlanmadi |
+| Cross-paragraph cut/delete | Clipboard write basariliysa cut; canonical text ve revision guard ile tek native DeleteRange, prefix/suffix ve tek undo korunur |
+| Cross-paragraph non-text block | Native DeleteRange aradaki image/table bloklarini sessizce silmez; islem reddedilir |
+| Cross-paragraph stale draft | Dirty DOM veya degisen revision ile silme uygulanmaz; browser default cut/delete engellenir |
+| Acik | Cross-paragraph paste replacement, Ctrl+A, Shift navigation, bekleyen native islem sirasinda yeni typing ve gercek WebView2 mouse selection kabul testi henuz tamamlanmadi |
 
 | Asiri derin veya cok node'lu HTML | HTML representation reddedilir, plain text varsa fallback edilir |
 | Font family icinde HTML entity/metacharacter | Copy HTML serializer CSS ve HTML baglaminda escape eder |

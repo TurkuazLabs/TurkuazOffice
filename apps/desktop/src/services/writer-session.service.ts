@@ -460,6 +460,54 @@ export class WriterSessionService {
     return this.domSelectionTool.readCrossParagraphSelection();
   }
 
+  public deleteCrossParagraphSelection(
+    slices: readonly WriterClipboardSelectionSlice[],
+  ): Promise<void> {
+    const initial = this.repository.document();
+    const first = slices[0];
+    const last = slices.at(-1);
+    if (initial === null || first === undefined || last === undefined ||
+        first.paragraphId === last.paragraphId || this.isReadOnly()) {
+      return Promise.resolve();
+    }
+    return this.enqueue(async () => {
+      const current = this.repository.document();
+      if (current === null || current.id !== initial.id || this.isReadOnly()) {
+        return;
+      }
+      const index = current.paragraphs.findIndex((paragraph) => paragraph.id === first.paragraphId);
+      if (index < 0 || current.revision !== initial.revision ||
+          slices.some((slice, offset) => {
+            const paragraph = current.paragraphs[index + offset];
+            return paragraph?.id !== slice.paragraphId || paragraph.plainText !== slice.liveText ||
+              !Number.isInteger(slice.startOffset) || !Number.isInteger(slice.endOffset) ||
+              slice.startOffset < 0 || slice.endOffset < slice.startOffset ||
+              slice.endOffset > this.textOffsetTool.logicalLength(slice.liveText) ||
+              (offset > 0 && slice.startOffset !== 0) ||
+              (offset < slices.length - 1 && slice.endOffset !== this.textOffsetTool.logicalLength(slice.liveText));
+          }) || this.activeEditorHasNewerText(current)) {
+        this.repository.setError(ERROR_CODES.unknown);
+        return;
+      }
+      const activeBefore = this.domSelectionTool.activeWriterParagraph();
+      const changed = await this.run(() => this.writerTool.deleteCrossParagraphRange(
+        current.id, first.paragraphId, first.startOffset, last.paragraphId, last.endOffset, current.revision,
+      ));
+      if (changed) {
+        const nextSelection = {
+          paragraphId: first.paragraphId,
+          startOffset: first.startOffset,
+          endOffset: first.startOffset,
+        };
+        this.repository.setSelection(nextSelection);
+        this.repository.setTypingStyle(null);
+        if (activeBefore !== null && this.domSelectionTool.activeWriterParagraph() === activeBefore) {
+          await this.restoreSelectionAfterRender(nextSelection);
+        }
+      }
+    });
+  }
+
   public captureSelection(paragraphId: string, editor: HTMLElement): WriterSelectionView | null {
     const selection = this.domSelectionTool.readParagraphSelection(editor, paragraphId);
     this.repository.setSelection(selection);

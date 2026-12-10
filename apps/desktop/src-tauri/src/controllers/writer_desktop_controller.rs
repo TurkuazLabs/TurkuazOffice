@@ -355,10 +355,31 @@ pub fn writer_replace_range_with_styled_runs(
     runs: Vec<WriterStyledRunInputDto>,
     expected_revision: Option<u64>,
     multiline: Option<bool>,
+    end_paragraph_id: Option<String>,
 ) -> Result<WriterDocumentDto, DesktopErrorDto> {
     let mut service = state
         .lock()
         .map_err(|_| DesktopErrorDto::new(ERROR_STATE_LOCK))?;
+    if let Some(end_id) = end_paragraph_id {
+        if !runs.is_empty() || multiline.unwrap_or(false) {
+            return Err(DesktopErrorDto::new(
+                crate::config::constants::ERROR_INVALID_REPLACE_BATCH,
+            ));
+        }
+        let revision = expected_revision.ok_or_else(|| {
+            DesktopErrorDto::new(crate::config::constants::ERROR_DOCUMENT_REVISION_CONFLICT)
+        })?;
+        return service
+            .delete_cross_paragraph_range_checked(
+                &document_id,
+                &paragraph_id,
+                start_offset,
+                &end_id,
+                end_offset,
+                revision,
+            )
+            .map(WriterDocumentDto::from);
+    }
     let runs = runs.into_iter().map(Into::into).collect();
     if multiline.unwrap_or(false) {
         service.replace_range_with_paragraphs_checked(

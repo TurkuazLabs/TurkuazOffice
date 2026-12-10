@@ -236,6 +236,14 @@ impl WriterCommandService {
             .get_mut(section_index)
             .ok_or(WriterCommandError::ParagraphNotFound)?;
 
+        // Text-only range deletion must not silently remove images or tables.
+        if section.blocks[start_block_index..=end_block_index]
+            .iter()
+            .any(|block| !matches!(block, Block::Paragraph(_)))
+        {
+            return Err(WriterCommandError::ParagraphsNotAdjacent);
+        }
+
         let mut start_paragraph = match section.blocks.get(start_block_index).cloned() {
             Some(Block::Paragraph(paragraph)) => paragraph,
             _ => return Err(WriterCommandError::ParagraphNotFound),

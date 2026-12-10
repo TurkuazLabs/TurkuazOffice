@@ -52,8 +52,27 @@ export class ClipboardService {
     private readonly clipboardDomTool: ClipboardDomTool,
   ) {}
 
-  public copyCrossParagraphSelection(event: ClipboardEvent): boolean {
+  public cutCrossParagraphSelection(event: ClipboardEvent): boolean {
     const slices = this.writerSessionService.readCrossParagraphSelection();
+    if (slices === null) {
+      return false;
+    }
+    this.clipboardTool.consume(event);
+    const document = this.repository.document();
+    if (document === null || this.repository.fileSession()?.readOnly === true ||
+        slices.some((slice) => document.paragraphs.find((item) => item.id === slice.paragraphId)?.plainText !== slice.liveText)) {
+      return true;
+    }
+    if (this.copyCrossParagraphSelection(event, slices)) {
+      void this.writerSessionService.deleteCrossParagraphSelection(slices);
+    }
+    return true;
+  }
+
+  public copyCrossParagraphSelection(
+    event: ClipboardEvent,
+    slices = this.writerSessionService.readCrossParagraphSelection(),
+  ): boolean {
     const document = this.repository.document();
     if (slices === null || document === null || slices.length < 2 ||
         slices.length > WRITER_CLIPBOARD_MAX_PARAGRAPHS) {

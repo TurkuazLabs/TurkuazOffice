@@ -269,6 +269,19 @@ export class WriterController {
     );
   }
 
+  public deleteCrossParagraphSelection(): boolean {
+    const slices = this.service.readCrossParagraphSelection();
+    if (slices === null) {
+      return false;
+    }
+    void this.service.deleteCrossParagraphSelection(slices);
+    return true;
+  }
+
+  public cutCrossParagraphSelection(event: ClipboardEvent): boolean {
+    return this.clipboardService.cutCrossParagraphSelection(event);
+  }
+
   public copyCrossParagraphSelection(event: ClipboardEvent): boolean {
     return this.clipboardService.copyCrossParagraphSelection(event);
   }

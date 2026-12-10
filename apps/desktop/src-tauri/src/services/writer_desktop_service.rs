@@ -517,6 +517,45 @@ impl WriterDesktopService {
             .map_err(DesktopErrorDto::from)
     }
 
+    #[allow(clippy::too_many_arguments)]
+    pub fn delete_cross_paragraph_range_checked(
+        &mut self,
+        document_id: &str,
+        start_paragraph_id: &str,
+        start_offset: usize,
+        end_paragraph_id: &str,
+        end_offset: usize,
+        expected_revision: u64,
+    ) -> Result<WriterDocumentView, DesktopErrorDto> {
+        self.file_session_service
+            .ensure_writable(document_id)
+            .map_err(DesktopErrorDto::from)?;
+        let current = self.document(document_id)?;
+        if current.revision != expected_revision {
+            return Err(DesktopErrorDto::new(ERROR_DOCUMENT_REVISION_CONFLICT));
+        }
+        let start = current
+            .paragraphs
+            .iter()
+            .position(|item| item.id == start_paragraph_id)
+            .ok_or_else(|| DesktopErrorDto::new(ERROR_PARAGRAPH_NOT_FOUND))?;
+        let end = current
+            .paragraphs
+            .iter()
+            .position(|item| item.id == end_paragraph_id)
+            .ok_or_else(|| DesktopErrorDto::new(ERROR_PARAGRAPH_NOT_FOUND))?;
+        if start >= end {
+            return Err(DesktopErrorDto::new(ERROR_INVALID_OFFSET));
+        }
+        let range = TextRange {
+            anchor: Self::position_at_offset(&current.paragraphs[start], start_offset)?,
+            focus: Self::position_at_offset(&current.paragraphs[end], end_offset)?,
+        };
+        self.controller
+            .execute(document_id, WriterCommand::DeleteRange { range })
+            .map_err(DesktopErrorDto::from)
+    }
+
     pub fn replace_range_with_paragraphs_checked(
         &mut self,
         document_id: &str,

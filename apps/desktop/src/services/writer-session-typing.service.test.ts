@@ -276,6 +276,36 @@ describe("WriterSessionService live typing synchronization", () => {
     }
   });
 
+  it.each([false, true])("deletes a canonical multi-paragraph range and rejects stale text=%s", async (dirty) => {
+    const repository = new WriterSessionRepository();
+    repository.setNewDocument({
+      ...document(0, "A🙂"),
+      plainText: "A🙂\nçZ",
+      paragraphs: [paragraph("A🙂"), { ...paragraph("çZ"), id: "p2" }],
+    });
+    const deleteCrossParagraphRange = vi.fn().mockResolvedValue(document(1, "AZ"));
+    const service = new WriterSessionService(
+      repository, { deleteCrossParagraphRange } as never, new TextOffsetTool(),
+      { activeWriterParagraph: vi.fn().mockReturnValue(null) } as never,
+      {} as never, {} as never, {} as never,
+      { pageLayout: vi.fn().mockReturnValue(null), resolveDocumentFonts: vi.fn().mockReturnValue([]) } as never,
+      {} as never,
+    );
+    await service.deleteCrossParagraphSelection([
+      { paragraphId: "p1", liveText: "A🙂", startOffset: 1, endOffset: 2 },
+      { paragraphId: "p2", liveText: dirty ? "xZ" : "çZ", startOffset: 0, endOffset: 1 },
+    ]);
+    if (dirty) {
+      expect(deleteCrossParagraphRange).not.toHaveBeenCalled();
+      expect(repository.document()?.revision).toBe(0);
+      expect(repository.status()).toBe("error");
+    } else {
+      expect(deleteCrossParagraphRange).toHaveBeenCalledWith("writer-typing-test", "p1", 1, "p2", 1, 0);
+      expect(repository.document()?.plainText).toBe("AZ");
+      expect(repository.selection()).toEqual({ paragraphId: "p1", startOffset: 1, endOffset: 1 });
+    }
+  });
+
   it("restores the caret before the suffix of a multiline paste", async () => {
     const repository = new WriterSessionRepository();
     repository.setNewDocument(document(0, "AB"));

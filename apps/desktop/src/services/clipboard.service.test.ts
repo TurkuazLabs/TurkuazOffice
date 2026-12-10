@@ -174,6 +174,37 @@ describe("ClipboardService", () => {
     expect(replace).not.toHaveBeenCalled();
   });
 
+  it.each([false, true])("cuts a cross-paragraph selection only after clipboard success=%s", (writeResult) => {
+    const base = paragraphDocument();
+    const first = base.paragraphs[0]!;
+    const last = { ...first, id: "p2", plainText: "çZ", runs: [
+      { id: "r2", text: "çZ", style: BASE_STYLE },
+    ] };
+    const slices = [
+      { paragraphId: first.id, liveText: "AB", startOffset: 1, endOffset: 2 },
+      { paragraphId: last.id, liveText: "çZ", startOffset: 0, endOffset: 1 },
+    ];
+    const deleteCrossParagraphSelection = vi.fn(async () => undefined);
+    const clipboardMock = clipboard(transfer(), writeResult);
+    const service = new ClipboardService(
+      repository({ ...base, paragraphs: [first, last] }),
+      {
+        ...session(0, 0, vi.fn()),
+        readCrossParagraphSelection: vi.fn(() => slices),
+        deleteCrossParagraphSelection,
+      } as unknown as WriterSessionService,
+      clipboardMock as unknown as ClipboardTool, {} as ClipboardDomTool,
+    );
+    expect(service.cutCrossParagraphSelection({} as ClipboardEvent)).toBe(true);
+    expect(clipboardMock.consume).toHaveBeenCalledOnce();
+    expect(clipboardMock.write.mock.calls[0]?.[1].plainText).toBe("B\nç");
+    if (writeResult) {
+      expect(deleteCrossParagraphSelection).toHaveBeenCalledWith(slices);
+    } else {
+      expect(deleteCrossParagraphSelection).not.toHaveBeenCalled();
+    }
+  });
+
   it("internal MIME has paste priority", async () => {
     const replace = vi.fn(async () => undefined);
     const clipboardMock = clipboard(

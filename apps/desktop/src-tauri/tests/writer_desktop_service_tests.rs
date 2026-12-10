@@ -177,6 +177,54 @@ fn deletion_and_structural_edit_break_typing_history_groups() {
 }
 
 #[test]
+fn cross_paragraph_delete_preserves_suffix_and_one_step_history() {
+    let mut service = WriterDesktopService::new();
+    let original = service.create_document();
+    let paragraph_id = original.paragraphs[0].id.clone();
+    let seeded = service
+        .replace_range_with_paragraphs_checked(
+            &original.id,
+            &paragraph_id,
+            0,
+            0,
+            vec![StyledTextRun {
+                text: "A🙂\n\nçZ".to_owned(),
+                style: CharacterStyle::default(),
+            }],
+            Some(original.revision),
+        )
+        .expect("three paragraphs");
+    let last_id = seeded.paragraphs[2].id.clone();
+    let deleted = service
+        .delete_cross_paragraph_range_checked(
+            &seeded.id,
+            &paragraph_id,
+            1,
+            &last_id,
+            1,
+            seeded.revision,
+        )
+        .expect("one cross-paragraph delete");
+    assert_eq!(deleted.plain_text, "AZ");
+    assert_eq!(deleted.paragraphs.len(), 1);
+    assert_eq!(deleted.revision, seeded.revision + 1);
+    let restored = service.undo(&deleted.id).expect("one undo");
+    assert_eq!(restored.plain_text, seeded.plain_text);
+    assert_eq!(restored.paragraphs.len(), 3);
+    let stale = service.delete_cross_paragraph_range_checked(
+        &restored.id,
+        &paragraph_id,
+        1,
+        &last_id,
+        1,
+        seeded.revision,
+    );
+    assert!(stale.is_err());
+    let redone = service.redo(&restored.id).expect("redo remains available");
+    assert_eq!(redone.plain_text, "AZ");
+}
+
+#[test]
 fn multiline_paste_preserves_blank_paragraphs_styles_and_one_step_history() {
     let mut service = WriterDesktopService::new();
     let original = service.create_document();
