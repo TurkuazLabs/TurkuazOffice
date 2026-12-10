@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/tools/recovery_journal_tool.rs
 // # 📌 Amac: Sinirli recovery journal kayitlarini deterministik hash zinciri ile dogrular
 // # 📌 Modul - FileType: Tool - Rust
-// # Version: 0.1.5
+// # Version: 0.1.6
 // # Aciklama: Local journal persistence ve validation; henuz runtime replay baglantisi yoktur
 // Bagimli Oldugu Katman: Tool -> Config
 
@@ -16,8 +16,8 @@ use crate::config::constants::{
     MAX_RECOVERY_JOURNAL_BYTES, MAX_RECOVERY_JOURNAL_DOCUMENT_ID_BYTES,
     MAX_RECOVERY_JOURNAL_PAYLOAD_BYTES, MAX_RECOVERY_JOURNAL_RECEIPT_BYTES,
     MAX_RECOVERY_JOURNAL_RECORDS, MAX_RECOVERY_JOURNAL_SCAN_ENTRIES, RECOVERY_JOURNAL_DATA_SUFFIX,
-    RECOVERY_JOURNAL_GENERATION_PREFIX, RECOVERY_JOURNAL_LOCK_FILE, RECOVERY_JOURNAL_RECEIPT_SUFFIX,
-    RECOVERY_JOURNAL_VERSION,
+    RECOVERY_JOURNAL_GENERATION_PREFIX, RECOVERY_JOURNAL_LOCK_FILE,
+    RECOVERY_JOURNAL_RECEIPT_SUFFIX, RECOVERY_JOURNAL_SESSION_LOCK_FILE, RECOVERY_JOURNAL_VERSION,
 };
 use crate::tools::local_file_tool::LocalFileTool;
 
@@ -388,13 +388,34 @@ impl RecoveryJournal {
         LocalFileTool::remove_file_if_exists(&data).map_err(|_| JournalError::WriteFailed)
     }
 
+    pub fn lock_session_root(root: &Path) -> Result<File, JournalError> {
+        Self::lock_root_file(root, RECOVERY_JOURNAL_SESSION_LOCK_FILE)
+    }
+
     fn lock_generation_root(root: &Path) -> Result<File, JournalError> {
+        Self::lock_root_file(root, RECOVERY_JOURNAL_LOCK_FILE)
+    }
+
+    fn lock_root_file(root: &Path, filename: &str) -> Result<File, JournalError> {
+        if !std::fs::symlink_metadata(root)
+            .map_err(|_| JournalError::ReadFailed)?
+            .is_dir()
+        {
+            return Err(JournalError::ReadFailed);
+        }
+        let path = root.join(filename);
+        match std::fs::symlink_metadata(&path) {
+            Ok(metadata) if !metadata.is_file() => return Err(JournalError::ReadFailed),
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(_) => return Err(JournalError::ReadFailed),
+        }
         let lock = OpenOptions::new()
             .read(true)
             .write(true)
             .create(true)
             .truncate(false)
-            .open(root.join(RECOVERY_JOURNAL_LOCK_FILE))
+            .open(path)
             .map_err(|_| JournalError::WriteFailed)?;
         lock.try_lock().map_err(|_| JournalError::Locked)?;
         Ok(lock)

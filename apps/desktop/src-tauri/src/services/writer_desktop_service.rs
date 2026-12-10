@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/services/writer_desktop_service.rs
 // # 📌 Amac: Desktop Writer requestlerini canonical Writer command, storage ve recovery servislerine cevirir
 // # 📌 Modul - FileType: Service - Rust
-// # Version: 0.2.2
+// # Version: 0.2.3
 // # Aciklama: Edit, local TKO Open/Save ve autosave recovery akislarini domain Controller uzerinden koordine eder
 // Bagimli Oldugu Katman: Service -> Controller -> Service -> Repo -> Tool
 
@@ -289,7 +289,11 @@ impl WriterDesktopService {
         self.file_session_service
             .commit_save(document_id, prepared)
             .map_err(DesktopErrorDto::from)?;
-        self.live_recovery_journal = None;
+        if let Some(journal) = self.live_recovery_journal.take() {
+            // Only a successful Save can suppress an exact journal head.
+            // Failure leaves the candidate visible; never fail the saved document.
+            let _ = journal.mark_saved(&document);
+        }
         let _ = self.recovery_service.clear_document(document_id);
         Ok((WriterDocumentView::from(document), saved_path))
     }

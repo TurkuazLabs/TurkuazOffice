@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/tests/writer_desktop_service_tests.rs
 // # 📌 Amac: Desktop Writer Service input-to-domain command koprusunu regression testleriyle dogrular
 // # 📌 Modul - FileType: Test - Rust
-// # Version: 0.2.6
+// # Version: 0.2.7
 // # Aciklama: Editor commandlari ile local TKO save/open ve error contractlarini Tauri runtime olmadan test eder
 // Bagimli Oldugu Katman: Service
 
@@ -128,6 +128,10 @@ fn persistent_live_journal_reopens_without_autosave_and_preserves_failed_edit_fa
     let head = service.recovery_journal_head().expect("split head");
     assert_eq!(head.revision, split.revision);
     assert!(!snapshots.exists());
+    assert_eq!(
+        LiveWriterJournal::discover_segment(&segment),
+        Err(turkuaz_office_desktop_lib::tools::recovery_journal_tool::JournalError::Locked)
+    );
     drop(service);
     let recovered = LiveWriterJournal::reopen_generation(&segment, &head).expect("reopen journal");
     let view = turkuaz_office_writer::WriterDocumentView::from(recovered);
@@ -202,6 +206,70 @@ fn persistent_live_journal_reopens_without_autosave_and_preserves_failed_edit_fa
         discovered[1].result.as_ref().expect("valid"),
         &Some(candidate)
     );
+    std::fs::remove_dir_all(root).expect("cleanup");
+}
+
+#[test]
+fn journal_discovery_distinguishes_active_saved_and_uncertain_segments() {
+    use turkuaz_office_desktop_lib::config::constants::{
+        RECOVERY_JOURNAL_DATA_SUFFIX, RECOVERY_JOURNAL_GENERATION_PREFIX,
+        RECOVERY_JOURNAL_SAVED_FILE,
+    };
+    use turkuaz_office_desktop_lib::services::writer_recovery_journal_service::LiveWriterJournal;
+    use turkuaz_office_desktop_lib::tools::recovery_journal_tool::JournalError;
+
+    let root = temp_file_stem("journal-session-lifecycle");
+    std::fs::create_dir_all(&root).expect("root");
+    let segment = root.join("segment");
+    let mut service =
+        WriterDesktopService::with_state_roots(root.join("snapshots"), root.join("recent.yml"))
+            .with_persistent_recovery_journal(segment.clone());
+    let initial = service.create_document();
+    let edited = service
+        .replace_paragraph_text(&initial.id, &initial.paragraphs[0].id, "Kayit 🙂")
+        .expect("edit");
+    let head = service.recovery_journal_head().expect("head");
+    assert_eq!(
+        LiveWriterJournal::discover_segment(&segment),
+        Err(JournalError::Locked)
+    );
+    let marker = segment.join(RECOVERY_JOURNAL_SAVED_FILE);
+    assert!(!marker.exists());
+    assert!(
+        service
+            .save_document(&edited.id, root.join("invalid.pdf").to_str().expect("path"))
+            .is_err()
+    );
+    assert!(!marker.exists());
+    assert_eq!(service.recovery_journal_head(), Some(head.clone()));
+    let (saved, _) = service
+        .save_document(&edited.id, root.join("saved.tko").to_str().expect("path"))
+        .expect("save");
+    assert_eq!(saved, edited);
+    assert!(service.recovery_journal_head().is_none());
+    assert_eq!(LiveWriterJournal::discover_segment(&segment), Ok(None));
+    assert!(marker.is_file());
+    let marker_bytes = std::fs::read(&marker).expect("marker");
+    std::fs::write(&marker, b"corrupt").expect("damage marker");
+    let candidate = LiveWriterJournal::discover_segment(&segment)
+        .expect("scan")
+        .expect("invalid marker cannot hide recovery");
+    assert_eq!(candidate.head, head);
+    std::fs::write(&marker, marker_bytes).expect("restore marker");
+    let incomplete = head.revision + 1;
+    std::fs::write(
+        segment.join(format!(
+            "{RECOVERY_JOURNAL_GENERATION_PREFIX}{incomplete}{RECOVERY_JOURNAL_DATA_SUFFIX}"
+        )),
+        b"incomplete",
+    )
+    .expect("newer incomplete generation");
+    let candidate = LiveWriterJournal::discover_segment(&segment)
+        .expect("scan")
+        .expect("newer uncertain state cannot be hidden");
+    assert_eq!(candidate.head, head);
+    assert_eq!(candidate.highest_seen_revision, incomplete);
+    drop(service);
     std::fs::remove_dir_all(root).expect("cleanup");
 }
 

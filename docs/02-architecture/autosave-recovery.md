@@ -2,7 +2,7 @@
 📄 Dosya Yolu: REPO_ROOT/docs/02-architecture/autosave-recovery.md
 📌 Amac: Autosave, crash recovery ve session restore davranislarini tanimlar
 📌 Modul - FileType: Docs - Markdown
-Version: 0.2.15
+Version: 0.2.16
 Aciklama: Kayip veri riskini azaltan recovery state machine ve retention sinirini tanimlar
 
 Bagimli Oldugu Katman: Documentation
@@ -111,4 +111,10 @@ Session restore, acik tab listesi ve unsaved state referanslarini tutabilir; bel
 
 - Discover direct child segment directories only under an explicit dedicated parent. No recursion, automatic restore or deletion. Maximum 1024 directory entries, 16 candidate segments, 8 newest changed generations attempted per segment. Over-limit scans fail rather than silently omit entries.
 - Canonical numeric generation filenames include data-only candidates; verified receipt, anchor, TKO replay and actual document state are required. Return newest valid changed revision with highest filename revision observed, so a newer incomplete/corrupt generation is distinguishable. Base-only segments return no candidate. Per-segment errors are retained.
-- Directory/file symlinks are rejected by metadata checks; this is not protection against concurrent malicious filesystem replacement (TOCTOU). Discovery assumes a trusted, inactive recovery parent. It cannot detect deletion/rollback of both receipt and data, identify active versus abandoned sessions, or prove that a document was not subsequently saved/discarded. Explicit generation reopen revalidates the expected head; startup UI and lifecycle integration remain disabled.
+- Directory/file symlinks are rejected by metadata checks; this is not protection against concurrent malicious filesystem replacement (TOCTOU). Discovery assumes a trusted dedicated recovery parent. It cannot detect deletion/rollback of both receipt and data. Explicit generation reopen revalidates the expected head; startup UI remains disabled.
+
+## Session lifecycle (P0.36, acceptance-only)
+
+- A separate OS session lock is held for the lifetime of a persistent live segment; discovery takes the same nonblocking lock before reading. Locked/unavailable segments are reported as errors rather than offered as recoverable. Legacy segments acquire a newly created lock file on discovery; this is not a read-only scan and older running binaries do not participate.
+- Successful native Save marks the exact verified canonical journal head and anchor with a bounded saved.head.yml receipt. Suppress only when this marker matches the newest observed verified generation; a missing/corrupt marker or newer incomplete generation stays visible. Save failures do not publish a marker. Marker publication failure does not undo Save. No files are removed.
+- This marker records successful Save, not proof the source file still exists. Explicit discard, rotation after Save, automatic startup discovery/UI, lock-loss process tests and crash/power-loss durability remain open. Persistent opt-in still supports one segment per configured root.

@@ -1,10 +1,11 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/services/writer_recovery_journal_service.rs
 // # 📌 Amac: Writer canonical revizyonlarini recovery journal ile deterministik yeniden yukler
 // # 📌 Modul - FileType: Service - Rust
-// # Version: 0.1.6
+// # Version: 0.1.7
 // # Aciklama: Sinirli TKO replay ve opt-in kalici journal segmenti
 // Bagimli Oldugu Katman: Service -> Tool -> Config
 
+use std::fs::File;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -14,9 +15,10 @@ use turkuaz_office_writer::{Block, Paragraph, TkoPackageService, WriterDocument}
 
 use crate::config::constants::{
     MAX_RECOVERY_JOURNAL_DISCOVERY_ATTEMPTS, MAX_RECOVERY_JOURNAL_PAYLOAD_BYTES,
-    MAX_RECOVERY_JOURNAL_SCAN_ENTRIES, MAX_RECOVERY_JOURNAL_SEGMENTS, RECOVERY_JOURNAL_BLOCK_PREFIX,
+    MAX_RECOVERY_JOURNAL_RECEIPT_BYTES, MAX_RECOVERY_JOURNAL_SCAN_ENTRIES,
+    MAX_RECOVERY_JOURNAL_SEGMENTS, RECOVERY_JOURNAL_BLOCK_PREFIX,
     RECOVERY_JOURNAL_CHECKPOINT_FILE, RECOVERY_JOURNAL_PARAGRAPH_PREFIX,
-    RECOVERY_JOURNAL_RUN_TEXT_PREFIX,
+    RECOVERY_JOURNAL_RUN_TEXT_PREFIX, RECOVERY_JOURNAL_SAVED_FILE,
 };
 use crate::tools::local_file_tool::LocalFileTool;
 use crate::tools::recovery_journal_tool::{
@@ -55,6 +57,13 @@ struct ParagraphSplice {
     inserted: Vec<ParagraphDtoV1>,
 }
 
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SavedJournalHead {
+    anchor: JournalAnchor,
+    head: JournalHead,
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct DiscoveredJournal {
     pub document_id: String,
@@ -75,6 +84,7 @@ pub struct LiveWriterJournal {
     checkpoint: Vec<u8>,
     journal: RecoveryJournal,
     persistent_root: Option<PathBuf>,
+    _session_lock: Option<File>,
 }
 
 impl LiveWriterJournal {
@@ -86,6 +96,7 @@ impl LiveWriterJournal {
             checkpoint,
             journal,
             persistent_root: None,
+            _session_lock: None,
         })
     }
 
@@ -93,6 +104,7 @@ impl LiveWriterJournal {
         let mut live = Self::begin(document)?;
         // Exclusive directory creation: an existing segment is never reused.
         std::fs::create_dir(root).map_err(|_| JournalError::WriteFailed)?;
+        live._session_lock = Some(RecoveryJournal::lock_session_root(root)?);
         let path = root.join(RECOVERY_JOURNAL_CHECKPOINT_FILE);
         LocalFileTool::write_safe_replace(&path, &live.checkpoint)
             .map_err(|_| JournalError::WriteFailed)?;
@@ -134,6 +146,7 @@ impl LiveWriterJournal {
     // Discovery verifies receipts and replay, not independent rollback
     // evidence. It never loads the result into the live editor.
     pub fn discover_segment(root: &Path) -> Result<Option<DiscoveredJournal>, JournalError> {
+        let _session = RecoveryJournal::lock_session_root(root)?;
         let checkpoint = Self::read_checkpoint(root)?;
         let base = WriterRecoveryJournalService::from_checkpoint(&checkpoint)?;
         let revisions = RecoveryJournal::generation_revisions(root)?;
@@ -148,7 +161,8 @@ impl LiveWriterJournal {
             .into_iter()
             .take(MAX_RECOVERY_JOURNAL_DISCOVERY_ATTEMPTS)
         {
-            let Ok(journal) = RecoveryJournal::load_generation(root, base.anchor(), revision) else {
+            let Ok(journal) = RecoveryJournal::load_generation(root, base.anchor(), revision)
+            else {
                 continue;
             };
             let head = journal.head();
@@ -156,6 +170,11 @@ impl LiveWriterJournal {
             else {
                 continue;
             };
+            if revision == highest_seen_revision
+                && Self::saved_head_matches(root, base.anchor(), &head)
+            {
+                return Ok(None);
+            }
             return Ok(Some(DiscoveredJournal {
                 document_id: document.id.as_str().to_owned(),
                 title: document.title,
@@ -164,6 +183,48 @@ impl LiveWriterJournal {
             }));
         }
         Err(JournalError::InvalidChain)
+    }
+
+    // A saved marker is only accepted for the exact verified head.
+    // Invalid/missing markers leave the recovery candidate visible.
+    fn saved_head_matches(root: &Path, anchor: &JournalAnchor, head: &JournalHead) -> bool {
+        let path = root.join(RECOVERY_JOURNAL_SAVED_FILE);
+        if !std::fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_file()) {
+            return false;
+        }
+        let Ok(bytes) = LocalFileTool::read(&path, MAX_RECOVERY_JOURNAL_RECEIPT_BYTES) else {
+            return false;
+        };
+        let Ok(marker) = TkoYamlTool::deserialize::<SavedJournalHead>(&bytes) else {
+            return false;
+        };
+        &marker.anchor == anchor && &marker.head == head
+    }
+
+    pub fn mark_saved(&self, saved: &WriterDocument) -> Result<(), JournalError> {
+        let Some(root) = &self.persistent_root else {
+            return Ok(());
+        };
+        let head = self.head();
+        if Self::reopen_generation(root, &head)? != *saved
+            || RecoveryJournal::generation_revisions(root)?.first() != Some(&head.revision)
+        {
+            return Err(JournalError::RevisionConflict);
+        }
+        let marker = SavedJournalHead {
+            anchor: self.journal.anchor().clone(),
+            head,
+        };
+        let bytes = TkoYamlTool::serialize(&marker).map_err(|_| JournalError::InvalidFormat)?;
+        if bytes.len() as u64 > MAX_RECOVERY_JOURNAL_RECEIPT_BYTES {
+            return Err(JournalError::LimitExceeded);
+        }
+        LocalFileTool::write_safe_replace(&root.join(RECOVERY_JOURNAL_SAVED_FILE), &bytes)
+            .map_err(|_| JournalError::WriteFailed)?;
+        if !Self::saved_head_matches(root, &marker.anchor, &marker.head) {
+            return Err(JournalError::InvalidFormat);
+        }
+        Ok(())
     }
 
     // The caller supplies a dedicated recovery parent, never a general
