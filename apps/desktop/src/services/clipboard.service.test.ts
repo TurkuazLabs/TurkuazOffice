@@ -209,6 +209,50 @@ describe("ClipboardService", () => {
     ], { documentId: "document-1", paragraphText: "AB" });
   });
 
+  it("preserves internal multiline styled fragments", async () => {
+    const replace = vi.fn(async () => undefined);
+    const clipboardMock = clipboard(transfer({ internalFragment: internalFragment("A🙂\r\n\r\nç\n") }));
+    const service = new ClipboardService(
+      repository(), session(1, 1, replace),
+      clipboardMock as unknown as ClipboardTool, {} as ClipboardDomTool,
+    );
+    await service.pasteSelection(PARAGRAPH_ID, { textContent: "AB" } as HTMLElement, {} as ClipboardEvent);
+    expect(replace).toHaveBeenCalledWith(PARAGRAPH_ID, 1, 1,
+      [{ text: "A🙂\n\nç\n", style: INTERNAL_STYLE }],
+      { documentId: "document-1", paragraphText: "AB" });
+  });
+
+  it("preserves nested HTML blocks, empty paragraphs and explicit style resets", async () => {
+    const style = { fontFamily: "", fontSize: "", fontWeight: "", fontStyle: "", textDecoration: "" };
+    const text = (value: string): ClipboardDomNodeModel => ({ kind: "text", text: value });
+    const element = (tagName: string, children: readonly ClipboardDomNodeModel[],
+      overrides: Partial<typeof style> = {}): ClipboardDomNodeModel => ({
+      kind: "element", tagName, style: { ...style, ...overrides }, children,
+    });
+    const nodes = [element("div", [
+      element("p", [element("strong", [text("A🙂")])]),
+      text("\n  "),
+      element("p", [element("br", [])]),
+      element("p", [element("strong", [
+        element("span", [text("ç")], { fontWeight: "400" }),
+        text("B"),
+      ]), element("br", []), text("C")]),
+    ])];
+    const replace = vi.fn(async () => undefined);
+    const service = new ClipboardService(
+      repository(), session(1, 1, replace),
+      clipboard(transfer({ html: "<div>rich</div>" })) as unknown as ClipboardTool,
+      { parse: vi.fn(() => nodes) } as unknown as ClipboardDomTool,
+    );
+    await service.pasteSelection(PARAGRAPH_ID, { textContent: "AB" } as HTMLElement, {} as ClipboardEvent);
+    expect(replace).toHaveBeenCalledWith(PARAGRAPH_ID, 1, 1, [
+      { text: "A🙂", style: { ...BASE_STYLE, bold: true } },
+      { text: "\n\nç", style: BASE_STYLE },
+      { text: "B", style: { ...BASE_STYLE, bold: true } },
+      { text: "\nC", style: BASE_STYLE },
+    ], { documentId: "document-1", paragraphText: "AB" });
+  });
+
   it("invalid rich payload falls back to plain text", async () => {
     const replace = vi.fn(async () => undefined);
     const clipboardMock = clipboard(

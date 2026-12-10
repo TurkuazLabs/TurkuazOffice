@@ -39,13 +39,17 @@ Bu matrix atomic canonical mutation dilimini kapsar. OS clipboard event, sanitiz
 | Cut clipboard yazma hatasi | Browser default cut engellenir; canonical delete uygulanmaz |
 | Cut/paste kuyrugu | Draft once commit edilir; belge kimligi ve kaynak metin uyusmazsa mutation reddedilir |
 | Image paste async okuma | Belge veya kaynak text degisirse image eski hedefe uygulanmaz |
-| Acik sinir | IPC sirasinda yeni typing, remount ve gercek Windows clipboard kabul testleri; cross-paragraph selection ve rich multiline paste yapisi henuz tamamlanmadi |
+| Acik sinir | IPC sirasinda yeni typing, remount ve gercek Windows clipboard kabul testleri; cross-paragraph selection ve full Word HTML/paragraph-style compatibility henuz tamamlanmadi |
 
 | Cok satirli plain text paste | CRLF/CR -> LF; bos ve son satir dahil canonical paragraflar, mevcut prefix/suffix korunur |
 | Multiline native batch | Tek revision, tek undo/redo; Unicode scalar split offsetleri sagdan sola uygulanir |
 | Multiline limit / stale revision | 1024 paragraph siniri ve revision guard; basarisiz batch belgeyi degistirmez |
 | Multiline caret | Son eklenen paragrafta suffix oncesi, kullanici focus'u degistirmediyse |
-| Cok satirli HTML / internal MIME | Mevcut paragraph-local normalization; zengin paragraf yapisi ayri gelistirme diliminde |
+| Cok satirli HTML / internal MIME | Block sinirlari, bos paragraflar, br ve internal LF native multiline batch'e aktarilir; character style korunur |
+| HTML wrapper ve indentation | Nested block wrapper ek trailing newline uretmez; bloklar arasi markup whitespace atilir |
+| HTML style override | Inline font-weight normal/400, font-style normal ve text-decoration none inherited stilleri kapatabilir |
+| Rich paragraph limit | 1024 paragraph, run ve text limitleri asilirsa sonraki representation'a fallback edilir |
+| Acik | Paragraph alignment, list/table structure, soft line break farki ve Word-specific CSS; gercek Windows kabul testi |
 
 | Asiri derin veya cok node'lu HTML | HTML representation reddedilir, plain text varsa fallback edilir |
 | Font family icinde HTML entity/metacharacter | Copy HTML serializer CSS ve HTML baglaminda escape eder |

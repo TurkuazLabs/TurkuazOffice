@@ -288,13 +288,16 @@ export class ClipboardService {
 
     const runs: ClipboardStyledRunModel[] = [];
     let totalLength = 0;
+    let paragraphCount = 1;
     for (const rawRun of parsed.runs) {
       const run = this.parseInternalRun(rawRun);
       if (run === null) {
         return null;
       }
       totalLength += Array.from(run.text).length;
-      if (totalLength > WRITER_CLIPBOARD_MAX_TEXT_LENGTH) {
+      paragraphCount += run.text.split("\n").length - 1;
+      if (totalLength > WRITER_CLIPBOARD_MAX_TEXT_LENGTH ||
+          paragraphCount > WRITER_CLIPBOARD_MAX_PARAGRAPHS) {
         return null;
       }
       this.pushRun(runs, run);
@@ -321,7 +324,7 @@ export class ClipboardService {
     ) {
       return null;
     }
-    const text = this.normalizeInlineText(value.text);
+    const text = value.text.replace(/\u0000/gu, "").replace(/\r\n?/gu, "\n");
     if (text.length === 0) {
       return null;
     }
@@ -348,48 +351,68 @@ export class ClipboardService {
     if (nodes === null) {
       return null;
     }
-    const output: ClipboardStyledRunModel[] = [];
-    for (const node of nodes) {
-      this.appendHtmlNode(node, this.toClipboardStyle(baseStyle), output);
-      if (output.length > WRITER_CLIPBOARD_MAX_RUNS) {
-        return null;
-      }
-    }
+    const output = this.htmlSequence(nodes, this.toClipboardStyle(baseStyle));
     const totalLength = output.reduce((total, run) => total + Array.from(run.text).length, 0);
-    if (totalLength === 0 || totalLength > WRITER_CLIPBOARD_MAX_TEXT_LENGTH) {
+    const paragraphCount = output.reduce((total, run) => total + run.text.split("\n").length - 1, 1);
+    if (totalLength === 0 || totalLength > WRITER_CLIPBOARD_MAX_TEXT_LENGTH ||
+        output.length > WRITER_CLIPBOARD_MAX_RUNS || paragraphCount > WRITER_CLIPBOARD_MAX_PARAGRAPHS) {
       return null;
     }
     return output;
   }
 
-  private appendHtmlNode(
-    node: ClipboardDomNodeModel,
+  private htmlSequence(
+    nodes: readonly ClipboardDomNodeModel[],
     inheritedStyle: ClipboardCharacterStyleModel,
-    output: ClipboardStyledRunModel[],
-  ): void {
-    if (node.kind === "text") {
-      const text = this.normalizeInlineText(node.text);
-      if (text.length > 0) {
-        this.pushRun(output, { text, style: inheritedStyle });
+  ): ClipboardStyledRunModel[] {
+    const output: ClipboardStyledRunModel[] = [];
+    let previousBlock = false;
+    let hasPrevious = false;
+    const visible = nodes.filter((node) => node.kind === "text" ||
+      !WRITER_CLIPBOARD_BLOCKED_TAGS.has(node.tagName));
+    for (const [index, node] of visible.entries()) {
+      const block = node.kind === "element" && WRITER_CLIPBOARD_BLOCK_TAGS.has(node.tagName);
+      const next = visible[index + 1];
+      const nextBlock = next?.kind === "element" && WRITER_CLIPBOARD_BLOCK_TAGS.has(next.tagName);
+      if (node.kind === "text" && /^\s+$/u.test(node.text) &&
+          (previousBlock || nextBlock)) {
+        // Ignore markup indentation between block siblings, not inline spaces.
+        continue;
       }
-      return;
+      let runs: ClipboardStyledRunModel[];
+      if (node.kind === "text") {
+        const text = this.normalizeInlineText(node.text);
+        if (text === "") {
+          continue;
+        }
+        runs = [{ text, style: inheritedStyle }];
+      } else {
+        const style = this.applyHtmlStyle(node.tagName, node.style, inheritedStyle);
+        if (WRITER_CLIPBOARD_BREAK_TAGS.has(node.tagName)) {
+          runs = [{ text: "\n", style }];
+        } else {
+          const children = node.children.filter((child) =>
+            child.kind !== "text" || !/^\s*$/u.test(child.text));
+          const placeholder = block && children.length === 1 &&
+            children[0]?.kind === "element" &&
+            WRITER_CLIPBOARD_BREAK_TAGS.has(children[0].tagName);
+          runs = placeholder ? [] : this.htmlSequence(node.children, style);
+        }
+      }
+      if (!block && runs.length === 0) {
+        continue;
+      }
+      if (hasPrevious && (previousBlock || block)) {
+        this.pushRun(output, { text: "\n", style: inheritedStyle });
+      }
+      for (const run of runs) {
+        this.pushRun(output, run);
+      }
+      // Empty blocks are meaningful; wrapper blocks do not add trailing breaks.
+      previousBlock = block;
+      hasPrevious = true;
     }
-
-    if (WRITER_CLIPBOARD_BLOCKED_TAGS.has(node.tagName)) {
-      return;
-    }
-    const style = this.applyHtmlStyle(node.tagName, node.style, inheritedStyle);
-    if (WRITER_CLIPBOARD_BREAK_TAGS.has(node.tagName)) {
-      this.pushRun(output, { text: " ", style });
-      return;
-    }
-
-    for (const child of node.children) {
-      this.appendHtmlNode(child, style, output);
-    }
-    if (WRITER_CLIPBOARD_BLOCK_TAGS.has(node.tagName)) {
-      this.appendBlockBreak(output, style);
-    }
+    return output;
   }
 
   private applyHtmlStyle(
@@ -405,34 +428,23 @@ export class ClipboardService {
   ): ClipboardCharacterStyleModel {
     const fontFamily = this.sanitizeFontFamily(css.fontFamily);
     const fontSizeHalfPoints = this.parseCssFontSize(css.fontSize);
-    const numericWeight = Number.parseInt(css.fontWeight, 10);
+    const weight = css.fontWeight.trim().toLowerCase();
+    const numericWeight = Number.parseInt(weight, 10);
+    const fontStyle = css.fontStyle.trim().toLowerCase();
+    const decoration = css.textDecoration.trim().toLowerCase();
     return {
-      bold:
-        inherited.bold ||
-        WRITER_CLIPBOARD_BOLD_TAGS.has(tagName) ||
-        css.fontWeight.toLowerCase() === "bold" ||
-        (Number.isFinite(numericWeight) && numericWeight >= 600),
-      italic:
-        inherited.italic ||
-        WRITER_CLIPBOARD_ITALIC_TAGS.has(tagName) ||
-        ["italic", "oblique"].includes(css.fontStyle.toLowerCase()),
-      underline:
-        inherited.underline ||
-        WRITER_CLIPBOARD_UNDERLINE_TAGS.has(tagName) ||
-        css.textDecoration.toLowerCase().includes("underline"),
+      bold: weight === "normal" ? false : Number.isFinite(numericWeight)
+        ? numericWeight >= 600
+        : inherited.bold || WRITER_CLIPBOARD_BOLD_TAGS.has(tagName) || weight === "bold",
+      italic: fontStyle === "normal" ? false
+        : inherited.italic || WRITER_CLIPBOARD_ITALIC_TAGS.has(tagName) ||
+          ["italic", "oblique"].includes(fontStyle),
+      underline: decoration === "none" ? false
+        : inherited.underline || WRITER_CLIPBOARD_UNDERLINE_TAGS.has(tagName) ||
+          decoration.includes("underline"),
       fontFamily: fontFamily ?? inherited.fontFamily,
       fontSizeHalfPoints: fontSizeHalfPoints ?? inherited.fontSizeHalfPoints,
     };
-  }
-
-  private appendBlockBreak(
-    output: ClipboardStyledRunModel[],
-    style: ClipboardCharacterStyleModel,
-  ): void {
-    const last = output.at(-1);
-    if (last !== undefined && !/\s$/u.test(last.text)) {
-      this.pushRun(output, { text: " ", style });
-    }
   }
 
   private sanitizeFontFamily(value: string): string | null {
