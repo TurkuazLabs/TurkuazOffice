@@ -32,6 +32,7 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
     props.paragraph.runs,
   );
   let renderedParagraphId = props.paragraph.id;
+  let acknowledgedText = props.paragraph.plainText;
   let editor!: HTMLDivElement;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let suppressNextBlurCommit = false;
@@ -52,6 +53,7 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
 
     if (renderedParagraphId !== nextParagraphId) {
       renderedParagraphId = nextParagraphId;
+      acknowledgedText = nextText;
       clearPendingCommit();
       setRenderedRuns([...nextRuns]);
       return;
@@ -63,15 +65,24 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
       }
       const editorIsActive = document.activeElement === editor;
       const liveText = editor.textContent ?? "";
+      const previousText = acknowledgedText;
+      acknowledgedText = nextText;
+      const canAccept = authoritativeSplit || (
+        !isComposing() &&
+        (!editorIsActive || liveText === nextText ||
+          (liveText === previousText && timer === undefined))
+      );
 
-      if (!editorIsActive || liveText === nextText || authoritativeSplit) {
-        // Browser contenteditable can replace Solid-owned text nodes. Rebuild
-        // the run subtree when accepting an authoritative snapshot.
+      if (canAccept) {
+        // An unchanged active DOM is not a newer draft. Undo/redo and other
+        // authoritative updates must replace it, while newer typing survives.
+        if (authoritativeSplit || liveText !== nextText) {
+          clearPendingCommit();
+        }
         setRenderedRuns([...nextRuns]);
-      }
-
-      if (editorIsActive && !authoritativeSplit) {
-        props.controller.restoreSelection(props.paragraph.id, editor);
+        if (editorIsActive && !authoritativeSplit) {
+          props.controller.restoreSelection(props.paragraph.id, editor);
+        }
       }
     });
   });

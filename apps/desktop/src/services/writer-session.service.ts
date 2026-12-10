@@ -53,6 +53,7 @@ const EMPTY_FORMAT_STATE: WriterFormatStateView = {
 export class WriterSessionService {
   private mutationQueue: Promise<void> = Promise.resolve();
   private readonly pendingEditorSplits = new WeakMap<HTMLElement, Promise<void>>();
+  private pendingHistoryRequests = 0;
 
   public constructor(
     private readonly repository: WriterSessionRepository,
@@ -1143,26 +1144,48 @@ export class WriterSessionService {
   }
 
   public undo(): Promise<void> {
-    if (this.isReadOnly()) {
-      return Promise.resolve();
-    }
-    this.repository.setSelection(null);
-    this.repository.setTypingStyle(null);
-    return this.enqueue(async () => {
-      const document = this.requireDocument();
-      await this.run(() => this.writerTool.undo(document.id));
-    });
+    return this.requestHistory("undo");
   }
 
   public redo(): Promise<void> {
-    if (this.isReadOnly()) {
+    return this.requestHistory("redo");
+  }
+
+  private requestHistory(direction: "undo" | "redo"): Promise<void> {
+    const expectedDocument = this.repository.document();
+    if (expectedDocument === null || this.isReadOnly()) {
       return Promise.resolve();
     }
+
+    // Toolbar and keyboard share the same queue boundary. Capture only once
+    // for a rapid history sequence; subsequent requests must not reinsert
+    // text from the pre-undo DOM.
+    if (this.pendingHistoryRequests === 0 && this.activeEditorHasNewerText(expectedDocument)) {
+      void this.flushFocusedParagraph();
+    }
+    this.pendingHistoryRequests += 1;
     this.repository.setSelection(null);
     this.repository.setTypingStyle(null);
+
     return this.enqueue(async () => {
-      const document = this.requireDocument();
-      await this.run(() => this.writerTool.redo(document.id));
+      const document = this.repository.document();
+      if (document === null || document.id !== expectedDocument.id || this.isReadOnly()) {
+        return;
+      }
+      // Failed flush or newer typing: do not overwrite an uncommitted draft.
+      if (this.activeEditorHasNewerText(document)) {
+        if (this.repository.status() !== "error") {
+          this.repository.setError(ERROR_CODES.unknown);
+        }
+        return;
+      }
+      this.repository.setSelection(null);
+      this.repository.setTypingStyle(null);
+      await this.run(() => direction === "undo"
+        ? this.writerTool.undo(document.id)
+        : this.writerTool.redo(document.id));
+    }).finally(() => {
+      this.pendingHistoryRequests -= 1;
     });
   }
 

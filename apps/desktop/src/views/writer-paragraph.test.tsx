@@ -162,6 +162,41 @@ describe("WriterParagraphEditor keyboard navigation", () => {
     expect(root.querySelector("textarea")?.value).toBe("kalan");
   });
 
+  it("accepts undo and redo snapshots in an unchanged focused editor", async () => {
+    const [paragraph, setParagraph] = createSignal<WriterParagraphView>(PARAGRAPH);
+    const restoreSelection = vi.fn().mockReturnValue(true);
+    const commitParagraphFromEditor = vi.fn().mockResolvedValue(undefined);
+    const controller = {
+      restoreSelection,
+      captureSelection: vi.fn(),
+      clearTypingStyle: vi.fn(),
+      commitParagraphFromEditor,
+    } as never;
+    const root = document.createElement("div");
+    document.body.append(root);
+    dispose = render(() => (
+      <WriterParagraphEditor paragraph={paragraph()} controller={controller}
+        language={new LanguageService("tr-TR")} canMergeWithPrevious={false}
+        readOnly={false} renderScale={1} fontResolutions={[]} />
+    ), root);
+    const editor = root.querySelector<HTMLDivElement>(".writer-paragraph")!;
+    editor.focus();
+    await Promise.resolve();
+    setParagraph({
+      ...PARAGRAPH, plainText: "ab", runs: [{ ...PARAGRAPH.runs[0]!, text: "ab" }],
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(editor.textContent).toBe("ab");
+    expect(document.activeElement).toBe(editor);
+    setParagraph(PARAGRAPH);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(editor.textContent).toBe("abc");
+    expect(restoreSelection).toHaveBeenCalled();
+    expect(commitParagraphFromEditor).not.toHaveBeenCalled();
+  });
+
   it("keeps newer live DOM text when an older paragraph snapshot arrives", async () => {
     const [paragraph, setParagraph] = createSignal<WriterParagraphView>(PARAGRAPH);
     const controller = {

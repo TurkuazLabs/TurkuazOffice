@@ -155,6 +155,71 @@ describe("WriterSessionService live typing synchronization", () => {
     expect(repository.dirty()).toBe(true);
   });
 
+  it.each([false, true])("flushes a focused draft before undo and aborts on failed write=%s", async (failWrite) => {
+    const repository = new WriterSessionRepository();
+    repository.setNewDocument(document(0, "a"));
+    let liveText = "ab";
+    const editor = { dataset: { writerParagraphId: "p1" } } as unknown as HTMLElement;
+    const replaceParagraphText = failWrite
+      ? vi.fn().mockRejectedValue(new Error("write failed"))
+      : vi.fn().mockResolvedValue(document(1, "ab"));
+    const undo = vi.fn().mockImplementation(async () => {
+      liveText = "a";
+      return document(2, "a");
+    });
+    const redo = vi.fn().mockImplementation(async () => {
+      liveText = "ab";
+      return document(3, "ab");
+    });
+    const service = new WriterSessionService(
+      repository, { replaceParagraphText, undo, redo } as never, new TextOffsetTool(),
+      {
+        plainText: vi.fn().mockImplementation(() => liveText),
+        readParagraphSelection: vi.fn().mockReturnValue(null),
+        activeWriterParagraph: vi.fn().mockReturnValue(editor),
+      } as never,
+      {} as never, {} as never, {} as never,
+      { pageLayout: vi.fn().mockReturnValue(null), resolveDocumentFonts: vi.fn().mockReturnValue([]) } as never,
+      {} as never,
+    );
+    const backward = service.undo();
+    const forward = service.redo();
+    await Promise.all([backward, forward]);
+
+    expect(replaceParagraphText).toHaveBeenCalledTimes(1);
+    if (failWrite) {
+      expect(undo).not.toHaveBeenCalled();
+      expect(redo).not.toHaveBeenCalled();
+      expect(repository.document()?.revision).toBe(0);
+      expect(repository.status()).toBe("error");
+      expect(liveText).toBe("ab");
+    } else {
+      expect(undo).toHaveBeenCalledWith("writer-typing-test");
+      expect(redo).toHaveBeenCalledWith("writer-typing-test");
+      expect(repository.document()?.revision).toBe(3);
+      expect(repository.document()?.plainText).toBe("ab");
+    }
+  });
+
+  it("does not apply queued history to a different document", async () => {
+    const repository = new WriterSessionRepository();
+    repository.setNewDocument(document(0, "a"));
+    const undo = vi.fn();
+    const redo = vi.fn();
+    const service = new WriterSessionService(
+      repository, { undo, redo } as never, new TextOffsetTool(),
+      { activeWriterParagraph: vi.fn().mockReturnValue(null) } as never,
+      {} as never, {} as never, {} as never, {} as never, {} as never,
+    );
+    const pendingUndo = service.undo();
+    const pendingRedo = service.redo();
+    repository.setNewDocument({ ...document(0, "different"), id: "other-document" });
+    await Promise.all([pendingUndo, pendingRedo]);
+    expect(undo).not.toHaveBeenCalled();
+    expect(redo).not.toHaveBeenCalled();
+    expect(repository.document()?.plainText).toBe("different");
+  });
+
   it.each([false, true])("checks autosave after the first queued edit (write fails=%s)", async (failWrite) => {
     const repository = new WriterSessionRepository();
     repository.setNewDocument(document(0, "a"));

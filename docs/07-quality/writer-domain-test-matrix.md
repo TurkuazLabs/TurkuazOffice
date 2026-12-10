@@ -62,6 +62,11 @@ Bagimli Oldugu Katman: Documentation
 - Undo exact onceki content state'ini geri getirir.
 - Redo undo edilen state'i tekrar uygular.
 - Revision undo/redo ile geriye gitmez; monotonik artar.
+- Active editor onceki canonical metni tasiyorsa undo/redo snapshot'i ekranda uygulanir; daha yeni DOM draft'i ve IME korunur.
+- History istegi belge kimligine baglanir; kuyrukta belge degisirse ya da read-only olursa native history calismaz.
+- History baslamadan aktif draft commit'i siraya alinir; devam eden history serisinde ayni draft tekrar commit edilmez.
+- Aktif editor canonical metinden farkli kalirsa history istegi veri kaybini onlemek icin uygulanmaz.
+- Acik: Gercek Windows history/caret ve bekleyen history sirasinda yeni input kabul testi; Word benzeri typing history gruplama henuz kapsam disi.
 - History Config limitini asinca en eski snapshot drop edilir.
 
 ## TKO logical profile
