@@ -2,7 +2,7 @@
 📄 Dosya Yolu: REPO_ROOT/docs/02-architecture/autosave-recovery.md
 📌 Amac: Autosave, crash recovery ve session restore davranislarini tanimlar
 📌 Modul - FileType: Docs - Markdown
-Version: 0.2.14
+Version: 0.2.15
 Aciklama: Kayip veri riskini azaltan recovery state machine ve retention sinirini tanimlar
 
 Bagimli Oldugu Katman: Documentation
@@ -106,3 +106,9 @@ Session restore, acik tab listesi ve unsaved state referanslarini tutabilir; bel
 
 - `with_persistent_recovery_journal` explicitly selects a new directory under an existing caller-owned parent. Exclusive directory creation prevents reusing or overwriting an existing segment. The immutable TKO checkpoint is written and read back before the base generation is published. Each supported edit publishes a locked journal generation and receipt, then reopens and checks exact canonical equality before advancing the in-memory head.
 - Reopen requires explicit segment path and independently retained expected head. A failed write/replay leaves the acknowledged edit and ordinary snapshot fallback intact. Previous generations remain available; no automatic retry into an existing directory, segment rotation, startup discovery, source-path binding or cleanup. Opt-in acceptance only; default desktop behavior is unchanged. Directory durability after power loss is not proven.
+
+## Bounded segment discovery (P0.35, acceptance-only)
+
+- Discover direct child segment directories only under an explicit dedicated parent. No recursion, automatic restore or deletion. Maximum 1024 directory entries, 16 candidate segments, 8 newest changed generations attempted per segment. Over-limit scans fail rather than silently omit entries.
+- Canonical numeric generation filenames include data-only candidates; verified receipt, anchor, TKO replay and actual document state are required. Return newest valid changed revision with highest filename revision observed, so a newer incomplete/corrupt generation is distinguishable. Base-only segments return no candidate. Per-segment errors are retained.
+- Directory/file symlinks are rejected by metadata checks; this is not protection against concurrent malicious filesystem replacement (TOCTOU). Discovery assumes a trusted, inactive recovery parent. It cannot detect deletion/rollback of both receipt and data, identify active versus abandoned sessions, or prove that a document was not subsequently saved/discarded. Explicit generation reopen revalidates the expected head; startup UI and lifecycle integration remain disabled.

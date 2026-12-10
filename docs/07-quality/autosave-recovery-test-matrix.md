@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.14
+Version: 0.2.15
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -85,3 +85,7 @@ Bagimli Oldugu Katman: Test
 ## Persistent live segment (acceptance-only)
 
 - Explicit new segment, actual typing and split, drop desktop service without autosave, reopen both published revisions using expected heads. Verify paragraph equality and revision. Existing segment reuse fails closed without losing the new edit; ordinary snapshot fallback succeeds. No startup discovery or real process-kill/power-loss proof.
+
+## Segment discovery (acceptance-only)
+
+- Reopen typed/split document after service drop. Scan valid latest generation, data-only newer filename, then damaged latest receipt; return earlier verified revision and report highest observed revision. Corrupt checkpoint remains a per-segment error; unrelated snapshot directory ignored. No automatic selection, restore or deletion.

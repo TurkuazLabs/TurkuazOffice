@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/services/writer_recovery_journal_service.rs
 // # 📌 Amac: Writer canonical revizyonlarini recovery journal ile deterministik yeniden yukler
 // # 📌 Modul - FileType: Service - Rust
-// # Version: 0.1.5
+// # Version: 0.1.6
 // # Aciklama: Sinirli TKO replay ve opt-in kalici journal segmenti
 // Bagimli Oldugu Katman: Service -> Tool -> Config
 
@@ -13,7 +13,8 @@ use turkuaz_office_writer::tools::tko_yaml_tool::TkoYamlTool;
 use turkuaz_office_writer::{Block, Paragraph, TkoPackageService, WriterDocument};
 
 use crate::config::constants::{
-    MAX_RECOVERY_JOURNAL_PAYLOAD_BYTES, RECOVERY_JOURNAL_BLOCK_PREFIX,
+    MAX_RECOVERY_JOURNAL_DISCOVERY_ATTEMPTS, MAX_RECOVERY_JOURNAL_PAYLOAD_BYTES,
+    MAX_RECOVERY_JOURNAL_SCAN_ENTRIES, MAX_RECOVERY_JOURNAL_SEGMENTS, RECOVERY_JOURNAL_BLOCK_PREFIX,
     RECOVERY_JOURNAL_CHECKPOINT_FILE, RECOVERY_JOURNAL_PARAGRAPH_PREFIX,
     RECOVERY_JOURNAL_RUN_TEXT_PREFIX,
 };
@@ -54,6 +55,20 @@ struct ParagraphSplice {
     inserted: Vec<ParagraphDtoV1>,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub struct DiscoveredJournal {
+    pub document_id: String,
+    pub title: String,
+    pub head: JournalHead,
+    pub highest_seen_revision: u64,
+}
+
+#[derive(Debug)]
+pub struct JournalSegmentDiscovery {
+    pub root: PathBuf,
+    pub result: Result<Option<DiscoveredJournal>, JournalError>,
+}
+
 // Bounded bridge for an explicitly enabled desktop session. A persistent
 // segment owns a new directory and never overwrites a previous checkpoint.
 pub struct LiveWriterJournal {
@@ -91,18 +106,109 @@ impl LiveWriterJournal {
         Ok(live)
     }
 
+    fn read_checkpoint(root: &Path) -> Result<Vec<u8>, JournalError> {
+        let path = root.join(RECOVERY_JOURNAL_CHECKPOINT_FILE);
+        if !std::fs::symlink_metadata(root)
+            .map_err(|_| JournalError::ReadFailed)?
+            .is_dir()
+            || !std::fs::symlink_metadata(&path)
+                .map_err(|_| JournalError::ReadFailed)?
+                .is_file()
+        {
+            return Err(JournalError::ReadFailed);
+        }
+        LocalFileTool::read(&path, TkoPackageService::MAX_PACKAGE_BYTES)
+            .map_err(|_| JournalError::ReadFailed)
+    }
+
     pub fn reopen_generation(
         root: &Path,
         expected: &JournalHead,
     ) -> Result<WriterDocument, JournalError> {
-        let checkpoint = LocalFileTool::read(
-            &root.join(RECOVERY_JOURNAL_CHECKPOINT_FILE),
-            TkoPackageService::MAX_PACKAGE_BYTES,
-        )
-        .map_err(|_| JournalError::ReadFailed)?;
+        let checkpoint = Self::read_checkpoint(root)?;
         let base = WriterRecoveryJournalService::from_checkpoint(&checkpoint)?;
         let journal = RecoveryJournal::load_generation(root, base.anchor(), expected.revision)?;
         WriterRecoveryJournalService::replay(&journal, &checkpoint, expected)
+    }
+
+    // Discovery verifies receipts and replay, not independent rollback
+    // evidence. It never loads the result into the live editor.
+    pub fn discover_segment(root: &Path) -> Result<Option<DiscoveredJournal>, JournalError> {
+        let checkpoint = Self::read_checkpoint(root)?;
+        let base = WriterRecoveryJournalService::from_checkpoint(&checkpoint)?;
+        let revisions = RecoveryJournal::generation_revisions(root)?;
+        let changed: Vec<_> = revisions
+            .into_iter()
+            .filter(|revision| *revision > base.anchor().base_revision)
+            .collect();
+        let Some(&highest_seen_revision) = changed.first() else {
+            return Ok(None);
+        };
+        for revision in changed
+            .into_iter()
+            .take(MAX_RECOVERY_JOURNAL_DISCOVERY_ATTEMPTS)
+        {
+            let Ok(journal) = RecoveryJournal::load_generation(root, base.anchor(), revision) else {
+                continue;
+            };
+            let head = journal.head();
+            let Ok(document) = WriterRecoveryJournalService::replay(&journal, &checkpoint, &head)
+            else {
+                continue;
+            };
+            return Ok(Some(DiscoveredJournal {
+                document_id: document.id.as_str().to_owned(),
+                title: document.title,
+                head,
+                highest_seen_revision,
+            }));
+        }
+        Err(JournalError::InvalidChain)
+    }
+
+    // The caller supplies a dedicated recovery parent, never a general
+    // user document directory. Bound enumeration and retain per-segment errors.
+    pub fn discover_segments(parent: &Path) -> Result<Vec<JournalSegmentDiscovery>, JournalError> {
+        if !std::fs::symlink_metadata(parent)
+            .map_err(|_| JournalError::ReadFailed)?
+            .is_dir()
+        {
+            return Err(JournalError::ReadFailed);
+        }
+        let mut roots = Vec::new();
+        for (index, entry) in std::fs::read_dir(parent)
+            .map_err(|_| JournalError::ReadFailed)?
+            .enumerate()
+        {
+            if index >= MAX_RECOVERY_JOURNAL_SCAN_ENTRIES {
+                return Err(JournalError::LimitExceeded);
+            }
+            let entry = entry.map_err(|_| JournalError::ReadFailed)?;
+            if !entry
+                .file_type()
+                .map_err(|_| JournalError::ReadFailed)?
+                .is_dir()
+            {
+                continue;
+            }
+            let root = entry.path();
+            match std::fs::symlink_metadata(root.join(RECOVERY_JOURNAL_CHECKPOINT_FILE)) {
+                Ok(_) => roots.push(root),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(_) => return Err(JournalError::ReadFailed),
+            }
+            if roots.len() > MAX_RECOVERY_JOURNAL_SEGMENTS {
+                return Err(JournalError::LimitExceeded);
+            }
+        }
+        roots.sort();
+        Ok(roots
+            .into_iter()
+            .map(|root| JournalSegmentDiscovery {
+                result: Self::discover_segment(&root),
+                root,
+            })
+            .collect())
     }
 
     pub fn record(
@@ -587,7 +693,9 @@ impl WriterRecoveryJournalService {
         }
         payload
             .as_bytes()
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|pair| {
                 let pair = std::str::from_utf8(pair).map_err(|_| JournalError::InvalidFormat)?;
                 u8::from_str_radix(pair, 16).map_err(|_| JournalError::InvalidFormat)

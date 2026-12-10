@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/tools/recovery_journal_tool.rs
 // # 📌 Amac: Sinirli recovery journal kayitlarini deterministik hash zinciri ile dogrular
 // # 📌 Modul - FileType: Tool - Rust
-// # Version: 0.1.4
+// # Version: 0.1.5
 // # Aciklama: Local journal persistence ve validation; henuz runtime replay baglantisi yoktur
 // Bagimli Oldugu Katman: Tool -> Config
 
@@ -15,8 +15,9 @@ use turkuaz_office_writer::tools::tko_yaml_tool::TkoYamlTool;
 use crate::config::constants::{
     MAX_RECOVERY_JOURNAL_BYTES, MAX_RECOVERY_JOURNAL_DOCUMENT_ID_BYTES,
     MAX_RECOVERY_JOURNAL_PAYLOAD_BYTES, MAX_RECOVERY_JOURNAL_RECEIPT_BYTES,
-    MAX_RECOVERY_JOURNAL_RECORDS, RECOVERY_JOURNAL_DATA_SUFFIX, RECOVERY_JOURNAL_GENERATION_PREFIX,
-    RECOVERY_JOURNAL_LOCK_FILE, RECOVERY_JOURNAL_RECEIPT_SUFFIX, RECOVERY_JOURNAL_VERSION,
+    MAX_RECOVERY_JOURNAL_RECORDS, MAX_RECOVERY_JOURNAL_SCAN_ENTRIES, RECOVERY_JOURNAL_DATA_SUFFIX,
+    RECOVERY_JOURNAL_GENERATION_PREFIX, RECOVERY_JOURNAL_LOCK_FILE, RECOVERY_JOURNAL_RECEIPT_SUFFIX,
+    RECOVERY_JOURNAL_VERSION,
 };
 use crate::tools::local_file_tool::LocalFileTool;
 
@@ -292,6 +293,14 @@ impl RecoveryJournal {
         revision: u64,
     ) -> Result<Self, JournalError> {
         let (data_path, receipt_path) = Self::generation_paths(root, revision);
+        for path in [&data_path, &receipt_path] {
+            if !std::fs::symlink_metadata(path)
+                .map_err(|_| JournalError::ReadFailed)?
+                .is_file()
+            {
+                return Err(JournalError::ReadFailed);
+            }
+        }
         let bytes = LocalFileTool::read(&receipt_path, MAX_RECOVERY_JOURNAL_RECEIPT_BYTES)
             .map_err(|_| JournalError::ReadFailed)?;
         let receipt: JournalReceipt =
@@ -306,6 +315,48 @@ impl RecoveryJournal {
             return Err(JournalError::HeadMismatch);
         }
         Self::load_verified(&data_path, anchor, &receipt.head)
+    }
+
+    // Include data-only generations so the caller can report a newer
+    // incomplete revision. Do not recurse, delete or follow directory links.
+    pub fn generation_revisions(root: &Path) -> Result<Vec<u64>, JournalError> {
+        if !std::fs::symlink_metadata(root)
+            .map_err(|_| JournalError::ReadFailed)?
+            .is_dir()
+        {
+            return Err(JournalError::ReadFailed);
+        }
+        let mut revisions = Vec::new();
+        for (index, entry) in std::fs::read_dir(root)
+            .map_err(|_| JournalError::ReadFailed)?
+            .enumerate()
+        {
+            if index >= MAX_RECOVERY_JOURNAL_SCAN_ENTRIES {
+                return Err(JournalError::LimitExceeded);
+            }
+            let entry = entry.map_err(|_| JournalError::ReadFailed)?;
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else {
+                continue;
+            };
+            let Some(stem) = name.strip_prefix(RECOVERY_JOURNAL_GENERATION_PREFIX) else {
+                continue;
+            };
+            let Some(number) = stem
+                .strip_suffix(RECOVERY_JOURNAL_DATA_SUFFIX)
+                .or_else(|| stem.strip_suffix(RECOVERY_JOURNAL_RECEIPT_SUFFIX))
+            else {
+                continue;
+            };
+            if let Ok(revision) = number.parse::<u64>()
+                && revision.to_string() == number
+            {
+                revisions.push(revision);
+            }
+        }
+        revisions.sort_unstable_by(|left, right| right.cmp(left));
+        revisions.dedup();
+        Ok(revisions)
     }
 
     // Require two newer verified descendants before retiring a generation.

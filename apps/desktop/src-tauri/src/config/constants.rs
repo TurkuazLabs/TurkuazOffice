@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/config/constants.rs
 // # 📌 Amac: Desktop Rust shell error code ve state sabitlerini merkezi tutar
 // # 📌 Modul - FileType: Config - Rust
-// # Version: 0.8.8
+// # Version: 0.8.9
 // # Aciklama: Writer, Sheet, storage, recovery ve Service katmanlarinda magic string kullanilmasini engeller
 // Bagimli Oldugu Katman: Config
 
@@ -99,6 +99,9 @@ pub const RECOVERY_JOURNAL_DATA_SUFFIX: &str = ".data.yml";
 pub const RECOVERY_JOURNAL_RECEIPT_SUFFIX: &str = ".head.yml";
 pub const RECOVERY_JOURNAL_LOCK_FILE: &str = "journal.lock";
 pub const RECOVERY_JOURNAL_CHECKPOINT_FILE: &str = "checkpoint.tko";
+pub const MAX_RECOVERY_JOURNAL_SCAN_ENTRIES: usize = 1024;
+pub const MAX_RECOVERY_JOURNAL_DISCOVERY_ATTEMPTS: usize = 8;
+pub const MAX_RECOVERY_JOURNAL_SEGMENTS: usize = 16;
 pub const RECOVERY_JOURNAL_PARAGRAPH_PREFIX: &str = "paragraph-v1\n";
 pub const RECOVERY_JOURNAL_RUN_TEXT_PREFIX: &str = "run-text-v1\n";
 pub const RECOVERY_JOURNAL_BLOCK_PREFIX: &str = "paragraph-splice-v1\n";

@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/tests/writer_desktop_service_tests.rs
 // # 📌 Amac: Desktop Writer Service input-to-domain command koprusunu regression testleriyle dogrular
 // # 📌 Modul - FileType: Test - Rust
-// # Version: 0.2.5
+// # Version: 0.2.6
 // # Aciklama: Editor commandlari ile local TKO save/open ve error contractlarini Tauri runtime olmadan test eder
 // Bagimli Oldugu Katman: Service
 
@@ -135,6 +135,12 @@ fn persistent_live_journal_reopens_without_autosave_and_preserves_failed_edit_fa
     assert_eq!(view.revision, split.revision);
     let previous = LiveWriterJournal::reopen_generation(&segment, &first).expect("prior head");
     assert_eq!(previous.revision, edited.revision);
+    let candidate = LiveWriterJournal::discover_segment(&segment)
+        .expect("discover")
+        .expect("changed generation");
+    assert_eq!(candidate.head, head);
+    assert_eq!(candidate.highest_seen_revision, head.revision);
+    assert_eq!(candidate.document_id, split.id);
 
     // Reusing the same persistent path must not overwrite the old segment.
     let mut service = WriterDesktopService::with_recovery_root(snapshots)
@@ -154,6 +160,48 @@ fn persistent_live_journal_reopens_without_autosave_and_preserves_failed_edit_fa
         .create_recovery_snapshot(&changed.id, None, 0)
         .expect("normal recovery remains available");
     drop(service);
+
+    use turkuaz_office_desktop_lib::config::constants::{
+        RECOVERY_JOURNAL_CHECKPOINT_FILE, RECOVERY_JOURNAL_DATA_SUFFIX,
+        RECOVERY_JOURNAL_GENERATION_PREFIX, RECOVERY_JOURNAL_RECEIPT_SUFFIX,
+    };
+    let incomplete = head.revision + 1;
+    std::fs::write(
+        segment.join(format!(
+            "{RECOVERY_JOURNAL_GENERATION_PREFIX}{incomplete}{RECOVERY_JOURNAL_DATA_SUFFIX}"
+        )),
+        b"incomplete",
+    )
+    .expect("interrupted generation");
+    let candidate = LiveWriterJournal::discover_segment(&segment)
+        .expect("fallback scan")
+        .expect("latest complete generation");
+    assert_eq!(candidate.head, head);
+    assert_eq!(candidate.highest_seen_revision, incomplete);
+    std::fs::write(
+        segment.join(format!(
+            "{RECOVERY_JOURNAL_GENERATION_PREFIX}{}{RECOVERY_JOURNAL_RECEIPT_SUFFIX}",
+            head.revision
+        )),
+        b"corrupt",
+    )
+    .expect("damaged latest receipt");
+    let candidate = LiveWriterJournal::discover_segment(&segment)
+        .expect("fallback scan")
+        .expect("previous valid generation");
+    assert_eq!(candidate.head, first);
+    assert_eq!(candidate.highest_seen_revision, incomplete);
+
+    let broken = root.join("broken");
+    std::fs::create_dir(&broken).expect("broken segment");
+    std::fs::write(broken.join(RECOVERY_JOURNAL_CHECKPOINT_FILE), b"bad").expect("bad checkpoint");
+    let discovered = LiveWriterJournal::discover_segments(&root).expect("scan parent");
+    assert_eq!(discovered.len(), 2);
+    assert!(discovered[0].result.is_err());
+    assert_eq!(
+        discovered[1].result.as_ref().expect("valid"),
+        &Some(candidate)
+    );
     std::fs::remove_dir_all(root).expect("cleanup");
 }
 
