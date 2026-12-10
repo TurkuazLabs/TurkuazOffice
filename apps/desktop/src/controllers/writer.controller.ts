@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/controllers/writer.controller.ts
 // # 📌 Amac: Writer View requestlerini alip yalnizca WriterSessionService cagirir
 // # 📌 Modul - FileType: Controller - TypeScript
-// # Version: 0.2.1
+// # Version: 0.2.2
 // # Aciklama: File, recovery, DOCX, print, IME, clipboard, selection, typography, paragraph ve history requestleri icin ince Controller siniridir
 // Bagimli Oldugu Katman: Controller -> Service
 
@@ -22,6 +22,7 @@ import type {
   WriterSelectionView,
   WriterStyledRunInputView,
   WriterPendingSplitInput,
+  WriterRecoveryDraft,
   WriterTextAlignmentView,
   WriterTemplateView,
 } from "../views/writer-types";
@@ -54,6 +55,13 @@ export class WriterController {
 
   public initializeSession(): Promise<void> {
     return this.service.initializeSession();
+  }
+
+  public registerRecoveryDraftFlusher(
+    editor: HTMLElement,
+    flush: () => WriterRecoveryDraft | null,
+  ): () => void {
+    return this.service.registerRecoveryDraftFlusher(editor, flush);
   }
 
   public autosaveRecovery(): Promise<void> {

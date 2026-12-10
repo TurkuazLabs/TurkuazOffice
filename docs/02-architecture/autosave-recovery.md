@@ -1,10 +1,12 @@
-# 📄 Dosya Yolu: E:/Projects/TurkuazOffice/docs/02-architecture/autosave-recovery.md
-# 📌 Amac: Autosave, crash recovery ve session restore davranislarini tanimlar
-# 📌 Modul - FileType: Docs - Markdown
-# Version: 0.2.0
-# Aciklama: Kayip veri riskini azaltan recovery state machine ve retention sinirini tanimlar
+<!--
+📄 Dosya Yolu: REPO_ROOT/docs/02-architecture/autosave-recovery.md
+📌 Amac: Autosave, crash recovery ve session restore davranislarini tanimlar
+📌 Modul - FileType: Docs - Markdown
+Version: 0.2.1
+Aciklama: Kayip veri riskini azaltan recovery state machine ve retention sinirini tanimlar
 
 Bagimli Oldugu Katman: Documentation
+-->
 
 # Autosave ve Recovery
 
@@ -52,4 +54,6 @@ Session restore, acik tab listesi ve unsaved state referanslarini tutabilir; bel
 - Startup scan bos document yaratmadan once calisir.
 - Kullanici Recover, Compare veya Discard karari verir.
 - Explicit Save ayni document recovery snapshotlarini temizler.
-- IME composition'i bozmayacak sekilde autosave DOM'u zorla flush etmez; canonical Rust snapshot alir.
+- Autosave aktif mounted editor'un gercek pending debounce'ini normal commit yoluyla kuyruga alir (typing group korunur); sonra canonical Rust snapshot alir.
+- IME composition veya pending structural mutation zorla flush edilmez. Basarisiz draft commit recovery error olarak raporlanir; disk snapshot yalniz acknowledged revision'i kapsar.
+- Interval oncesi crash ve tamamlanmamis IME icin kalici koruma henuz kanitlanmadi.

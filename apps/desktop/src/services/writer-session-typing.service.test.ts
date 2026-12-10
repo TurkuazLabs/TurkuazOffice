@@ -477,6 +477,46 @@ describe("WriterSessionService live typing synchronization", () => {
     expect(repository.document()?.plainText).toBe("different");
   });
 
+  it.each([false, true])("flushes the mounted debounce before recovery and reports a failed draft=%s", async (failWrite) => {
+    const repository = new WriterSessionRepository();
+    repository.setNewDocument(document(0, "a"));
+    const editor = { dataset: { writerParagraphId: "p1" } } as unknown as HTMLElement;
+    const replaceParagraphText = failWrite
+      ? vi.fn().mockRejectedValue(new Error("write failed"))
+      : vi.fn().mockResolvedValue(document(1, "aç🙂"));
+    const createRecoverySnapshot = vi.fn().mockResolvedValue({
+      snapshotId: "snapshot-1", documentId: "writer-typing-test", title: "Typing",
+      sourcePath: null, persistedRevision: 0, recoveryRevision: 1, createdAtUnixMs: 1,
+    });
+    const service = new WriterSessionService(
+      repository, { replaceParagraphText, createRecoverySnapshot } as never, new TextOffsetTool(),
+      { activeWriterParagraph: vi.fn().mockReturnValue(editor),
+        plainText: vi.fn().mockReturnValue("aç🙂"), readParagraphSelection: vi.fn().mockReturnValue(null) } as never,
+      {} as never, {} as never, {} as never,
+      { pageLayout: vi.fn().mockReturnValue(null), resolveDocumentFonts: vi.fn().mockReturnValue([]) } as never,
+      {} as never,
+    );
+    const flush = vi.fn().mockImplementationOnce(() => {
+      void service.commitParagraphFromEditor("p1", editor, "word-group");
+      return { paragraphId: "p1", text: "aç🙂" };
+    }).mockReturnValue(null);
+    const unregister = service.registerRecoveryDraftFlusher(editor, flush);
+    await Promise.all([service.autosaveRecovery(), service.autosaveRecovery()]);
+    expect(replaceParagraphText).toHaveBeenCalledExactlyOnceWith("writer-typing-test", "p1", "aç🙂", null, "word-group");
+    if (failWrite) {
+      expect(createRecoverySnapshot).not.toHaveBeenCalled();
+      expect(repository.recoveryRevision()).toBeNull();
+      expect(repository.recoveryErrorCode()).not.toBeNull();
+    } else {
+      expect(createRecoverySnapshot).toHaveBeenCalledExactlyOnceWith("writer-typing-test", null, 0);
+      expect(repository.recoveryRevision()).toBe(1);
+      expect(repository.recoveryErrorCode()).toBeNull();
+    }
+    unregister();
+    await service.autosaveRecovery();
+    expect(flush).toHaveBeenCalledTimes(2);
+  });
+
   it.each([false, true])("checks autosave after the first queued edit (write fails=%s)", async (failWrite) => {
     const repository = new WriterSessionRepository();
     repository.setNewDocument(document(0, "a"));

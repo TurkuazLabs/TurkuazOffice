@@ -43,6 +43,49 @@ afterEach(() => {
 });
 
 describe("WriterParagraphEditor keyboard navigation", () => {
+  it("flushes a scheduled ordinary input once for recovery without committing an active IME composition", async () => {
+    vi.useFakeTimers();
+    try {
+      let flush!: () => { paragraphId: string; text: string } | null;
+      const unregister = vi.fn();
+      const commitParagraphFromEditor = vi.fn().mockResolvedValue(undefined);
+      const controller = {
+        registerRecoveryDraftFlusher: vi.fn((_editor: HTMLElement, callback: typeof flush) => {
+          flush = callback;
+          return unregister;
+        }),
+        restoreSelection: vi.fn(), captureSelection: vi.fn(), clearTypingStyle: vi.fn(),
+        commitParagraphFromEditor,
+      } as never;
+      const root = document.createElement("div");
+      document.body.append(root);
+      dispose = render(() => (
+        <WriterParagraphEditor paragraph={PARAGRAPH} controller={controller}
+          language={new LanguageService("tr-TR")} canMergeWithPrevious={false}
+          readOnly={false} renderScale={1} fontResolutions={[]} />
+      ), root);
+      const editor = root.querySelector<HTMLDivElement>(".writer-paragraph")!;
+      editor.focus();
+      await Promise.resolve();
+      editor.querySelector("span")!.textContent = "abcç";
+      editor.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: "ç" }));
+      expect(flush()).toEqual({ paragraphId: "p1", text: "abcç" });
+      expect(commitParagraphFromEditor).toHaveBeenCalledTimes(1);
+      expect(flush()).toBeNull();
+      vi.advanceTimersByTime(180);
+      expect(commitParagraphFromEditor).toHaveBeenCalledTimes(1);
+      editor.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      editor.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertCompositionText", data: "日", isComposing: true }));
+      expect(flush()).toBeNull();
+      expect(commitParagraphFromEditor).toHaveBeenCalledTimes(1);
+      dispose?.();
+      dispose = null;
+      expect(unregister).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("does not re-commit stale paragraph DOM when split focus causes blur", async () => {
     let resolveSplit!: () => void;
     const splitPromise = new Promise<void>((resolve) => {
@@ -52,6 +95,7 @@ describe("WriterParagraphEditor keyboard navigation", () => {
     const commitParagraphFromEditor = vi.fn().mockResolvedValue(undefined);
 
     const controller = {
+      registerRecoveryDraftFlusher: vi.fn().mockReturnValue(() => undefined),
       restoreSelection: vi.fn().mockReturnValue(false),
       captureSelection: vi.fn().mockReturnValue(null),
       clearTypingStyle: vi.fn(),
@@ -136,6 +180,7 @@ describe("WriterParagraphEditor keyboard navigation", () => {
     let resolveSplit!: () => void;
     const splitPromise = new Promise<void>((resolve) => { resolveSplit = resolve; });
     const controller = {
+      registerRecoveryDraftFlusher: vi.fn().mockReturnValue(() => undefined),
       restoreSelection: vi.fn(),
       captureSelection: vi.fn(),
       clearTypingStyle: vi.fn(),
@@ -167,6 +212,7 @@ describe("WriterParagraphEditor keyboard navigation", () => {
     const restoreSelection = vi.fn().mockReturnValue(true);
     const commitParagraphFromEditor = vi.fn().mockResolvedValue(undefined);
     const controller = {
+      registerRecoveryDraftFlusher: vi.fn().mockReturnValue(() => undefined),
       restoreSelection,
       captureSelection: vi.fn(),
       clearTypingStyle: vi.fn(),
@@ -202,6 +248,7 @@ describe("WriterParagraphEditor keyboard navigation", () => {
     try {
       const commitParagraphFromEditor = vi.fn().mockResolvedValue(undefined);
       const controller = {
+        registerRecoveryDraftFlusher: vi.fn().mockReturnValue(() => undefined),
         restoreSelection: vi.fn(),
         captureSelection: vi.fn(),
         clearTypingStyle: vi.fn(),
@@ -242,6 +289,7 @@ describe("WriterParagraphEditor keyboard navigation", () => {
   it("keeps newer live DOM text when an older paragraph snapshot arrives", async () => {
     const [paragraph, setParagraph] = createSignal<WriterParagraphView>(PARAGRAPH);
     const controller = {
+      registerRecoveryDraftFlusher: vi.fn().mockReturnValue(() => undefined),
       restoreSelection: vi.fn().mockReturnValue(true),
       captureSelection: vi.fn().mockReturnValue(null),
       clearTypingStyle: vi.fn(),
@@ -297,6 +345,7 @@ describe("WriterParagraphEditor keyboard navigation", () => {
   it("resets cached runs when the reused paragraph component receives a new paragraph id", async () => {
     const [paragraph, setParagraph] = createSignal<WriterParagraphView>(PARAGRAPH);
     const controller = {
+      registerRecoveryDraftFlusher: vi.fn().mockReturnValue(() => undefined),
       restoreSelection: vi.fn().mockReturnValue(false),
       captureSelection: vi.fn().mockReturnValue(null),
       clearTypingStyle: vi.fn(),
@@ -354,6 +403,7 @@ describe("WriterParagraphEditor keyboard navigation", () => {
     let resolveSplit!: () => void;
     const splitPromise = new Promise<void>((resolve) => { resolveSplit = resolve; });
     const controller = {
+      registerRecoveryDraftFlusher: vi.fn().mockReturnValue(() => undefined),
       restoreSelection: vi.fn().mockReturnValue(false),
       captureSelection: vi.fn().mockReturnValue(null),
       clearTypingStyle: vi.fn(),
@@ -405,6 +455,7 @@ describe("WriterParagraphEditor keyboard navigation", () => {
   it("delegates ArrowDown paragraph-boundary navigation and prevents native movement when handled", () => {
     const moveCaretVerticallyFromEditor = vi.fn().mockReturnValue(true);
     const controller = {
+      registerRecoveryDraftFlusher: vi.fn().mockReturnValue(() => undefined),
       restoreSelection: vi.fn().mockReturnValue(false),
       captureSelection: vi.fn().mockReturnValue(null),
       clearTypingStyle: vi.fn(),

@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/services/writer-session.service.ts
 // # 📌 Amac: Desktop Writer oturum, selection, typing-style ve typography is akisini koordine eder
 // # 📌 Modul - FileType: Service - TypeScript
-// # Version: 0.2.7
+// # Version: 0.2.8
 // # Aciklama: DOM, Repo, dialog, print, DOCX ve Tauri Tool uzerinden edit, import/export, Open/Save, preview, autosave recovery, dirty guard ve history kurallarini yurutur
 // Bagimli Oldugu Katman: Service -> Repo -> Tool
 
@@ -36,6 +36,7 @@ import type {
   WriterFormatStateView,
   WriterParagraphView,
   WriterPendingSplitInput,
+  WriterRecoveryDraft,
   WriterSelectionView,
   WriterStyledRunInputView,
   WriterTextAlignmentView,
@@ -57,6 +58,7 @@ export class WriterSessionService {
   private readonly pendingEditorSplits = new WeakMap<HTMLElement, Promise<void>>();
   private readonly pendingRangeTyping = new WeakMap<HTMLElement, Promise<void>>();
   private pendingHistoryRequests = 0;
+  private readonly recoveryDraftFlushers = new Map<HTMLElement, () => WriterRecoveryDraft | null>();
 
   public constructor(
     private readonly repository: WriterSessionRepository,
@@ -95,24 +97,47 @@ export class WriterSessionService {
     await this.createDocument();
   }
 
+  public registerRecoveryDraftFlusher(
+    editor: HTMLElement,
+    flush: () => WriterRecoveryDraft | null,
+  ): () => void {
+    this.recoveryDraftFlushers.set(editor, flush);
+    return () => {
+      if (this.recoveryDraftFlushers.get(editor) === flush) {
+        this.recoveryDraftFlushers.delete(editor);
+      }
+    };
+  }
+
   public async autosaveRecovery(): Promise<void> {
     const expectedDocumentId = this.repository.document()?.id;
     if (expectedDocumentId === undefined) {
       return;
     }
 
+    // Only the mounted editor can identify a genuine pending debounce.
+    // Its normal commit path enqueues synchronously before the snapshot.
+    // Never infer a draft from stale DOM after a structural command.
+    const active = this.recoveryDraftFlushers.size === 0
+      ? null : this.domSelectionTool.activeWriterParagraph();
+    const draft = active !== null && !this.isReadOnly() &&
+      !this.pendingEditorSplits.has(active) && !this.pendingRangeTyping.has(active) &&
+      this.pendingHistoryRequests === 0
+      ? this.recoveryDraftFlushers.get(active)?.() ?? null : null;
+
     // Check dirty/recovery state after queued edits finish, not before.
-    // An in-flight first edit may not have updated the canonical revision yet.
     await this.enqueue(async () => {
       const current = this.repository.document();
       const baseline = this.repository.savedRevision();
-      if (
-        current === null ||
-        current.id !== expectedDocumentId ||
-        baseline === null ||
-        !this.repository.dirty() ||
-        current.revision === this.repository.recoveryRevision()
-      ) {
+      if (current === null || current.id !== expectedDocumentId || baseline === null) {
+        return;
+      }
+      const draftUnacknowledged = draft !== null &&
+        current.paragraphs.find((paragraph) => paragraph.id === draft.paragraphId)?.plainText !== draft.text;
+      if (!this.repository.dirty() || current.revision === this.repository.recoveryRevision()) {
+        if (draftUnacknowledged) {
+          this.repository.setRecoveryError(ERROR_CODES.unknown);
+        }
         return;
       }
       try {
@@ -126,6 +151,11 @@ export class WriterSessionService {
           this.repository.savedRevision() === baseline
         ) {
           this.repository.markRecovery(snapshot);
+          if (draftUnacknowledged) {
+            // The snapshot still protects prior acknowledged edits, but
+            // must not be represented as protecting the failed DOM draft.
+            this.repository.setRecoveryError(ERROR_CODES.unknown);
+          }
         }
       } catch (error: unknown) {
         this.repository.setRecoveryError(this.errorCode(error));

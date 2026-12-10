@@ -1,11 +1,11 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/views/writer-paragraph.tsx
 // # 📌 Amac: Writer paragraph runlarini IME-aware contenteditable rich-text yuzeyinde render eder
 // # 📌 Modul - FileType: View - TSX
-// # Version: 0.2.5
+// # Version: 0.2.6
 // # Aciklama: Typography, paragraph alignment, clipboard, DOM input ve selection eventlerini Controller'a aktarir
 // Bagimli Oldugu Katman: View -> Controller -> Language
 
-import { createEffect, createSignal, Index, onCleanup, Show, type Accessor } from "solid-js";
+import { createEffect, createSignal, Index, onCleanup, onMount, Show, type Accessor } from "solid-js";
 
 import { WRITER_PARAGRAPH_MARKER_VALUE } from "../config/dom-contract";
 import { CARET_NAVIGATION_KEYS, KEYBOARD_KEYS } from "../config/keyboard";
@@ -117,6 +117,19 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
       void props.controller.commitParagraphFromEditor(props.paragraph.id, editor, typingGroup);
     }
   };
+
+  onMount(() => {
+    const unregister = props.controller.registerRecoveryDraftFlusher(editor, () => {
+      if (disposed || props.readOnly || isComposing() || splitPending ||
+          timer === undefined || renderedParagraphId !== props.paragraph.id) {
+        return null;
+      }
+      const draft = { paragraphId: props.paragraph.id, text: editor.textContent ?? "" };
+      commitNow();
+      return draft;
+    });
+    onCleanup(unregister);
+  });
 
   const scheduleCommit = () => {
     clearPendingCommit();

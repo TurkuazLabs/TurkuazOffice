@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.0
+Version: 0.2.1
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -31,7 +31,10 @@ Bagimli Oldugu Katman: Test
 - Ilk native edit beklerken tetiklenen autosave, mutation queue sonrasi dirty/revision kontrolu yapar.
 - Basarisiz ilk edit snapshot uretmez; ayni revision icin kuyruktaki iki tick tek snapshot uretir.
 - Belge degisirse onceki tick yeni belgeye uygulanmaz.
-- Acik P0: DOM debounce icindeki henuz kuyruga girmemis metin ve IME girdisi icin crash recovery kaniti gerekli; kuyruk duzeltmesi bu riski kapatmaz.
+- Aktif mounted editor pending debounce'u varsa autosave once ayni typing group ile normal commit kuyruguna alir; duplicate tick timer'i tekrar commit etmez.
+- Basarisiz draft commit recovery error olarak gorunur; varsa onceki dirty canonical revision snapshot'i korunur.
+- IME composition, pending split ve history sirasinda zorla DOM commit edilmez; unmount kayit temizligi test edilir.
+- Acik P0: IME tamamlanmamis metin, commit failure retry, interval oncesi process crash ve gercek Windows restart kabul testi.
 - Explicit New/Open discard karari sonrasi mevcut document recovery temizligi istenir.
 
 ## Runtime
