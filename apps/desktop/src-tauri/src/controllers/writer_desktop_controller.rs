@@ -361,21 +361,29 @@ pub fn writer_replace_range_with_styled_runs(
         .lock()
         .map_err(|_| DesktopErrorDto::new(ERROR_STATE_LOCK))?;
     if let Some(end_id) = end_paragraph_id {
-        if !runs.is_empty() || multiline.unwrap_or(false) {
-            return Err(DesktopErrorDto::new(
-                crate::config::constants::ERROR_INVALID_REPLACE_BATCH,
-            ));
-        }
         let revision = expected_revision.ok_or_else(|| {
             DesktopErrorDto::new(crate::config::constants::ERROR_DOCUMENT_REVISION_CONFLICT)
         })?;
+        if runs.is_empty() {
+            return service
+                .delete_cross_paragraph_range_checked(
+                    &document_id,
+                    &paragraph_id,
+                    start_offset,
+                    &end_id,
+                    end_offset,
+                    revision,
+                )
+                .map(WriterDocumentDto::from);
+        }
         return service
-            .delete_cross_paragraph_range_checked(
+            .replace_cross_paragraph_range_checked(
                 &document_id,
                 &paragraph_id,
                 start_offset,
                 &end_id,
                 end_offset,
+                runs.into_iter().map(Into::into).collect(),
                 revision,
             )
             .map(WriterDocumentDto::from);

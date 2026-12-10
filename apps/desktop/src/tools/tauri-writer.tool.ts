@@ -203,6 +203,26 @@ export class TauriWriterTool {
     });
   }
 
+  public replaceCrossParagraphRange(
+    documentId: string,
+    startParagraphId: string,
+    startOffset: number,
+    endParagraphId: string,
+    endOffset: number,
+    runs: readonly WriterStyledRunInputView[],
+    expectedRevision: number,
+  ): Promise<WriterDocumentView> {
+    return invoke<WriterDocumentView>(IPC_COMMANDS.writerReplaceRangeWithStyledRuns, {
+      documentId,
+      paragraphId: startParagraphId,
+      startOffset,
+      endParagraphId,
+      endOffset,
+      runs,
+      expectedRevision,
+    });
+  }
+
   public replaceAllRanges(
     documentId: string,
     expectedRevision: number,

@@ -58,8 +58,9 @@ Bu matrix atomic canonical mutation dilimini kapsar. OS clipboard event, sanitiz
 | Cross-paragraph stale draft | Dirty DOM veya degisen revision ile silme uygulanmaz; browser default cut/delete engellenir |
 | Ctrl+A / Meta+A | Aktif Writer page'deki tum render edilmis paragraph ID sirasi canonical read model ile eslesirse yalniz metin secilir; diger UI ve form alanlari korunur |
 | Ctrl+A context | IME, AltGr, preview, recovery ve pending split kapsaminda Writer action calismaz |
-| Cross-paragraph native beforeinput | Cancelable browser edit ve Enter, canonical replace destegi tamamlanana kadar engellenir; cut/delete mevcut native komutu kullanir |
-| Acik | Cross-paragraph paste/typing replacement, Shift navigation, noncancelable IME input, bekleyen native islem sirasinda yeni typing ve gercek WebView2 kabul testi henuz tamamlanmadi |
+| Cross-paragraph paste | Text/rich runs canonical DeleteRange + styled insert + paragraph split batch'inde tek revision ve undo ile uygulanir; secim disi suffix ve stiller korunur |
+| Cross-paragraph native beforeinput | Cancelable browser edit ve Enter, typing replacement destegi tamamlanana kadar engellenir; paste/cut/delete native komut kullanir |
+| Acik | Cross-paragraph typing replacement, Shift navigation, image replacement, noncancelable IME input, bekleyen native islem sirasinda yeni typing ve gercek WebView2 kabul testi henuz tamamlanmadi |
 
 | Asiri derin veya cok node'lu HTML | HTML representation reddedilir, plain text varsa fallback edilir |
 | Font family icinde HTML entity/metacharacter | Copy HTML serializer CSS ve HTML baglaminda escape eder |

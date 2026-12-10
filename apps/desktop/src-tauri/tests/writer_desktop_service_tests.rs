@@ -177,6 +177,83 @@ fn deletion_and_structural_edit_break_typing_history_groups() {
 }
 
 #[test]
+fn cross_paragraph_replace_preserves_unicode_suffix_and_atomic_history() {
+    let mut service = WriterDesktopService::new();
+    let original = service.create_document();
+    let paragraph_id = original.paragraphs[0].id.clone();
+    let seeded = service
+        .replace_range_with_paragraphs_checked(
+            &original.id,
+            &paragraph_id,
+            0,
+            0,
+            vec![StyledTextRun {
+                text: "A🙂\n\nçZ".to_owned(),
+                style: CharacterStyle::default(),
+            }],
+            Some(original.revision),
+        )
+        .expect("three paragraphs");
+    let last_id = seeded.paragraphs[2].id.clone();
+    let rejected = service.replace_cross_paragraph_range_checked(
+        &seeded.id,
+        &paragraph_id,
+        1,
+        &last_id,
+        1,
+        vec![StyledTextRun {
+            text: "invalid".to_owned(),
+            style: CharacterStyle {
+                font_size_half_points: 0,
+                ..CharacterStyle::default()
+            },
+        }],
+        seeded.revision,
+    );
+    assert!(rejected.is_err());
+    let unchanged = service.document(&seeded.id).expect("unchanged document");
+    assert_eq!(unchanged.plain_text, seeded.plain_text);
+    assert_eq!(unchanged.revision, seeded.revision);
+    let replaced = service
+        .replace_cross_paragraph_range_checked(
+            &seeded.id,
+            &paragraph_id,
+            1,
+            &last_id,
+            1,
+            vec![StyledTextRun {
+                text: "x\n🙂".to_owned(),
+                style: CharacterStyle {
+                    bold: true,
+                    ..CharacterStyle::default()
+                },
+            }],
+            seeded.revision,
+        )
+        .expect("atomic replace");
+    assert_eq!(replaced.paragraphs.len(), 2);
+    assert_eq!(replaced.paragraphs[0].plain_text, "Ax");
+    assert_eq!(replaced.paragraphs[1].plain_text, "🙂Z");
+    assert_eq!(replaced.revision, seeded.revision + 1);
+    assert!(
+        replaced.paragraphs[1]
+            .runs
+            .iter()
+            .any(|run| run.text == "🙂" && run.style.bold)
+    );
+    assert!(
+        replaced.paragraphs[1]
+            .runs
+            .iter()
+            .any(|run| run.text == "Z" && !run.style.bold)
+    );
+    let restored = service.undo(&replaced.id).expect("one undo");
+    assert_eq!(restored.plain_text, seeded.plain_text);
+    let redone = service.redo(&restored.id).expect("one redo");
+    assert_eq!(redone.plain_text, replaced.plain_text);
+}
+
+#[test]
 fn cross_paragraph_delete_preserves_suffix_and_one_step_history() {
     let mut service = WriterDesktopService::new();
     let original = service.create_document();

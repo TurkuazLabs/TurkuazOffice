@@ -479,6 +479,13 @@ export class WriterSessionService {
   public deleteCrossParagraphSelection(
     slices: readonly WriterClipboardSelectionSlice[],
   ): Promise<void> {
+    return this.replaceCrossParagraphSelection(slices, []);
+  }
+
+  public replaceCrossParagraphSelection(
+    slices: readonly WriterClipboardSelectionSlice[],
+    runs: readonly WriterStyledRunInputView[],
+  ): Promise<void> {
     const initial = this.repository.document();
     const first = slices[0];
     const last = slices.at(-1);
@@ -506,14 +513,31 @@ export class WriterSessionService {
         return;
       }
       const activeBefore = this.domSelectionTool.activeWriterParagraph();
-      const changed = await this.run(() => this.writerTool.deleteCrossParagraphRange(
-        current.id, first.paragraphId, first.startOffset, last.paragraphId, last.endOffset, current.revision,
-      ));
-      if (changed) {
+      if (activeBefore !== null && this.pendingEditorSplits.has(activeBefore)) {
+        this.repository.setError(ERROR_CODES.unknown);
+        return;
+      }
+      const lines = runs.map((run) => run.text).join("").split("\n");
+      const result = await this.runDocument(() => runs.length === 0
+        ? this.writerTool.deleteCrossParagraphRange(
+            current.id, first.paragraphId, first.startOffset, last.paragraphId, last.endOffset, current.revision,
+          )
+        : this.writerTool.replaceCrossParagraphRange(
+            current.id, first.paragraphId, first.startOffset, last.paragraphId, last.endOffset, runs, current.revision,
+          ));
+      if (result !== null) {
+        const firstIndex = result.paragraphs.findIndex((paragraph) => paragraph.id === first.paragraphId);
+        const target = firstIndex < 0 ? undefined : result.paragraphs[firstIndex + lines.length - 1];
+        if (target === undefined) {
+          this.repository.setError(ERROR_CODES.unknown);
+          return;
+        }
+        const caretOffset = (lines.length === 1 ? first.startOffset : 0) +
+          this.textOffsetTool.logicalLength(lines.at(-1) ?? "");
         const nextSelection = {
-          paragraphId: first.paragraphId,
-          startOffset: first.startOffset,
-          endOffset: first.startOffset,
+          paragraphId: target.id,
+          startOffset: caretOffset,
+          endOffset: caretOffset,
         };
         this.repository.setSelection(nextSelection);
         this.repository.setTypingStyle(null);

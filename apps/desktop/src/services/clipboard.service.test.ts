@@ -205,6 +205,29 @@ describe("ClipboardService", () => {
     }
   });
 
+  it("routes rich paste over a cross-paragraph selection", () => {
+    const slices = [
+      { paragraphId: PARAGRAPH_ID, liveText: "AB", startOffset: 1, endOffset: 2 },
+      { paragraphId: "p2", liveText: "çZ", startOffset: 0, endOffset: 1 },
+    ];
+    const replaceCrossParagraphSelection = vi.fn(async () => undefined);
+    const clipboardMock = clipboard(transfer({ internalFragment: internalFragment("x\n🙂") }));
+    const service = new ClipboardService(
+      repository(),
+      {
+        ...session(0, 0, vi.fn()),
+        readCrossParagraphSelection: vi.fn(() => slices),
+        replaceCrossParagraphSelection,
+      } as unknown as WriterSessionService,
+      clipboardMock as unknown as ClipboardTool, {} as ClipboardDomTool,
+    );
+    expect(service.pasteCrossParagraphSelection({} as ClipboardEvent)).toBe(true);
+    expect(clipboardMock.consume).toHaveBeenCalledOnce();
+    expect(replaceCrossParagraphSelection).toHaveBeenCalledWith(slices, [
+      { text: "x\n🙂", style: INTERNAL_STYLE },
+    ]);
+  });
+
   it("internal MIME has paste priority", async () => {
     const replace = vi.fn(async () => undefined);
     const clipboardMock = clipboard(

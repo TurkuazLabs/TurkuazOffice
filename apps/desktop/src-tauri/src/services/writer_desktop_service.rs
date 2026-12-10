@@ -527,6 +527,28 @@ impl WriterDesktopService {
         end_offset: usize,
         expected_revision: u64,
     ) -> Result<WriterDocumentView, DesktopErrorDto> {
+        self.replace_cross_paragraph_range_checked(
+            document_id,
+            start_paragraph_id,
+            start_offset,
+            end_paragraph_id,
+            end_offset,
+            Vec::new(),
+            expected_revision,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn replace_cross_paragraph_range_checked(
+        &mut self,
+        document_id: &str,
+        start_paragraph_id: &str,
+        start_offset: usize,
+        end_paragraph_id: &str,
+        end_offset: usize,
+        runs: Vec<StyledTextRun>,
+        expected_revision: u64,
+    ) -> Result<WriterDocumentView, DesktopErrorDto> {
         self.file_session_service
             .ensure_writable(document_id)
             .map_err(DesktopErrorDto::from)?;
@@ -551,8 +573,23 @@ impl WriterDesktopService {
             anchor: Self::position_at_offset(&current.paragraphs[start], start_offset)?,
             focus: Self::position_at_offset(&current.paragraphs[end], end_offset)?,
         };
+        // DeleteRange preserves the start run ID and the start offset.
+        // The following insertion therefore targets the surviving anchor.
+        let insertion = TextRange {
+            anchor: range.anchor.clone(),
+            focus: range.anchor.clone(),
+        };
+        let (flattened, offsets) = Self::flatten_paragraph_runs(runs, start_offset)?;
+        let mut commands = vec![WriterCommand::DeleteRange { range }];
+        if !flattened.is_empty() {
+            commands.push(WriterCommand::ReplaceRangeWithStyledRuns {
+                range: insertion,
+                runs: flattened,
+            });
+        }
+        Self::append_paragraph_splits(&mut commands, start_paragraph_id, offsets);
         self.controller
-            .execute(document_id, WriterCommand::DeleteRange { range })
+            .execute_batch(document_id, &commands)
             .map_err(DesktopErrorDto::from)
     }
 
@@ -584,6 +621,34 @@ impl WriterDesktopService {
             anchor: Self::position_at_offset(paragraph, start_offset)?,
             focus: Self::position_at_offset(paragraph, end_offset)?,
         };
+        let (flattened, offsets) = Self::flatten_paragraph_runs(runs, start_offset)?;
+        if offsets.is_empty() {
+            return self.replace_range_with_styled_runs_checked(
+                document_id,
+                paragraph_id,
+                start_offset,
+                end_offset,
+                flattened,
+                expected_revision,
+            );
+        }
+        let mut commands = Vec::new();
+        if start_offset != end_offset || !flattened.is_empty() {
+            commands.push(WriterCommand::ReplaceRangeWithStyledRuns {
+                range,
+                runs: flattened,
+            });
+        }
+        Self::append_paragraph_splits(&mut commands, paragraph_id, offsets);
+        self.controller
+            .execute_batch(document_id, &commands)
+            .map_err(DesktopErrorDto::from)
+    }
+
+    fn flatten_paragraph_runs(
+        runs: Vec<StyledTextRun>,
+        start_offset: usize,
+    ) -> Result<(Vec<StyledTextRun>, Vec<usize>), DesktopErrorDto> {
         let mut flattened = Vec::new();
         let mut offsets = Vec::new();
         let mut offset = start_offset;
@@ -604,23 +669,14 @@ impl WriterDesktopService {
                 }
             }
         }
-        if offsets.is_empty() {
-            return self.replace_range_with_styled_runs_checked(
-                document_id,
-                paragraph_id,
-                start_offset,
-                end_offset,
-                flattened,
-                expected_revision,
-            );
-        }
-        let mut commands = Vec::new();
-        if start_offset != end_offset || !flattened.is_empty() {
-            commands.push(WriterCommand::ReplaceRangeWithStyledRuns {
-                range,
-                runs: flattened,
-            });
-        }
+        Ok((flattened, offsets))
+    }
+
+    fn append_paragraph_splits(
+        commands: &mut Vec<WriterCommand>,
+        paragraph_id: &str,
+        offsets: Vec<usize>,
+    ) {
         // Split right-to-left against the original paragraph ID. Equal
         // offsets intentionally produce empty paragraphs.
         for offset in offsets.into_iter().rev() {
@@ -629,9 +685,6 @@ impl WriterDesktopService {
                 offset,
             });
         }
-        self.controller
-            .execute_batch(document_id, &commands)
-            .map_err(DesktopErrorDto::from)
     }
 
     pub fn replace_all_ranges_checked(

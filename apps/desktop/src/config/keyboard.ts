@@ -90,6 +90,7 @@ export type WriterShortcutAction =
   (typeof WRITER_SHORTCUT_ACTIONS)[keyof typeof WRITER_SHORTCUT_ACTIONS];
 
 export const WRITER_ARIA_SHORTCUTS = {
+  selectAll: "Control+A Meta+A",
   newDocument: "Control+N Meta+N",
   open: "Control+O Meta+O",
   find: "Control+F Meta+F",
@@ -115,6 +116,7 @@ export const WRITER_ARIA_SHORTCUTS = {
 
 
 export const WRITER_SHORTCUT_HINTS = {
+  selectAll: "Ctrl+A",
   newDocument: "Ctrl+N",
   open: "Ctrl+O",
   find: "Ctrl+F",

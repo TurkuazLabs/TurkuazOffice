@@ -306,6 +306,36 @@ describe("WriterSessionService live typing synchronization", () => {
     }
   });
 
+  it("replaces a cross-paragraph selection and positions the caret before the suffix", async () => {
+    const repository = new WriterSessionRepository();
+    repository.setNewDocument({
+      ...document(0, "A🙂"),
+      plainText: "A🙂\nçZ",
+      paragraphs: [paragraph("A🙂"), { ...paragraph("çZ"), id: "p2" }],
+    });
+    const result = {
+      ...document(1, "Ax"),
+      plainText: "Ax\n🙂Z",
+      paragraphs: [paragraph("Ax"), { ...paragraph("🙂Z"), id: "p3" }],
+    };
+    const replaceCrossParagraphRange = vi.fn().mockResolvedValue(result);
+    const service = new WriterSessionService(
+      repository, { replaceCrossParagraphRange } as never, new TextOffsetTool(),
+      { activeWriterParagraph: vi.fn().mockReturnValue(null) } as never,
+      {} as never, {} as never, {} as never,
+      { pageLayout: vi.fn().mockReturnValue(null), resolveDocumentFonts: vi.fn().mockReturnValue([]) } as never,
+      {} as never,
+    );
+    const runs = [{ text: "x\n🙂", style: STYLE }];
+    await service.replaceCrossParagraphSelection([
+      { paragraphId: "p1", liveText: "A🙂", startOffset: 1, endOffset: 2 },
+      { paragraphId: "p2", liveText: "çZ", startOffset: 0, endOffset: 1 },
+    ], runs);
+    expect(replaceCrossParagraphRange).toHaveBeenCalledWith("writer-typing-test", "p1", 1, "p2", 1, runs, 0);
+    expect(repository.document()).toBe(result);
+    expect(repository.selection()).toEqual({ paragraphId: "p3", startOffset: 1, endOffset: 1 });
+  });
+
   it("restores the caret before the suffix of a multiline paste", async () => {
     const repository = new WriterSessionRepository();
     repository.setNewDocument(document(0, "AB"));

@@ -195,6 +195,17 @@ export function WriterShell(props: WriterShellProps) {
     }
   };
 
+  const onDocumentPaste = (event: ClipboardEvent) => {
+    if (event.defaultPrevented ||
+        shortcutBelongsToOtherTextControl(event.target, WRITER_PARAGRAPH_SELECTOR) ||
+        shortcutBelongsToOtherTextControl(document.activeElement, WRITER_PARAGRAPH_SELECTOR)) {
+      return;
+    }
+    if (props.controller.pasteCrossParagraphSelection(event)) {
+      event.stopPropagation();
+    }
+  };
+
   const onRangeDelete = (event: KeyboardEvent) => {
     if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey ||
         event.altKey || event.shiftKey ||
@@ -230,6 +241,7 @@ export function WriterShell(props: WriterShellProps) {
     document.addEventListener("beforeinput", onCrossRangeBeforeInput, true);
     document.addEventListener("keydown", onRangeDelete, true);
     document.addEventListener("cut", onDocumentCut, true);
+    document.addEventListener("paste", onDocumentPaste, true);
     document.addEventListener("copy", onDocumentCopy, true);
     void props.controller.initializeSession();
     autosaveTimer = setInterval(() => {
@@ -244,6 +256,7 @@ export function WriterShell(props: WriterShellProps) {
     window.removeEventListener("keydown", onShortcut);
     document.removeEventListener("copy", onDocumentCopy, true);
     document.removeEventListener("cut", onDocumentCut, true);
+    document.removeEventListener("paste", onDocumentPaste, true);
     document.removeEventListener("keydown", onRangeDelete, true);
     document.removeEventListener("beforeinput", onCrossRangeBeforeInput, true);
     if (autosaveTimer !== undefined) {
