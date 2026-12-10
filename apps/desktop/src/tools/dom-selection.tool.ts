@@ -80,8 +80,9 @@ export class DomSelectionTool {
   public extendHorizontalSelection(
     paragraphIds: readonly string[],
     direction: "left" | "right",
+    byWord = false,
   ): boolean {
-    return this.extendKeyboardSelection(paragraphIds, direction);
+    return this.extendKeyboardSelection(paragraphIds, direction, byWord);
   }
 
   public extendVerticalSelection(
@@ -94,6 +95,7 @@ export class DomSelectionTool {
   private extendKeyboardSelection(
     paragraphIds: readonly string[],
     direction: "left" | "right" | "up" | "down",
+    byWord = false,
   ): boolean {
     const active = this.activeWriterParagraph();
     const selection = window.getSelection();
@@ -200,11 +202,19 @@ export class DomSelectionTool {
       if (anchorIndex === focusIndex) {
         return false;
       }
-      const grapheme = this.textOffsetTool.graphemeDeletionRange(text, offset, forward ? "delete" : "backspace");
-      if (grapheme === null) {
-        return true;
+      if (byWord) {
+        const wordOffset = this.textOffsetTool.wordSelectionOffset(text, offset, direction);
+        if (wordOffset === null) {
+          return true;
+        }
+        targetOffset = wordOffset;
+      } else {
+        const grapheme = this.textOffsetTool.graphemeDeletionRange(text, offset, forward ? "delete" : "backspace");
+        if (grapheme === null) {
+          return true;
+        }
+        targetOffset = forward ? grapheme.end : grapheme.start;
       }
-      targetOffset = forward ? grapheme.end : grapheme.start;
     }
     const point = this.domPointFromLogicalOffset(target, targetOffset);
     if (point === null) {

@@ -66,7 +66,9 @@ Bu matrix atomic canonical mutation dilimini kapsar. OS clipboard event, sanitiz
 | Shift+Left/Right sinirlari | Bos paragraph desteklenir; aradaki non-text block gecilmez; normal tek paragraph hareketi browser'a birakilir |
 | Shift+Up/Down | Ayni render edilmis sayfada focus caret rect ve hedef line hit-test ile anchor sabit kalir; tek paragraph icindeki native hareket korunur |
 | Dikey secim sinirlari | Non-text block gecilmez; hit-test grapheme sinirina snap edilir; bos hedef paragraph offset 0 fallback |
-| Acik | Surekli tercih edilen X koordinati, degisken satir yuksekligi, Ctrl+Shift word navigation, RTL visual navigation, image replacement, noncancelable IME, pending range typing sirasinda Enter/delete/clipboard/focus degisimi ve gercek WebView2 kabul testi henuz tamamlanmadi |
+| Ctrl+Shift+Left/Right | Paragraph sinirinda yeni range; cross-range icinde Unicode word segmentation ile kelime baslangicina veya paragraph kenarina hareket; anchor korunur |
+| Ctrl+Shift sinirlari | Tek paragraph icindeki kelime secimi browser'a birakilir; paragraph ayraci ayri adimdir; AltGr/Meta ve Ctrl+Shift+Up/Down ele alinmaz |
+| Acik | Surekli tercih edilen X koordinati, degisken satir yuksekligi, RTL visual navigation, image replacement, noncancelable IME, pending range typing sirasinda Enter/delete/clipboard/focus degisimi ve gercek WebView2 kabul testi henuz tamamlanmadi |
 
 | Asiri derin veya cok node'lu HTML | HTML representation reddedilir, plain text varsa fallback edilir |
 | Font family icinde HTML entity/metacharacter | Copy HTML serializer CSS ve HTML baglaminda escape eder |

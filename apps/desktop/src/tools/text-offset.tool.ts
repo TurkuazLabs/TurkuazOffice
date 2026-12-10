@@ -38,6 +38,35 @@ export class TextOffsetTool {
     return null;
   }
 
+  public wordSelectionOffset(
+    text: string,
+    offset: number,
+    direction: "left" | "right",
+  ): number | null {
+    const length = this.logicalLength(text);
+    if (!Number.isInteger(offset) || offset < 0 || offset > length) {
+      return null;
+    }
+    // Unicode word segmentation handles Turkish letters and combining marks.
+    // In an existing cross-paragraph selection, move to word starts, falling
+    // back to the paragraph edge when no further word exists.
+    let previous = 0;
+    let start = 0;
+    for (const { segment, isWordLike } of new Intl.Segmenter(undefined, { granularity: "word" }).segment(text)) {
+      if (isWordLike) {
+        if (direction === "right" && start > offset) {
+          return start;
+        }
+        if (direction === "left" && start >= offset) {
+          return previous;
+        }
+        previous = start;
+      }
+      start += this.logicalLength(segment);
+    }
+    return direction === "right" ? length : previous;
+  }
+
   public removeLogicalRange(text: string, startOffset: number, endOffset: number): string {
     const chars = Array.from(text);
     const start = Math.min(startOffset, endOffset);

@@ -113,6 +113,39 @@ describe("DomSelectionTool selection direction", () => {
     expect(tool.extendHorizontalSelection(ids, "left")).toBe(false);
   });
 
+  it("extends word selection across paragraph boundaries with Turkish and Unicode text", () => {
+    const page = document.createElement("section");
+    const first = document.createElement("div");
+    const last = document.createElement("div");
+    for (const [editor, id, text] of [[first, "p1", "Son"], [last, "p2", "İlk, 👩‍💻 söz."]] as const) {
+      editor.tabIndex = 0;
+      editor.dataset.writerParagraph = WRITER_PARAGRAPH_MARKER_VALUE;
+      editor.dataset.writerParagraphId = id;
+      editor.textContent = text;
+      page.append(editor);
+    }
+    document.body.append(page);
+    first.focus();
+    const selection = window.getSelection()!;
+    selection.collapse(first.firstChild!, 3);
+    const tool = new DomSelectionTool(new TextOffsetTool());
+    const ids = ["p1", "p2"];
+    expect(tool.extendHorizontalSelection(ids, "right", true)).toBe(true);
+    expect(tool.readCrossParagraphSelection()?.at(-1)?.endOffset).toBe(0);
+    expect(tool.extendHorizontalSelection(ids, "right", true)).toBe(true);
+    expect(tool.readCrossParagraphSelection()?.at(-1)?.endOffset).toBe(9);
+    expect(tool.extendHorizontalSelection(ids, "right", true)).toBe(true);
+    expect(tool.readCrossParagraphSelection()?.at(-1)?.endOffset).toBe(13);
+    expect(selection.anchorNode).toBe(first.firstChild);
+    expect(selection.anchorOffset).toBe(3);
+    expect(tool.extendHorizontalSelection(ids, "left", true)).toBe(true);
+    expect(tool.readCrossParagraphSelection()?.at(-1)?.endOffset).toBe(9);
+    expect(tool.extendHorizontalSelection(ids, "left", true)).toBe(true);
+    expect(tool.readCrossParagraphSelection()?.at(-1)?.endOffset).toBe(0);
+    expect(tool.extendHorizontalSelection(ids, "left", true)).toBe(true);
+    expect(selection.isCollapsed).toBe(true);
+  });
+
   it("extends a backward selection without moving its anchor", () => {
     const page = document.createElement("section");
     const first = document.createElement("div");

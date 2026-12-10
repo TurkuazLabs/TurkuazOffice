@@ -474,15 +474,15 @@ export class WriterSessionService {
     return selected;
   }
 
-  public extendHorizontalSelection(direction: "left" | "right"): boolean {
-    return this.extendKeyboardSelection(direction);
+  public extendHorizontalSelection(direction: "left" | "right", byWord = false): boolean {
+    return this.extendKeyboardSelection(direction, byWord);
   }
 
   public extendVerticalSelection(direction: "up" | "down"): boolean {
     return this.extendKeyboardSelection(direction);
   }
 
-  private extendKeyboardSelection(direction: "left" | "right" | "up" | "down"): boolean {
+  private extendKeyboardSelection(direction: "left" | "right" | "up" | "down", byWord = false): boolean {
     const document = this.repository.document();
     const active = this.domSelectionTool.activeWriterParagraph();
     if (document === null || active === null || this.pendingEditorSplits.has(active) ||
@@ -492,7 +492,7 @@ export class WriterSessionService {
     const ids = document.paragraphs.map((paragraph) => paragraph.id);
     const handled = direction === "up" || direction === "down"
       ? this.domSelectionTool.extendVerticalSelection(ids, direction)
-      : this.domSelectionTool.extendHorizontalSelection(ids, direction);
+      : this.domSelectionTool.extendHorizontalSelection(ids, direction, byWord);
     if (handled) {
       this.repository.setTypingStyle(null);
       const paragraphId = active.dataset.writerParagraphId;

@@ -277,8 +277,8 @@ export class WriterController {
     return this.service.readCrossParagraphSelection() !== null;
   }
 
-  public extendHorizontalSelection(direction: "left" | "right"): boolean {
-    return this.service.extendHorizontalSelection(direction);
+  public extendHorizontalSelection(direction: "left" | "right", byWord = false): boolean {
+    return this.service.extendHorizontalSelection(direction, byWord);
   }
 
   public extendVerticalSelection(direction: "up" | "down"): boolean {
