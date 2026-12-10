@@ -12,7 +12,9 @@ import { CARET_NAVIGATION_KEYS, KEYBOARD_KEYS } from "../config/keyboard";
 import { WRITER_INPUT_DEBOUNCE_MS } from "../config/runtime-config";
 import type { WriterController } from "../controllers/writer.controller";
 import type { LanguageService } from "../language/language-service";
-import type { WriterParagraphView, WriterResolvedFontView, WriterRunView } from "./writer-types";
+import type {
+  WriterParagraphView, WriterPendingSplitInput, WriterResolvedFontView, WriterRunView,
+} from "./writer-types";
 
 interface WriterParagraphProps {
   readonly paragraph: WriterParagraphView;
@@ -34,6 +36,8 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let suppressNextBlurCommit = false;
   let splitPending = false;
+  let pendingInput: WriterPendingSplitInput[] = [];
+  const [unappliedInput, setUnappliedInput] = createSignal("");
   let renderGeneration = 0;
   let disposed = false;
 
@@ -117,15 +121,25 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
     if (event.key === KEYBOARD_KEYS.enter) {
       event.preventDefault();
       if (splitPending) {
+        pendingInput.push({ kind: "enter" });
         return;
       }
       clearPendingCommit();
       splitPending = true;
+      pendingInput = [];
+      const inputBatch = pendingInput;
       suppressNextBlurCommit = true;
       void props.controller
-        .splitParagraphFromEditor(props.paragraph.id, editor)
+        .splitParagraphFromEditor(props.paragraph.id, editor, inputBatch)
         .finally(() => {
           queueMicrotask(() => {
+            // Native acknowledgement removes entries. If replay stops early,
+            // expose remaining text for copying rather than silently dropping it.
+            if (!disposed && inputBatch.length > 0) {
+              const remaining = inputBatch.map((input) =>
+                input.kind === "text" ? input.text : "\n").join("");
+              setUnappliedInput((previous) => previous + remaining);
+            }
             splitPending = false;
             suppressNextBlurCommit = false;
           });
@@ -145,6 +159,11 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
         event.preventDefault();
         return;
       }
+    }
+
+    if (splitPending && event.key === KEYBOARD_KEYS.backspace) {
+      event.preventDefault();
+      return;
     }
 
     if (
@@ -169,6 +188,7 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
   };
 
   return (
+    <>
     <div
       ref={editor}
       class="writer-paragraph"
@@ -187,11 +207,18 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
       onKeyUp={captureSelection}
       onBeforeInput={(event) => {
         if (splitPending) {
+          if (event.cancelable && !event.isComposing && !isComposing()) {
+            if (event.inputType === "insertText" && event.data) {
+              pendingInput.push({ kind: "text", text: event.data });
+            } else if (event.inputType === "insertParagraph") {
+              pendingInput.push({ kind: "enter" });
+            }
+          }
           event.preventDefault();
         }
       }}
       onInput={() => {
-        if (props.readOnly) {
+        if (props.readOnly || splitPending) {
           return;
         }
         captureSelection();
@@ -238,8 +265,10 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
       }}
       onCompositionEnd={() => {
         setIsComposing(false);
-        captureSelection();
-        queueMicrotask(commitNow);
+        if (!splitPending) {
+          captureSelection();
+          queueMicrotask(commitNow);
+        }
       }}
     >
       <Show when={renderedRuns()} keyed>
@@ -262,5 +291,16 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
         )}
       </Show>
     </div>
+    <Show when={unappliedInput() !== ""}>
+      <div role="alert">
+        <span>{props.language.text("writerError")}</span>
+        <textarea
+          readOnly
+          aria-label={props.language.text("writerError")}
+          value={unappliedInput()}
+        />
+      </div>
+    </Show>
+    </>
   );
 }

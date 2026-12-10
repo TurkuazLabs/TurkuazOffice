@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/controllers/writer.controller.ts
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/controllers/writer.controller.ts
 // # 📌 Amac: Writer View requestlerini alip yalnizca WriterSessionService cagirir
 // # 📌 Modul - FileType: Controller - TypeScript
 // # Version: 0.2.1
@@ -21,6 +21,7 @@ import type {
   WriterFormatStateView,
   WriterSelectionView,
   WriterStyledRunInputView,
+  WriterPendingSplitInput,
   WriterTextAlignmentView,
   WriterTemplateView,
 } from "../views/writer-types";
@@ -238,8 +239,12 @@ export class WriterController {
     return this.service.insertImageData(afterParagraphId, mediaType, data, altText);
   }
 
-  public splitParagraphFromEditor(paragraphId: string, editor: HTMLElement): Promise<void> {
-    return this.service.splitParagraphFromEditor(paragraphId, editor);
+  public splitParagraphFromEditor(
+    paragraphId: string,
+    editor: HTMLElement,
+    pendingInput: WriterPendingSplitInput[] = [],
+  ): Promise<void> {
+    return this.service.splitParagraphFromEditor(paragraphId, editor, pendingInput);
   }
 
   public mergeWithPreviousFromEditor(paragraphId: string, editor: HTMLElement): Promise<void> {

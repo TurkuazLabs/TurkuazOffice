@@ -33,6 +33,7 @@ import type {
   WriterDocumentView,
   WriterFormatStateView,
   WriterParagraphView,
+  WriterPendingSplitInput,
   WriterSelectionView,
   WriterStyledRunInputView,
   WriterTextAlignmentView,
@@ -766,7 +767,11 @@ export class WriterSessionService {
     });
   }
 
-  public splitParagraphFromEditor(paragraphId: string, editor: HTMLElement): Promise<void> {
+  public splitParagraphFromEditor(
+    paragraphId: string,
+    editor: HTMLElement,
+    pendingInput: WriterPendingSplitInput[] = [],
+  ): Promise<void> {
     if (this.isReadOnly()) {
       return Promise.resolve();
     }
@@ -798,7 +803,6 @@ export class WriterSessionService {
       this.repository.setLoading();
 
       let splitDocument: WriterDocumentView;
-      let shouldRestoreCaret = false;
       try {
         splitDocument = await this.writerTool.splitParagraph(
           document.id,
@@ -807,9 +811,6 @@ export class WriterSessionService {
           committedText,
           typingStyle,
         );
-        shouldRestoreCaret =
-          this.domSelectionTool.activeWriterParagraph()?.dataset.writerParagraphId ===
-          paragraphId;
         this.repository.setDocument(splitDocument);
         this.refreshLayoutEnvironment();
       } catch (error: unknown) {
@@ -817,24 +818,75 @@ export class WriterSessionService {
         return;
       }
 
-      if (!shouldRestoreCaret) {
+      const followingParagraph = (snapshot: WriterDocumentView, id: string) => {
+        const index = snapshot.paragraphs.findIndex((paragraph) => paragraph.id === id);
+        return index < 0 ? undefined : snapshot.paragraphs[index + 1];
+      };
+      let target = followingParagraph(splitDocument, paragraphId);
+      let caretOffset = 0;
+      if (target === undefined) {
+        this.repository.setError(ERROR_CODES.unknown);
         return;
       }
 
-      const paragraphIndex = splitDocument.paragraphs.findIndex(
-        (paragraph) => paragraph.id === paragraphId,
-      );
-      const nextParagraph = paragraphIndex < 0
-        ? undefined
-        : splitDocument.paragraphs[paragraphIndex + 1];
-      if (nextParagraph === undefined) {
-        return;
+      // Keep the original mutation queue occupied until buffered input is
+      // replayed. Remove an entry only after native acknowledgement.
+      while (pendingInput.length > 0) {
+        if (
+          this.repository.document()?.id !== expectedDocumentId ||
+          this.isReadOnly()
+        ) {
+          this.repository.setError(ERROR_CODES.unknown);
+          return;
+        }
+        const input = pendingInput[0]!;
+        try {
+          if (input.kind === "enter") {
+            splitDocument = await this.writerTool.splitParagraph(
+              document.id, target.id, caretOffset, target.plainText, typingStyle,
+            );
+            const next = followingParagraph(splitDocument, target.id);
+            pendingInput.shift();
+            this.repository.setDocument(splitDocument);
+            this.refreshLayoutEnvironment();
+            if (next === undefined) {
+              this.repository.setError(ERROR_CODES.unknown);
+              return;
+            }
+            target = next;
+            caretOffset = 0;
+          } else {
+            const chars = Array.from(target.plainText);
+            const text = chars.slice(0, caretOffset).join("") + input.text
+              + chars.slice(caretOffset).join("");
+            splitDocument = await this.writerTool.replaceParagraphText(
+              document.id, target.id, text, typingStyle,
+            );
+            pendingInput.shift();
+            this.repository.setDocument(splitDocument);
+            this.refreshLayoutEnvironment();
+            const updated = splitDocument.paragraphs.find((paragraph) => paragraph.id === target?.id);
+            if (updated === undefined) {
+              this.repository.setError(ERROR_CODES.unknown);
+              return;
+            }
+            target = updated;
+            caretOffset += this.textOffsetTool.logicalLength(input.text);
+          }
+        } catch (error: unknown) {
+          this.repository.setError(this.errorCode(error));
+          return;
+        }
       }
 
+      // Do not steal focus if the user intentionally moved elsewhere.
+      if (this.domSelectionTool.activeWriterParagraph()?.dataset.writerParagraphId !== paragraphId) {
+        return;
+      }
       const nextSelection: WriterSelectionView = {
-        paragraphId: nextParagraph.id,
-        startOffset: 0,
-        endOffset: 0,
+        paragraphId: target.id,
+        startOffset: caretOffset,
+        endOffset: caretOffset,
       };
       this.repository.setSelection(nextSelection);
       await this.restoreSelectionAfterRender(nextSelection);

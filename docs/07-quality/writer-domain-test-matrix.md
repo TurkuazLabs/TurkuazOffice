@@ -36,7 +36,10 @@ Bagimli Oldugu Katman: Documentation
 - Split offset'i onceki run ID yerine batch sonrasi Unicode scalar konumuna cozulur.
 - Gecersiz split offset'i belgeyi ve undo history'yi degistirmez.
 - Frontend yeni focus tercihini korur ve tek IPC istegi gonderir.
-- Acik P0: Split beklerken hizli Enter, beforeinput ve IME girdilerinin kayipsiz islenmesi ayri runtime kabul kapisidir.
+- Split beklerken normal insertText ve tekrar Enter girdileri sirali native replay ile islenir.
+- Native onayi alinmadan buffer entry silinmez; islenemeyen normal metin mevcut view'da kopyalanabilir olarak gosterilir.
+- Unicode scalar caret, sonraki paragraf suffix'i ve kullanicinin baska focus tercihi korunur.
+- Acik P0: Gercek Windows hizli typing/Enter ve hata sonrasi remount kabul testi; IME, delete, cut/paste, navigation ve crash-durable buffer kapsami henuz tamamlanmadi.
 - MergeParagraph sadece adjacent paragraph icin kabul edilir.
 - InsertTable rows/columns limitlerini Config'ten uygular.
 - Her table cell canonical paragraph/run ile baslar.

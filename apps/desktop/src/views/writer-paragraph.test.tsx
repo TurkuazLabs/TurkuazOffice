@@ -12,7 +12,7 @@ import { render } from "solid-js/web";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { LanguageService } from "../language/language-service";
-import type { WriterParagraphView } from "./writer-types";
+import type { WriterParagraphView, WriterPendingSplitInput } from "./writer-types";
 import { WriterParagraphEditor } from "./writer-paragraph";
 
 const PARAGRAPH: WriterParagraphView = {
@@ -105,13 +105,51 @@ describe("WriterParagraphEditor keyboard navigation", () => {
     expect(repeatedEnter.defaultPrevented).toBe(true);
     expect(splitParagraphFromEditor).toHaveBeenCalledTimes(1);
 
-    const pendingInput = new Event("beforeinput", { bubbles: true, cancelable: true });
+    const pendingInput = new InputEvent("beforeinput", {
+      bubbles: true, cancelable: true, inputType: "insertText", data: "ç🙂",
+    });
     editor?.dispatchEvent(pendingInput);
     expect(pendingInput.defaultPrevented).toBe(true);
 
+    const batch = splitParagraphFromEditor.mock.calls[0]?.[2] as WriterPendingSplitInput[];
+    expect(batch).toEqual([{ kind: "enter" }, { kind: "text", text: "ç🙂" }]);
+    // Simulate native acknowledgement of all buffered entries.
+    batch.splice(0);
     resolveSplit();
     await splitPromise;
     await Promise.resolve();
+    await Promise.resolve();
+    expect(root.querySelector("textarea")).toBeNull();
+  });
+
+  it("keeps unacknowledged buffered text available for copying after a failed replay", async () => {
+    let resolveSplit!: () => void;
+    const splitPromise = new Promise<void>((resolve) => { resolveSplit = resolve; });
+    const controller = {
+      restoreSelection: vi.fn(),
+      captureSelection: vi.fn(),
+      clearTypingStyle: vi.fn(),
+      splitParagraphFromEditor: vi.fn().mockReturnValue(splitPromise),
+    } as never;
+    const root = document.createElement("div");
+    document.body.append(root);
+    dispose = render(() => (
+      <WriterParagraphEditor paragraph={PARAGRAPH} controller={controller}
+        language={new LanguageService("tr-TR")} canMergeWithPrevious={false}
+        readOnly={false} renderScale={1} fontResolutions={[]} />
+    ), root);
+    const editor = root.querySelector<HTMLDivElement>(".writer-paragraph")!;
+    editor.dispatchEvent(new KeyboardEvent("keydown", {
+      key: "Enter", bubbles: true, cancelable: true,
+    }));
+    editor.dispatchEvent(new InputEvent("beforeinput", {
+      inputType: "insertText", data: "kalan", bubbles: true, cancelable: true,
+    }));
+    resolveSplit();
+    await splitPromise;
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(root.querySelector("textarea")?.value).toBe("kalan");
   });
 
   it("keeps newer live DOM text when an older paragraph snapshot arrives", async () => {

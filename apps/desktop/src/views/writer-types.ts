@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/views/writer-types.ts
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/views/writer-types.ts
 // # 📌 Amac: Tauri backend tarafindan gelen Writer read-only View DTO ve UI selection tiplerini tanimlar
 // # 📌 Modul - FileType: View - TypeScript
 // # Version: 0.2.1
@@ -171,6 +171,11 @@ export interface RecoveryComparisonView {
   readonly sourcePlainText: string | null;
   readonly sourceRevision: number | null;
 }
+
+// Ordered user input received while a native paragraph split is pending.
+export type WriterPendingSplitInput =
+  | { readonly kind: "text"; readonly text: string }
+  | { readonly kind: "enter" };
 
 export interface WriterSelectionView {
   readonly paragraphId: string;

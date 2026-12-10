@@ -9,7 +9,9 @@ import { describe, expect, it, vi } from "vitest";
 
 import { WriterSessionRepository } from "../repositories/writer-session.repository";
 import { TextOffsetTool } from "../tools/text-offset.tool";
-import type { WriterDocumentView, WriterParagraphView } from "../views/writer-types";
+import type {
+  WriterDocumentView, WriterParagraphView, WriterPendingSplitInput,
+} from "../views/writer-types";
 import { WriterSessionService } from "./writer-session.service";
 
 const STYLE = {
@@ -121,6 +123,45 @@ describe("WriterSessionService Enter paragraph split", () => {
       startOffset: 0,
       endOffset: 0,
     });
+  });
+
+  it("replays buffered text and repeated Enter in order before moving the caret", async () => {
+    const repository = new WriterSessionRepository();
+    repository.setNewDocument(document(0, [paragraph("p1", "r1", "abcDEF")]));
+    const first = document(1, [paragraph("p1", "r1", "abc"), paragraph("p2", "r2", "DEF")]);
+    const typed = document(2, [paragraph("p1", "r1", "abc"), paragraph("p2", "r2", "ç🙂DEF")]);
+    const second = document(3, [
+      paragraph("p1", "r1", "abc"), paragraph("p2", "r2", "ç🙂"), paragraph("p3", "r3", "DEF"),
+    ]);
+    const final = document(4, [
+      paragraph("p1", "r1", "abc"), paragraph("p2", "r2", "ç🙂"), paragraph("p3", "r3", "xDEF"),
+    ]);
+    const splitParagraph = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(second);
+    const replaceParagraphText = vi.fn().mockResolvedValueOnce(typed).mockResolvedValueOnce(final);
+    const focusAndRestoreParagraphSelection = vi.fn().mockReturnValue(true);
+    const editor = { dataset: { writerParagraphId: "p1" } } as unknown as HTMLElement;
+    const service = new WriterSessionService(
+      repository, { splitParagraph, replaceParagraphText } as never, new TextOffsetTool(),
+      {
+        readParagraphSelection: vi.fn().mockReturnValue({ paragraphId: "p1", startOffset: 3, endOffset: 3 }),
+        plainText: vi.fn().mockReturnValue("abcDEF"),
+        activeWriterParagraph: vi.fn().mockReturnValue(editor),
+        focusAndRestoreParagraphSelection,
+      } as never,
+      {} as never, {} as never, {} as never,
+      { pageLayout: vi.fn().mockReturnValue(null), resolveDocumentFonts: vi.fn().mockReturnValue([]) } as never,
+      {} as never,
+    );
+    const pending: WriterPendingSplitInput[] = [
+      { kind: "text", text: "ç🙂" }, { kind: "enter" }, { kind: "text", text: "x" },
+    ];
+    await service.splitParagraphFromEditor("p1", editor, pending);
+    expect(splitParagraph).toHaveBeenNthCalledWith(2, "writer-document-1", "p2", 2, "ç🙂DEF", null);
+    expect(replaceParagraphText).toHaveBeenNthCalledWith(2, "writer-document-1", "p3", "xDEF", null);
+    expect(pending).toEqual([]);
+    expect(repository.document()).toBe(final);
+    expect(repository.selection()).toEqual({ paragraphId: "p3", startOffset: 1, endOffset: 1 });
+    expect(focusAndRestoreParagraphSelection).toHaveBeenCalledTimes(1);
   });
 
   it("preserves a newer focus choice while the split request is pending", async () => {
