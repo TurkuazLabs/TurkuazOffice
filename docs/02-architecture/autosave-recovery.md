@@ -2,7 +2,7 @@
 📄 Dosya Yolu: REPO_ROOT/docs/02-architecture/autosave-recovery.md
 📌 Amac: Autosave, crash recovery ve session restore davranislarini tanimlar
 📌 Modul - FileType: Docs - Markdown
-Version: 0.2.11
+Version: 0.2.12
 Aciklama: Kayip veri riskini azaltan recovery state machine ve retention sinirini tanimlar
 
 Bagimli Oldugu Katman: Documentation
@@ -91,3 +91,8 @@ Session restore, acik tab listesi ve unsaved state referanslarini tutabilir; bel
 
 - `run-text-v1` stores one same-ID same-style run's changed UTF-8 span, using nonoverlapping Unicode scalar prefix/suffix and explicit byte boundaries. Existing paragraph/full-package payloads remain supported. Exact reconstruction and TKO validation precede append; replay validates location, paragraph/run ID and UTF-8 range before replacement.
 - The journal still validates full canonical state; only payload size is reduced. Structural changes and multiple changed runs use existing fallbacks. Live editor integration remains disabled.
+
+## Paragraph splice (P0.32)
+
+- `paragraph-splice-v1` replaces a contiguous top-level paragraph range within one section using existing TKO paragraph DTOs. Unchanged prefix/suffix blocks are omitted. Section ID, removed paragraph IDs and checked range are validated; images/tables cannot be removed through this payload. Exact canonical equality and existing TKO validation precede append. Other changes use full postimage fallback. Large changed ranges remain bounded by the journal payload limit.
+- No live editor integration. Recovery does not regenerate IDs or preserve undo history itself; it restores the canonical resulting document.

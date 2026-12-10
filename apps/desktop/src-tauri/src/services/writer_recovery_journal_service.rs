@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/services/writer_recovery_journal_service.rs
 // # 📌 Amac: Writer canonical revizyonlarini recovery journal ile deterministik yeniden yukler
 // # 📌 Modul - FileType: Service - Rust
-// # Version: 0.1.2
+// # Version: 0.1.3
 // # Aciklama: Sinirli TKO postimage replay; canli editor entegrasyonu henuz yoktur
 // Bagimli Oldugu Katman: Service -> Tool -> Config
 
@@ -11,8 +11,8 @@ use turkuaz_office_writer::tools::tko_yaml_tool::TkoYamlTool;
 use turkuaz_office_writer::{Block, Paragraph, TkoPackageService, WriterDocument};
 
 use crate::config::constants::{
-    MAX_RECOVERY_JOURNAL_PAYLOAD_BYTES, RECOVERY_JOURNAL_PARAGRAPH_PREFIX,
-    RECOVERY_JOURNAL_RUN_TEXT_PREFIX,
+    MAX_RECOVERY_JOURNAL_PAYLOAD_BYTES, RECOVERY_JOURNAL_BLOCK_PREFIX,
+    RECOVERY_JOURNAL_PARAGRAPH_PREFIX, RECOVERY_JOURNAL_RUN_TEXT_PREFIX,
 };
 use crate::tools::recovery_journal_tool::{
     JournalAnchor, JournalError, JournalHead, RecoveryJournal,
@@ -40,6 +40,16 @@ struct RunTextDelta {
     inserted: String,
 }
 
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ParagraphSplice {
+    section_index: usize,
+    section_id: String,
+    start: usize,
+    removed_ids: Vec<String>,
+    inserted: Vec<ParagraphDtoV1>,
+}
+
 pub struct WriterRecoveryJournalService;
 
 impl WriterRecoveryJournalService {
@@ -62,8 +72,8 @@ impl WriterRecoveryJournalService {
         Self::append_full_postimage(journal, before, after)
     }
 
-    // Prefer a bounded paragraph postimage. Structural edits and changes
-    // involving more than one paragraph retain the full-package fallback.
+    // Prefer small text, paragraph or contiguous paragraph-splice records.
+    // Unsupported structural changes retain the full-package fallback.
     pub fn append_revision(
         journal: &mut RecoveryJournal,
         checkpoint: &[u8],
@@ -99,6 +109,22 @@ impl WriterRecoveryJournalService {
                 let decoded: ParagraphDelta = TkoYamlTool::deserialize(yaml.as_bytes())
                     .map_err(|_| JournalError::InvalidFormat)?;
                 let reconstructed = Self::apply_paragraph_delta(before, decoded, after.revision)?;
+                if reconstructed != *after {
+                    return Err(JournalError::InvalidFormat);
+                }
+                Self::validate_package(&reconstructed)?;
+                journal.append_checked(before.revision, payload)?;
+                return Ok(journal.head());
+            }
+        }
+        if let Some(splice) = Self::paragraph_splice(before, after) {
+            let bytes = TkoYamlTool::serialize(&splice).map_err(|_| JournalError::InvalidFormat)?;
+            let yaml = String::from_utf8(bytes).map_err(|_| JournalError::InvalidFormat)?;
+            let payload = format!("{RECOVERY_JOURNAL_BLOCK_PREFIX}{yaml}");
+            if payload.len() <= MAX_RECOVERY_JOURNAL_PAYLOAD_BYTES {
+                let decoded: ParagraphSplice = TkoYamlTool::deserialize(yaml.as_bytes())
+                    .map_err(|_| JournalError::InvalidFormat)?;
+                let reconstructed = Self::apply_paragraph_splice(before, decoded, after.revision)?;
                 if reconstructed != *after {
                     return Err(JournalError::InvalidFormat);
                 }
@@ -169,6 +195,12 @@ impl WriterRecoveryJournalService {
                 let delta: ParagraphDelta = TkoYamlTool::deserialize(yaml.as_bytes())
                     .map_err(|_| JournalError::InvalidFormat)?;
                 let candidate = Self::apply_paragraph_delta(&current, delta, revision)?;
+                Self::validate_package(&candidate)?;
+                candidate
+            } else if let Some(yaml) = payload.strip_prefix(RECOVERY_JOURNAL_BLOCK_PREFIX) {
+                let splice: ParagraphSplice = TkoYamlTool::deserialize(yaml.as_bytes())
+                    .map_err(|_| JournalError::InvalidFormat)?;
+                let candidate = Self::apply_paragraph_splice(&current, splice, revision)?;
                 Self::validate_package(&candidate)?;
                 candidate
             } else {
@@ -280,7 +312,8 @@ impl WriterRecoveryJournalService {
             });
         }
         let patch = patch?;
-        let reconstructed = Self::apply_run_text_delta(before, patch.clone(), after.revision).ok()?;
+        let reconstructed =
+            Self::apply_run_text_delta(before, patch.clone(), after.revision).ok()?;
         (reconstructed == *after).then_some(patch)
     }
 
@@ -314,6 +347,96 @@ impl WriterRecoveryJournalService {
         }
         run.text
             .replace_range(patch.start_byte..patch.end_byte, &patch.inserted);
+        candidate.revision = revision;
+        Ok(candidate)
+    }
+
+    fn paragraph_splice(before: &WriterDocument, after: &WriterDocument) -> Option<ParagraphSplice> {
+        if before.sections.len() != after.sections.len() {
+            return None;
+        }
+        let mut splice = None;
+        for (section_index, (old, new)) in before.sections.iter().zip(&after.sections).enumerate()
+        {
+            if old == new {
+                continue;
+            }
+            if splice.is_some() || old.id != new.id || old.page_settings != new.page_settings {
+                return None;
+            }
+            let start = old
+                .blocks
+                .iter()
+                .zip(&new.blocks)
+                .take_while(|(left, right)| left == right)
+                .count();
+            let suffix = old.blocks[start..]
+                .iter()
+                .rev()
+                .zip(new.blocks[start..].iter().rev())
+                .take_while(|(left, right)| left == right)
+                .count();
+            let removed_ids = old.blocks[start..old.blocks.len() - suffix]
+                .iter()
+                .map(|block| match block {
+                    Block::Paragraph(paragraph) => Some(paragraph.id.as_str().to_owned()),
+                    _ => None,
+                })
+                .collect::<Option<Vec<_>>>()?;
+            let inserted = new.blocks[start..new.blocks.len() - suffix]
+                .iter()
+                .map(|block| match block {
+                    Block::Paragraph(paragraph) => Some(ParagraphDtoV1::from(paragraph)),
+                    _ => None,
+                })
+                .collect::<Option<Vec<_>>>()?;
+            splice = Some(ParagraphSplice {
+                section_index,
+                section_id: old.id.as_str().to_owned(),
+                start,
+                removed_ids,
+                inserted,
+            });
+        }
+        let splice = splice?;
+        let reconstructed =
+            Self::apply_paragraph_splice(before, splice.clone(), after.revision).ok()?;
+        (reconstructed == *after).then_some(splice)
+    }
+
+    fn apply_paragraph_splice(
+        before: &WriterDocument,
+        splice: ParagraphSplice,
+        revision: u64,
+    ) -> Result<WriterDocument, JournalError> {
+        let mut candidate = before.clone();
+        let section = candidate
+            .sections
+            .get_mut(splice.section_index)
+            .ok_or(JournalError::InvalidFormat)?;
+        if section.id.as_str() != splice.section_id
+            || (splice.removed_ids.is_empty() && splice.inserted.is_empty())
+        {
+            return Err(JournalError::InvalidFormat);
+        }
+        let end = splice
+            .start
+            .checked_add(splice.removed_ids.len())
+            .ok_or(JournalError::InvalidFormat)?;
+        let removed = section
+            .blocks
+            .get(splice.start..end)
+            .ok_or(JournalError::InvalidFormat)?;
+        for (block, id) in removed.iter().zip(&splice.removed_ids) {
+            if !matches!(block, Block::Paragraph(paragraph) if paragraph.id.as_str() == id) {
+                return Err(JournalError::InvalidFormat);
+            }
+        }
+        let replacement = splice
+            .inserted
+            .into_iter()
+            .map(|dto| Block::Paragraph(dto.into()));
+        drop(section.blocks.splice(splice.start..end, replacement));
         candidate.revision = revision;
         Ok(candidate)
     }
@@ -555,6 +678,70 @@ mod tests {
             Err(JournalError::LimitExceeded)
         );
         assert_eq!(journal, original);
+
+        let Block::Paragraph(last) = &after.sections[0].blocks[1] else {
+            panic!("paragraph expected");
+        };
+        let split = editor
+            .execute_batch(
+                &after.id,
+                &[WriterCommand::SplitParagraphAtOffset {
+                    paragraph_id: last.id.clone(),
+                    offset: 3,
+                }],
+            )
+            .expect("split short paragraph");
+        let head = WriterRecoveryJournalService::append_revision(
+            &mut journal,
+            &checkpoint,
+            &after,
+            &split,
+        )
+        .expect("split splice");
+        let records = journal.verified_payloads(&head).expect("records");
+        let yaml = records[1]
+            .1
+            .strip_prefix(RECOVERY_JOURNAL_BLOCK_PREFIX)
+            .expect("splice payload");
+        assert!(records[1].1.len() < 4096);
+        let mut invalid: ParagraphSplice = TkoYamlTool::deserialize(yaml.as_bytes()).expect("splice");
+        invalid.removed_ids[0] = "wrong".to_owned();
+        assert_eq!(
+            WriterRecoveryJournalService::apply_paragraph_splice(&after, invalid, split.revision),
+            Err(JournalError::InvalidFormat)
+        );
+        assert_eq!(
+            WriterRecoveryJournalService::replay(&journal, &checkpoint, &head),
+            Ok(split.clone())
+        );
+        let Block::Paragraph(left) = &split.sections[0].blocks[1] else {
+            panic!("paragraph expected");
+        };
+        let Block::Paragraph(right) = &split.sections[0].blocks[2] else {
+            panic!("paragraph expected");
+        };
+        let merged = editor
+            .execute(
+                &split.id,
+                WriterCommand::MergeParagraph {
+                    first_paragraph_id: left.id.clone(),
+                    second_paragraph_id: right.id.clone(),
+                },
+            )
+            .expect("merge");
+        let head = WriterRecoveryJournalService::append_revision(
+            &mut journal,
+            &checkpoint,
+            &split,
+            &merged,
+        )
+        .expect("merge splice");
+        let records = journal.verified_payloads(&head).expect("records");
+        assert!(records[2].1.starts_with(RECOVERY_JOURNAL_BLOCK_PREFIX));
+        assert_eq!(
+            WriterRecoveryJournalService::replay(&journal, &checkpoint, &head),
+            Ok(merged)
+        );
     }
 
     #[test]

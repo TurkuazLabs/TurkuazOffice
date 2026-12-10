@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.11
+Version: 0.2.12
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -72,3 +72,7 @@ Bagimli Oldugu Katman: Test
 ## Run text delta (not runtime-enabled)
 
 - 70000-character run with emoji prefix and Turkish suffix: small Unicode replacement and reverse replacement replay exactly, payload below 2048 bytes; reject invalid UTF-8 boundary or wrong run identity. Existing mixed format replay remains covered.
+
+## Paragraph splice (not runtime-enabled)
+
+- Large unchanged paragraph plus real split/merge of short paragraph: journal stores only changed range, exact replay preserves generated IDs; incorrect removed ID rejected. Existing run text, paragraph and full package replay remain supported.
