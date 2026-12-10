@@ -1,7 +1,7 @@
-# 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src-tauri/Cargo.toml
+# 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/Cargo.toml
 # 📌 Amac: Turkuaz Office Desktop Tauri Rust shell crate bagimliliklarini tanimlar
 # 📌 Modul - FileType: Config - TOML
-# Version: 0.4.0
+# Version: 0.4.1
 # Aciklama: Tauri 2.11.x shell, serde DTO, Writer ve Sheet domain bagimliliklarini workspace'e baglar
 # Bagimli Oldugu Katman: Config
 
@@ -27,6 +27,7 @@ tauri-build = { version = "2.6.3", features = ["config-json5"] }
 [dependencies]
 fontdb = "=0.24.0"
 serde = { version = "1.0", features = ["derive"] }
+sha2 = "=0.10.9"
 tauri = { version = "2.11.5", features = ["config-json5"] }
 tauri-plugin-dialog = "=2.7.3"
 turkuaz-office-writer = { path = "../../../crates/turkuaz-office-writer" }

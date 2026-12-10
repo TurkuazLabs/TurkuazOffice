@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.3
+Version: 0.2.4
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -21,6 +21,7 @@ Bagimli Oldugu Katman: Test
 - Retention document basina snapshot sayisini ve yas limitini uygular.
 - Yeni snapshot package + metadata restore dogrulamasi tamamlanmadan success donulmez ve eski valid checkpoint prune edilmez.
 - Yanlis isimli metadata ve persisted_revision > recovery_revision list/restore icin reddedilir; corrupt latest package onceki valid checkpoint'i gizlemez.
+- SHA-256: ayni document ID ve revision ile yeniden serialize edilmis farkli gecerli paket reddedilir; version 2 ID'de digest eksikligi reddedilir; eski ID formatinin digest olmadan restore'u korunur.
 - Ayni process icindeki farkli belge session'larinin ayni revision snapshot'lari ayri ID ile listelenir ve restore edilir.
 
 ## Frontend

@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/tests/writer_desktop_service_tests.rs
 // # 📌 Amac: Desktop Writer Service input-to-domain command koprusunu regression testleriyle dogrular
 // # 📌 Modul - FileType: Test - Rust
-// # Version: 0.2.2
+// # Version: 0.2.3
 // # Aciklama: Editor commandlari ile local TKO save/open ve error contractlarini Tauri runtime olmadan test eder
 // Bagimli Oldugu Katman: Service
 
@@ -782,6 +782,83 @@ fn recovery_scan_ignores_misnamed_metadata_and_falls_back_from_corrupt_latest() 
         .restore_recovery_snapshot(&old.snapshot_id)
         .expect("restore previous checkpoint");
     assert_eq!(restored.plain_text, "Safe");
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn recovery_digest_rejects_valid_but_changed_package_and_missing_hash() {
+    use turkuaz_office_desktop_lib::config::constants::{
+        RECOVERY_METADATA_EXTENSION, RECOVERY_SNAPSHOT_EXTENSION, RECOVERY_SNAPSHOT_PREFIX,
+    };
+    use turkuaz_office_desktop_lib::tools::recovery_metadata_tool::RecoveryMetadataTool;
+    use turkuaz_office_writer::TkoPackageService;
+
+    let root = temp_file_stem("recovery-package-digest");
+    let mut service = WriterDesktopService::with_recovery_root(root.clone());
+    let initial = service.create_document();
+    let edited = service
+        .replace_paragraph_text(&initial.id, &initial.paragraphs[0].id, "Text")
+        .expect("edit");
+    let snapshot = service
+        .create_recovery_snapshot(&edited.id, None, 0)
+        .expect("snapshot");
+    let path = |id: &str, extension: &str| {
+        root.join(format!("{RECOVERY_SNAPSHOT_PREFIX}{id}.{extension}"))
+    };
+    let package_path = path(&snapshot.snapshot_id, RECOVERY_SNAPSHOT_EXTENSION);
+    let metadata_path = path(&snapshot.snapshot_id, RECOVERY_METADATA_EXTENSION);
+    let original = std::fs::read(&package_path).expect("package");
+    let metadata_bytes = std::fs::read(&metadata_path).expect("metadata");
+    let mut metadata = RecoveryMetadataTool::deserialize(&metadata_bytes).expect("decode");
+    assert_eq!(
+        metadata.package_sha256.as_deref(),
+        Some(RecoveryMetadataTool::package_sha256(&original).as_str())
+    );
+    let mut changed = TkoPackageService::deserialize(&original).expect("valid package");
+    changed.title = "Changed".to_owned();
+    let bytes = TkoPackageService::serialize(&changed, "test").expect("changed valid package");
+    std::fs::write(&package_path, bytes).expect("replace package");
+    assert!(service.list_recovery_snapshots().expect("list").is_empty());
+    assert!(
+        service
+            .restore_recovery_snapshot(&snapshot.snapshot_id)
+            .is_err()
+    );
+
+    std::fs::write(&package_path, &original).expect("restore original package");
+    metadata.package_sha256 = None;
+    std::fs::write(
+        &metadata_path,
+        RecoveryMetadataTool::serialize(&metadata).expect("encode"),
+    )
+    .expect("remove hash");
+    assert!(service.list_recovery_snapshots().expect("list").is_empty());
+    assert!(
+        service
+            .restore_recovery_snapshot(&snapshot.snapshot_id)
+            .is_err()
+    );
+
+    // The actual previous ID format (without the hash-version suffix)
+    // remains readable; a hash is not retroactively required.
+    let legacy_id = snapshot
+        .snapshot_id
+        .rsplit_once('-')
+        .expect("version suffix")
+        .0;
+    metadata.snapshot_id = legacy_id.to_owned();
+    std::fs::write(path(legacy_id, RECOVERY_SNAPSHOT_EXTENSION), original)
+        .expect("legacy package");
+    std::fs::write(
+        path(legacy_id, RECOVERY_METADATA_EXTENSION),
+        RecoveryMetadataTool::serialize(&metadata).expect("legacy metadata"),
+    )
+    .expect("legacy sidecar");
+    let (restored, _) = service
+        .restore_recovery_snapshot(legacy_id)
+        .expect("legacy restore");
+    assert_eq!(restored.plain_text, "Text");
+    assert_eq!(service.list_recovery_snapshots().expect("list").len(), 1);
     let _ = std::fs::remove_dir_all(root);
 }
 

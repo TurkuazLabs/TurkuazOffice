@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/config/constants.rs
 // # 📌 Amac: Desktop Rust shell error code ve state sabitlerini merkezi tutar
 // # 📌 Modul - FileType: Config - Rust
-// # Version: 0.8.0
+// # Version: 0.8.1
 // # Aciklama: Writer, Sheet, storage, recovery ve Service katmanlarinda magic string kullanilmasini engeller
 // Bagimli Oldugu Katman: Config
 
@@ -82,6 +82,7 @@ pub const RECENT_FILES_METADATA_NAME: &str = "recent-files.yml";
 pub const RECENT_FILES_MAX_ENTRIES: usize = 12;
 pub const MAX_RECENT_FILES_METADATA_BYTES: u64 = 65_536;
 pub const RECOVERY_SNAPSHOT_PREFIX: &str = "snapshot-";
+pub const RECOVERY_SNAPSHOT_HASH_VERSION: &str = "2";
 pub const RECOVERY_SNAPSHOT_EXTENSION: &str = "tko";
 pub const RECOVERY_METADATA_EXTENSION: &str = "yml";
 pub const RECOVERY_MAX_SNAPSHOTS_PER_DOCUMENT: usize = 5;

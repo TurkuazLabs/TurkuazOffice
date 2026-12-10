@@ -2,7 +2,7 @@
 📄 Dosya Yolu: REPO_ROOT/docs/02-architecture/autosave-recovery.md
 📌 Amac: Autosave, crash recovery ve session restore davranislarini tanimlar
 📌 Modul - FileType: Docs - Markdown
-Version: 0.2.3
+Version: 0.2.4
 Aciklama: Kayip veri riskini azaltan recovery state machine ve retention sinirini tanimlar
 
 Bagimli Oldugu Katman: Documentation
@@ -48,6 +48,7 @@ Session restore, acik tab listesi ve unsaved state referanslarini tutabilir; bel
 - Autosave interval: config uzerinden 5000 ms (eski 30000 ms). Dirty ve yeni revision yoksa disk yazimi yapilmaz.
 - Tek in-flight recovery promise kullanilir; uzun suren snapshot sirasindaki interval tetikleri kuyrugu buyutmez. Sonraki tick yeni revision'i korur.
 - Snapshot ID timestamp, process ID, revision ve process-local sequence icerir; eski numeric ID'ler okunmaya devam eder.
+- Yeni snapshot paketinin SHA-256 degeri metadata icinde tutulur. Yeni numeric ID formatinda son component hash version 2'dir; digest eksik veya farkli ise paket reddedilir. Eski 3/4 component ID'ler digest olmadan okunabilir. RustCrypto sha2 0.10.9 kullanilir; ozel hash algoritmasi yazilmaz. Bu kontrol kimlik dogrulama veya dijital imza degildir.
 - Yeni snapshot iki dosya yazildiktan sonra normal restore kontrati ile dogrulanir; retention bundan sonra calisir. Yanlis metadata dosya adi ve invalid persisted revision reddedilir. Bozuk son paket onceki valid checkpoint'in listelenmesini engellemez.
 - Autosave explicit source `.tko` dosyasini overwrite etmez.
 - Snapshot content normal TKO v1 serializer kullanir.

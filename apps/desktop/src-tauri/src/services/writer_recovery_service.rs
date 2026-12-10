@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/services/writer_recovery_service.rs
 // # 📌 Amac: Writer autosave recovery snapshot, retention, restore, compare ve discard is kurallarini yonetir
 // # 📌 Modul - FileType: Service - Rust
-// # Version: 0.2.2
+// # Version: 0.2.3
 // # Aciklama: Explicit Save'i degistirmeden TKO snapshot + YAML metadata recovery hattini koordine eder
 // Bagimli Oldugu Katman: Service -> Tool
 
@@ -13,7 +13,8 @@ use turkuaz_office_writer::{TkoPackageService, WriterDocument};
 
 use crate::config::constants::{
     MAX_RECOVERY_METADATA_BYTES, RECOVERY_MAX_AGE_SECONDS, RECOVERY_MAX_SNAPSHOTS_PER_DOCUMENT,
-    RECOVERY_METADATA_EXTENSION, RECOVERY_SNAPSHOT_EXTENSION, RECOVERY_SNAPSHOT_PREFIX,
+    RECOVERY_METADATA_EXTENSION, RECOVERY_SNAPSHOT_EXTENSION, RECOVERY_SNAPSHOT_HASH_VERSION,
+    RECOVERY_SNAPSHOT_PREFIX,
 };
 use crate::services::writer_storage_service::WriterStorageService;
 use crate::tools::local_file_tool::{LocalFileError, LocalFileTool};
@@ -98,7 +99,7 @@ impl WriterRecoveryService {
         let created_at_unix_ms = Self::now_unix_ms()?;
         let sequence = RECOVERY_SNAPSHOT_SEQUENCE.fetch_add(1, Ordering::Relaxed);
         let snapshot_id = format!(
-            "{created_at_unix_ms}-{}-{}-{sequence}",
+            "{created_at_unix_ms}-{}-{}-{sequence}-{RECOVERY_SNAPSHOT_HASH_VERSION}",
             std::process::id(),
             document.revision
         );
@@ -111,6 +112,8 @@ impl WriterRecoveryService {
             recovery_revision: document.revision,
             created_at_unix_ms,
         };
+        let package_bytes = TkoPackageService::serialize(document, env!("CARGO_PKG_VERSION"))
+            .map_err(|_| WriterRecoveryError::PackageInvalid)?;
         let metadata = RecoveryMetadataDiskDto {
             snapshot_id: snapshot_id.clone(),
             document_id: snapshot.document_id.clone(),
@@ -121,9 +124,8 @@ impl WriterRecoveryService {
             schema_version: document.schema_version.value(),
             created_at_unix_ms,
             created_by_app_version: env!("CARGO_PKG_VERSION").to_owned(),
+            package_sha256: Some(RecoveryMetadataTool::package_sha256(&package_bytes)),
         };
-        let package_bytes = TkoPackageService::serialize(document, env!("CARGO_PKG_VERSION"))
-            .map_err(|_| WriterRecoveryError::PackageInvalid)?;
         let metadata_bytes = RecoveryMetadataTool::serialize(&metadata)?;
         if metadata_bytes.len() as u64 > MAX_RECOVERY_METADATA_BYTES {
             return Err(WriterRecoveryError::MetadataInvalid);
@@ -202,6 +204,9 @@ impl WriterRecoveryService {
                     Ok(value) => value,
                     Err(_) => continue,
                 };
+            if !Self::valid_package_digest(&metadata, &package_bytes) {
+                continue;
+            }
             let document = match TkoPackageService::deserialize(&package_bytes) {
                 Ok(value) => value,
                 Err(_) => continue,
@@ -221,6 +226,9 @@ impl WriterRecoveryService {
         let metadata = self.read_metadata(snapshot_id)?;
         let package_path = self.package_path(snapshot_id)?;
         let bytes = LocalFileTool::read(&package_path, TkoPackageService::MAX_PACKAGE_BYTES)?;
+        if !Self::valid_package_digest(&metadata, &bytes) {
+            return Err(WriterRecoveryError::PackageInvalid);
+        }
         let document = TkoPackageService::deserialize(&bytes)
             .map_err(|_| WriterRecoveryError::PackageInvalid)?;
         if document.id.as_str() != metadata.document_id
@@ -287,6 +295,14 @@ impl WriterRecoveryService {
         metadata.persisted_revision <= metadata.recovery_revision
     }
 
+    fn valid_package_digest(metadata: &RecoveryMetadataDiskDto, bytes: &[u8]) -> bool {
+        match &metadata.package_sha256 {
+            Some(expected) => *expected == RecoveryMetadataTool::package_sha256(bytes),
+            // Only legacy three/four-component IDs may omit the digest.
+            None => matches!(metadata.snapshot_id.split('-').count(), 3 | 4),
+        }
+    }
+
     fn package_path(&self, snapshot_id: &str) -> Result<PathBuf, WriterRecoveryError> {
         Self::validate_snapshot_id(snapshot_id)?;
         Ok(self.root.join(format!(
@@ -302,10 +318,13 @@ impl WriterRecoveryService {
     }
 
     fn validate_snapshot_id(snapshot_id: &str) -> Result<(), WriterRecoveryError> {
-        if snapshot_id.is_empty()
-            || !snapshot_id
-                .chars()
-                .all(|character| character.is_ascii_digit() || character == '-')
+        let components: Vec<_> = snapshot_id.split('-').collect();
+        if !components
+            .iter()
+            .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
+            || !(matches!(components.len(), 3 | 4)
+                || (components.len() == 5
+                    && components.last() == Some(&RECOVERY_SNAPSHOT_HASH_VERSION)))
         {
             return Err(WriterRecoveryError::InvalidSnapshotId);
         }
