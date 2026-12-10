@@ -269,6 +269,10 @@ export class WriterController {
     );
   }
 
+  public typeOverCrossParagraphSelection(pendingText: string[]): Promise<void> | null {
+    return this.service.typeOverCrossParagraphSelection(pendingText);
+  }
+
   public hasCrossParagraphSelection(): boolean {
     return this.service.readCrossParagraphSelection() !== null;
   }

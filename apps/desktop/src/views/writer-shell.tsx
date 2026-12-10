@@ -33,6 +33,9 @@ interface WriterShellProps {
 
 export function WriterShell(props: WriterShellProps) {
   const [findOpen, setFindOpen] = createSignal(false);
+  const [unappliedRangeText, setUnappliedRangeText] = createSignal("");
+  let pendingRangeTyping: { readonly editor: Element; readonly text: string[] } | null = null;
+  let disposed = false;
   let findInput: HTMLInputElement | undefined;
 
   const openFind = async (): Promise<void> => {
@@ -190,6 +193,11 @@ export function WriterShell(props: WriterShellProps) {
         shortcutBelongsToOtherTextControl(document.activeElement, WRITER_PARAGRAPH_SELECTOR)) {
       return;
     }
+    if (pendingRangeTyping !== null && document.activeElement === pendingRangeTyping.editor) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (props.controller.cutCrossParagraphSelection(event)) {
       event.stopPropagation();
     }
@@ -199,6 +207,11 @@ export function WriterShell(props: WriterShellProps) {
     if (event.defaultPrevented ||
         shortcutBelongsToOtherTextControl(event.target, WRITER_PARAGRAPH_SELECTOR) ||
         shortcutBelongsToOtherTextControl(document.activeElement, WRITER_PARAGRAPH_SELECTOR)) {
+      return;
+    }
+    if (pendingRangeTyping !== null && document.activeElement === pendingRangeTyping.editor) {
+      event.preventDefault();
+      event.stopPropagation();
       return;
     }
     if (props.controller.pasteCrossParagraphSelection(event)) {
@@ -213,6 +226,11 @@ export function WriterShell(props: WriterShellProps) {
           event.key !== KEYBOARD_KEYS.enter) ||
         shortcutBelongsToOtherTextControl(event.target, WRITER_PARAGRAPH_SELECTOR) ||
         shortcutBelongsToOtherTextControl(document.activeElement, WRITER_PARAGRAPH_SELECTOR)) {
+      return;
+    }
+    if (pendingRangeTyping !== null && document.activeElement === pendingRangeTyping.editor) {
+      event.preventDefault();
+      event.stopPropagation();
       return;
     }
     const handled = event.key === KEYBOARD_KEYS.enter
@@ -230,10 +248,45 @@ export function WriterShell(props: WriterShellProps) {
         shortcutBelongsToOtherTextControl(document.activeElement, WRITER_PARAGRAPH_SELECTOR)) {
       return;
     }
-    if (props.controller.hasCrossParagraphSelection()) {
+    const active = document.activeElement;
+    const ordinaryText = event.inputType === "insertText" && !event.isComposing &&
+      typeof event.data === "string" && event.data.length > 0 && !/[\r\n]/u.test(event.data);
+    if (pendingRangeTyping !== null && active === pendingRangeTyping.editor) {
       event.preventDefault();
       event.stopPropagation();
+      if (ordinaryText && event.data !== null) {
+        pendingRangeTyping.text.push(event.data);
+      }
+      return;
     }
+    if (!props.controller.hasCrossParagraphSelection()) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    if (!ordinaryText || event.data === null || active === null ||
+        props.repository.fileSession()?.readOnly === true) {
+      return;
+    }
+    if (pendingRangeTyping !== null) {
+      setUnappliedRangeText((previous) => previous + event.data);
+      return;
+    }
+    const batch = { editor: active, text: [event.data] };
+    const operation = props.controller.typeOverCrossParagraphSelection(batch.text);
+    if (operation === null) {
+      setUnappliedRangeText((previous) => previous + batch.text.join(""));
+      return;
+    }
+    pendingRangeTyping = batch;
+    void operation.catch(() => undefined).finally(() => {
+      if (pendingRangeTyping === batch) {
+        pendingRangeTyping = null;
+      }
+      if (!disposed && batch.text.length > 0) {
+        setUnappliedRangeText((previous) => previous + batch.text.join(""));
+      }
+    });
   };
 
   onMount(() => {
@@ -253,6 +306,7 @@ export function WriterShell(props: WriterShellProps) {
   });
 
   onCleanup(() => {
+    disposed = true;
     window.removeEventListener("keydown", onShortcut);
     document.removeEventListener("copy", onDocumentCopy, true);
     document.removeEventListener("cut", onDocumentCut, true);
@@ -311,6 +365,12 @@ export function WriterShell(props: WriterShellProps) {
           />
         </Show>
       </div>
+      <Show when={unappliedRangeText() !== ""}>
+        <div role="alert">
+          <span>{props.language.text("writerError")}</span>
+          <textarea readOnly aria-label={props.language.text("writerError")} value={unappliedRangeText()} />
+        </div>
+      </Show>
       <Switch>
         <Match when={props.repository.document() === null && props.repository.recoveryCandidates().length > 0}>
           <WriterRecoveryPanel

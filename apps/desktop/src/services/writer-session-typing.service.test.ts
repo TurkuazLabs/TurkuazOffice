@@ -306,6 +306,80 @@ describe("WriterSessionService live typing synchronization", () => {
     }
   });
 
+  it.each(["success", "initial", "replay"] as const)("preserves buffered cross-range typing when outcome is %s", async (outcome) => {
+    const repository = new WriterSessionRepository();
+    const initial = {
+      ...document(0, "A🙂"),
+      plainText: "A🙂\nçZ",
+      paragraphs: [paragraph("A🙂"), { ...paragraph("çZ"), id: "p2" }],
+    };
+    repository.setNewDocument(initial);
+    const slices = [
+      { paragraphId: "p1", liveText: "A🙂", startOffset: 1, endOffset: 2 },
+      { paragraphId: "p2", liveText: "çZ", startOffset: 0, endOffset: 1 },
+    ];
+    let resolveFirst!: (value: WriterDocumentView) => void;
+    let rejectFirst!: (reason: Error) => void;
+    const first = new Promise<WriterDocumentView>((resolve, reject) => {
+      resolveFirst = resolve;
+      rejectFirst = reject;
+    });
+    let resolveReplay!: (value: WriterDocumentView) => void;
+    let rejectReplay!: (reason: Error) => void;
+    const replay = new Promise<WriterDocumentView>((resolve, reject) => {
+      resolveReplay = resolve;
+      rejectReplay = reject;
+    });
+    const replaceCrossParagraphRange = vi.fn().mockReturnValue(first);
+    const replaceRangeWithStyledRuns = vi.fn().mockReturnValueOnce(replay)
+      .mockResolvedValueOnce(document(3, "Aç🙂xyZ"));
+    const service = new WriterSessionService(
+      repository, { replaceCrossParagraphRange, replaceRangeWithStyledRuns } as never, new TextOffsetTool(),
+      {
+        activeWriterParagraph: vi.fn().mockReturnValue(null),
+        readCrossParagraphSelection: vi.fn().mockReturnValue(slices),
+      } as never,
+      {} as never, {} as never, {} as never,
+      { pageLayout: vi.fn().mockReturnValue(null), resolveDocumentFonts: vi.fn().mockReturnValue([]) } as never,
+      {} as never,
+    );
+    const pending = ["ç"];
+    const operation = service.typeOverCrossParagraphSelection(pending);
+    expect(operation).not.toBeNull();
+    await vi.waitFor(() => expect(replaceCrossParagraphRange).toHaveBeenCalledTimes(1));
+    pending.push("🙂", "x");
+    if (outcome === "initial") {
+      rejectFirst(new Error("initial write failed"));
+      await operation;
+      expect(pending).toEqual(["ç", "🙂", "x"]);
+      expect(repository.document()).toBe(initial);
+      expect(replaceRangeWithStyledRuns).not.toHaveBeenCalled();
+      return;
+    }
+    resolveFirst(document(1, "AçZ"));
+    await vi.waitFor(() => expect(replaceRangeWithStyledRuns).toHaveBeenCalledTimes(1));
+    expect(replaceRangeWithStyledRuns).toHaveBeenNthCalledWith(
+      1, "writer-typing-test", "p1", 2, 2, [{ text: "🙂x", style: STYLE }], 1,
+    );
+    pending.push("y");
+    if (outcome === "replay") {
+      rejectReplay(new Error("replay failed"));
+      await operation;
+      expect(pending).toEqual(["🙂", "x", "y"]);
+      expect(repository.document()?.plainText).toBe("AçZ");
+      expect(repository.status()).toBe("error");
+    } else {
+      resolveReplay(document(2, "Aç🙂xZ"));
+      await operation;
+      expect(replaceRangeWithStyledRuns).toHaveBeenNthCalledWith(
+        2, "writer-typing-test", "p1", 4, 4, [{ text: "y", style: STYLE }], 2,
+      );
+      expect(pending).toEqual([]);
+      expect(repository.document()?.plainText).toBe("Aç🙂xyZ");
+      expect(repository.selection()).toEqual({ paragraphId: "p1", startOffset: 5, endOffset: 5 });
+    }
+  });
+
   it("replaces a cross-paragraph selection and positions the caret before the suffix", async () => {
     const repository = new WriterSessionRepository();
     repository.setNewDocument({

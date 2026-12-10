@@ -55,6 +55,7 @@ const EMPTY_FORMAT_STATE: WriterFormatStateView = {
 export class WriterSessionService {
   private mutationQueue: Promise<void> = Promise.resolve();
   private readonly pendingEditorSplits = new WeakMap<HTMLElement, Promise<void>>();
+  private readonly pendingRangeTyping = new WeakMap<HTMLElement, Promise<void>>();
   private pendingHistoryRequests = 0;
 
   public constructor(
@@ -459,7 +460,8 @@ export class WriterSessionService {
   public selectDocumentText(): boolean {
     const document = this.repository.document();
     const active = this.domSelectionTool.activeWriterParagraph();
-    if (document === null || active === null || this.pendingEditorSplits.has(active)) {
+    if (document === null || active === null || this.pendingEditorSplits.has(active) ||
+        this.pendingRangeTyping.has(active)) {
       return false;
     }
     const selected = this.domSelectionTool.selectDocumentText(document.paragraphs.map((paragraph) => paragraph.id));
@@ -482,13 +484,40 @@ export class WriterSessionService {
     return this.replaceCrossParagraphSelection(slices, []);
   }
 
+  public typeOverCrossParagraphSelection(pendingText: string[]): Promise<void> | null {
+    const slices = this.readCrossParagraphSelection();
+    const first = slices?.[0];
+    const text = pendingText[0];
+    if (slices === null || first === undefined || text === undefined || text === "") {
+      return null;
+    }
+    const editor = this.domSelectionTool.activeWriterParagraph();
+    if (editor !== null && (this.pendingEditorSplits.has(editor) || this.pendingRangeTyping.has(editor))) {
+      return null;
+    }
+    const style = this.insertionStyle(first.paragraphId, first.startOffset);
+    const operation = this.replaceCrossParagraphSelection(slices, [{ text, style }], pendingText);
+    if (editor === null) {
+      return operation;
+    }
+    const tracked = operation.finally(() => {
+      if (this.pendingRangeTyping.get(editor) === tracked) {
+        this.pendingRangeTyping.delete(editor);
+      }
+    });
+    this.pendingRangeTyping.set(editor, tracked);
+    return tracked;
+  }
+
   public replaceCrossParagraphSelection(
     slices: readonly WriterClipboardSelectionSlice[],
     runs: readonly WriterStyledRunInputView[],
+    pendingText?: string[],
   ): Promise<void> {
     const initial = this.repository.document();
     const first = slices[0];
     const last = slices.at(-1);
+    const sourceEditor = pendingText === undefined ? null : this.domSelectionTool.activeWriterParagraph();
     if (initial === null || first === undefined || last === undefined ||
         first.paragraphId === last.paragraphId || this.isReadOnly()) {
       return Promise.resolve();
@@ -500,6 +529,7 @@ export class WriterSessionService {
       }
       const index = current.paragraphs.findIndex((paragraph) => paragraph.id === first.paragraphId);
       if (index < 0 || current.revision !== initial.revision ||
+          (sourceEditor !== null && this.domSelectionTool.activeWriterParagraph() !== sourceEditor) ||
           slices.some((slice, offset) => {
             const paragraph = current.paragraphs[index + offset];
             return paragraph?.id !== slice.paragraphId || paragraph.plainText !== slice.liveText ||
@@ -518,7 +548,7 @@ export class WriterSessionService {
         return;
       }
       const lines = runs.map((run) => run.text).join("").split("\n");
-      const result = await this.runDocument(() => runs.length === 0
+      let result = await this.runDocument(() => runs.length === 0
         ? this.writerTool.deleteCrossParagraphRange(
             current.id, first.paragraphId, first.startOffset, last.paragraphId, last.endOffset, current.revision,
           )
@@ -526,14 +556,39 @@ export class WriterSessionService {
             current.id, first.paragraphId, first.startOffset, last.paragraphId, last.endOffset, runs, current.revision,
           ));
       if (result !== null) {
+        // The initial input is acknowledged only after the native transaction.
+        pendingText?.shift();
         const firstIndex = result.paragraphs.findIndex((paragraph) => paragraph.id === first.paragraphId);
         const target = firstIndex < 0 ? undefined : result.paragraphs[firstIndex + lines.length - 1];
         if (target === undefined) {
           this.repository.setError(ERROR_CODES.unknown);
           return;
         }
-        const caretOffset = (lines.length === 1 ? first.startOffset : 0) +
+        let caretOffset = (lines.length === 1 ? first.startOffset : 0) +
           this.textOffsetTool.logicalLength(lines.at(-1) ?? "");
+        const style = runs[0]?.style;
+        // Preserve FIFO arrivals during IPC. Subsequent ordinary input is a
+        // separate history step per acknowledged group, not part of the cut.
+        while (pendingText !== undefined && pendingText.length > 0 && style !== undefined) {
+          const currentResult: WriterDocumentView = result;
+          if (this.repository.document()?.id !== current.id || this.isReadOnly() ||
+              (activeBefore !== null && this.domSelectionTool.activeWriterParagraph() !== activeBefore)) {
+            this.repository.setError(ERROR_CODES.unknown);
+            break;
+          }
+          const count = pendingText.length;
+          const text = pendingText.slice(0, count).join("");
+          const updated: WriterDocumentView | null = await this.runDocument(() =>
+            this.writerTool.replaceRangeWithStyledRuns(
+              current.id, target.id, caretOffset, caretOffset, [{ text, style }], currentResult.revision,
+            ));
+          if (updated === null) {
+            break;
+          }
+          pendingText.splice(0, count);
+          result = updated;
+          caretOffset += this.textOffsetTool.logicalLength(text);
+        }
         const nextSelection = {
           paragraphId: target.id,
           startOffset: caretOffset,
@@ -776,7 +831,7 @@ export class WriterSessionService {
   ): Promise<void> {
     // File commands and blur must not capture the pre-split DOM while
     // the same editor's authoritative mutation is still in flight.
-    const pendingSplit = this.pendingEditorSplits.get(editor);
+    const pendingSplit = this.pendingEditorSplits.get(editor) ?? this.pendingRangeTyping.get(editor);
     if (pendingSplit !== undefined) {
       return pendingSplit;
     }
