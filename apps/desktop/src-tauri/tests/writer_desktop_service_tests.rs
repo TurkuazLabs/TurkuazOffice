@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/tests/writer_desktop_service_tests.rs
 // # 📌 Amac: Desktop Writer Service input-to-domain command koprusunu regression testleriyle dogrular
 // # 📌 Modul - FileType: Test - Rust
-// # Version: 0.2.8
+// # Version: 0.2.9
 // # Aciklama: Editor commandlari ile local TKO save/open ve error contractlarini Tauri runtime olmadan test eder
 // Bagimli Oldugu Katman: Service
 
@@ -367,6 +367,106 @@ fn managed_journal_capacity_preserves_edits_and_existing_directories() {
         .create_recovery_snapshot(&edited.id, None, 0)
         .expect("snapshot fallback");
     drop(service);
+    std::fs::remove_dir_all(root).expect("cleanup");
+}
+
+#[test]
+fn selected_managed_journal_prepares_verified_snapshot_without_loading_editor() {
+    use turkuaz_office_desktop_lib::config::constants::{
+        RECOVERY_JOURNAL_DATA_SUFFIX, RECOVERY_JOURNAL_GENERATION_PREFIX,
+    };
+
+    let root = temp_file_stem("journal-selection");
+    let parent = root.join("journals");
+    let snapshots = root.join("snapshots");
+    let recent = root.join("recent.yml");
+    std::fs::create_dir_all(&parent).expect("parent");
+    let mut service =
+        WriterDesktopService::with_state_roots(snapshots.clone(), recent.clone())
+            .with_managed_recovery_journal(parent.clone());
+    let initial = service.create_document();
+    let edited = service
+        .replace_paragraph_text(&initial.id, &initial.paragraphs[0].id, "Recovered 🙂")
+        .expect("edit");
+    let active = service.list_managed_journal_segments().expect("active scan");
+    assert_eq!(active.len(), 1);
+    assert!(active[0].result.is_err());
+    drop(service);
+
+    let mut restarted = WriterDesktopService::with_state_roots(snapshots, recent)
+        .with_managed_recovery_journal(parent);
+    let current = restarted.create_document();
+    let entries = restarted.list_managed_journal_segments().expect("scan");
+    let entry = &entries[0];
+    let id = entry
+        .root
+        .file_name()
+        .and_then(|name| name.to_str())
+        .expect("id");
+    let selected = entry
+        .result
+        .as_ref()
+        .expect("valid")
+        .as_ref()
+        .expect("candidate");
+    assert!(restarted.list_recovery_snapshots().expect("list").is_empty());
+    assert!(
+        restarted
+            .prepare_journal_recovery("../other", selected)
+            .is_err()
+    );
+    let mut wrong = selected.clone();
+    wrong.head.sha256 = "0".repeat(64);
+    assert!(restarted.prepare_journal_recovery(id, &wrong).is_err());
+    let incomplete = selected.highest_seen_revision + 1;
+    std::fs::write(
+        entry.root.join(format!(
+            "{RECOVERY_JOURNAL_GENERATION_PREFIX}{incomplete}{RECOVERY_JOURNAL_DATA_SUFFIX}"
+        )),
+        b"incomplete",
+    )
+    .expect("newer incomplete generation");
+    assert!(restarted.prepare_journal_recovery(id, selected).is_err());
+    assert!(restarted.list_recovery_snapshots().expect("list").is_empty());
+    let entries = restarted.list_managed_journal_segments().expect("refresh");
+    let selected = entries[0]
+        .result
+        .as_ref()
+        .expect("valid")
+        .as_ref()
+        .expect("candidate");
+    assert_eq!(selected.highest_seen_revision, incomplete);
+    let snapshot = restarted
+        .prepare_journal_recovery(id, selected)
+        .expect("prepare");
+    assert_eq!(snapshot.recovery_revision, edited.revision);
+    assert_eq!(snapshot.persisted_revision, 0);
+    assert!(snapshot.source_path.is_none());
+    let comparison = restarted
+        .compare_recovery_snapshot(&snapshot.snapshot_id)
+        .expect("compare");
+    assert_eq!(comparison.recovery_plain_text, edited.plain_text);
+    assert!(comparison.source_plain_text.is_none());
+    // Preparation does not replace the current editor.
+    assert_eq!(
+        restarted
+            .replace_paragraph_text(&current.id, &current.paragraphs[0].id, &current.plain_text)
+            .expect("unchanged current document"),
+        current
+    );
+    let (restored, _) = restarted
+        .restore_recovery_snapshot(&snapshot.snapshot_id)
+        .expect("restore");
+    assert_eq!(restored.paragraphs, edited.paragraphs);
+    assert_eq!(restored.revision, edited.revision);
+    assert_eq!(
+        restarted
+            .list_managed_journal_segments()
+            .expect("journal retained")
+            .len(),
+        1
+    );
+    drop(restarted);
     std::fs::remove_dir_all(root).expect("cleanup");
 }
 

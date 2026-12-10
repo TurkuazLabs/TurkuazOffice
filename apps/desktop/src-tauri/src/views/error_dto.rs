@@ -1,7 +1,7 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src-tauri/src/views/error_dto.rs
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/views/error_dto.rs
 // # 📌 Amac: Desktop backend hatalarini Tauri frontend icin stabil error code DTO'suna map eder
 // # 📌 Modul - FileType: View - Rust
-// # Version: 0.8.0
+// # Version: 0.8.1
 // # Aciklama: Writer ve Sheet domain hatalarini implementation detayini sizdirmadan stabil serializable hata koduna map eder
 // Bagimli Oldugu Katman: View
 
@@ -194,6 +194,17 @@ impl From<RecentFilesError> for DesktopErrorDto {
             }
             RecentFilesError::ReadFailed => Self::new(ERROR_RECENT_FILES_READ_FAILED),
             RecentFilesError::WriteFailed => Self::new(ERROR_RECENT_FILES_WRITE_FAILED),
+        }
+    }
+}
+
+impl From<crate::tools::recovery_journal_tool::JournalError> for DesktopErrorDto {
+    fn from(error: crate::tools::recovery_journal_tool::JournalError) -> Self {
+        use crate::tools::recovery_journal_tool::JournalError;
+        match error {
+            JournalError::ReadFailed | JournalError::Locked => Self::new(ERROR_RECOVERY_READ_FAILED),
+            JournalError::WriteFailed => Self::new(ERROR_RECOVERY_WRITE_FAILED),
+            _ => Self::new(ERROR_RECOVERY_INVALID),
         }
     }
 }

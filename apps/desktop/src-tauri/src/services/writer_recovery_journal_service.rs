@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/services/writer_recovery_journal_service.rs
 // # 📌 Amac: Writer canonical revizyonlarini recovery journal ile deterministik yeniden yukler
 // # 📌 Modul - FileType: Service - Rust
-// # Version: 0.1.8
+// # Version: 0.1.9
 // # Aciklama: Sinirli TKO replay ve opt-in kalici journal segmenti
 // Bagimli Oldugu Katman: Service -> Tool -> Config
 
@@ -66,7 +66,7 @@ struct SavedJournalHead {
     head: JournalHead,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DiscoveredJournal {
     pub document_id: String,
     pub title: String,
@@ -192,6 +192,27 @@ impl LiveWriterJournal {
     // evidence. It never loads the result into the live editor.
     pub fn discover_segment(root: &Path) -> Result<Option<DiscoveredJournal>, JournalError> {
         let _session = RecoveryJournal::lock_session_root(root)?;
+        Ok(Self::discover_locked(root)?.map(|(candidate, _)| candidate))
+    }
+
+    // Revalidate the exact selection under the same session lock used by
+    // discovery. Never silently substitute an earlier or later revision.
+    pub fn recover_selected(
+        root: &Path,
+        expected: &DiscoveredJournal,
+    ) -> Result<WriterDocument, JournalError> {
+        let _session = RecoveryJournal::lock_session_root(root)?;
+        let (candidate, document) =
+            Self::discover_locked(root)?.ok_or(JournalError::HeadMismatch)?;
+        if &candidate != expected {
+            return Err(JournalError::HeadMismatch);
+        }
+        Ok(document)
+    }
+
+    fn discover_locked(
+        root: &Path,
+    ) -> Result<Option<(DiscoveredJournal, WriterDocument)>, JournalError> {
         let checkpoint = Self::read_checkpoint(root)?;
         let base = WriterRecoveryJournalService::from_checkpoint(&checkpoint)?;
         let revisions = RecoveryJournal::generation_revisions(root)?;
@@ -220,12 +241,15 @@ impl LiveWriterJournal {
             {
                 return Ok(None);
             }
-            return Ok(Some(DiscoveredJournal {
-                document_id: document.id.as_str().to_owned(),
-                title: document.title,
-                head,
-                highest_seen_revision,
-            }));
+            return Ok(Some((
+                DiscoveredJournal {
+                    document_id: document.id.as_str().to_owned(),
+                    title: document.title.clone(),
+                    head,
+                    highest_seen_revision,
+                },
+                document,
+            )));
         }
         Err(JournalError::InvalidChain)
     }
@@ -270,6 +294,28 @@ impl LiveWriterJournal {
             return Err(JournalError::InvalidFormat);
         }
         Ok(())
+    }
+
+    // Accept only canonical managed segment names, never a caller path.
+    pub fn managed_segment_path(parent: &Path, id: &str) -> Result<PathBuf, JournalError> {
+        let suffix = id
+            .strip_prefix(RECOVERY_JOURNAL_SEGMENT_PREFIX)
+            .ok_or(JournalError::InvalidFormat)?;
+        if suffix.split('-').count() != 3
+            || !suffix.split('-').all(|part| {
+                part.parse::<u128>()
+                    .is_ok_and(|number| number.to_string() == part)
+            })
+        {
+            return Err(JournalError::InvalidFormat);
+        }
+        if !std::fs::symlink_metadata(parent)
+            .map_err(|_| JournalError::ReadFailed)?
+            .is_dir()
+        {
+            return Err(JournalError::ReadFailed);
+        }
+        Ok(parent.join(id))
     }
 
     // The caller supplies a dedicated recovery parent, never a general

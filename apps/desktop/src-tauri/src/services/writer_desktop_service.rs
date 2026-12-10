@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/services/writer_desktop_service.rs
 // # 📌 Amac: Desktop Writer requestlerini canonical Writer command, storage ve recovery servislerine cevirir
 // # 📌 Modul - FileType: Service - Rust
-// # Version: 0.2.4
+// # Version: 0.2.5
 // # Aciklama: Edit, local TKO Open/Save ve autosave recovery akislarini domain Controller uzerinden koordine eder
 // Bagimli Oldugu Katman: Service -> Controller -> Service -> Repo -> Tool
 
@@ -28,13 +28,15 @@ use crate::services::writer_file_session_service::{
     WriterFileSessionService, WriterFileSessionStatus,
 };
 use crate::services::writer_pdf_service::WriterPdfService;
-use crate::services::writer_recovery_journal_service::LiveWriterJournal;
+use crate::services::writer_recovery_journal_service::{
+    DiscoveredJournal, JournalSegmentDiscovery, LiveWriterJournal,
+};
 use crate::services::writer_recovery_service::{
     RecoveryComparison, RecoverySnapshot, WriterRecoveryService,
 };
 use crate::services::writer_storage_service::WriterStorageService;
 use crate::tools::app_state_path_tool::AppStatePathTool;
-use crate::tools::recovery_journal_tool::JournalHead;
+use crate::tools::recovery_journal_tool::{JournalError, JournalHead};
 use crate::tools::recovery_path_tool::RecoveryPathTool;
 use crate::tools::startup_arguments_tool::StartupArgumentsTool;
 use crate::views::error_dto::DesktopErrorDto;
@@ -376,6 +378,48 @@ impl WriterDesktopService {
                 source_path,
                 persisted_revision,
             )
+            .map_err(DesktopErrorDto::from)
+    }
+
+    // Native acceptance boundary for a future recovery picker. Listing
+    // does not load a document or create an ordinary recovery snapshot.
+    pub fn list_managed_journal_segments(
+        &self,
+    ) -> Result<Vec<JournalSegmentDiscovery>, DesktopErrorDto> {
+        let Some(parent) = &self.managed_journal_parent else {
+            return Ok(Vec::new());
+        };
+        let mut segments =
+            LiveWriterJournal::discover_segments(parent).map_err(DesktopErrorDto::from)?;
+        segments.retain(|segment| {
+            segment
+                .root
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|id| LiveWriterJournal::managed_segment_path(parent, id).is_ok())
+        });
+        Ok(segments)
+    }
+
+    // Explicit selection creates an ordinary, untracked recovery copy.
+    // The existing compare/restore flow can then open it with user consent.
+    // Neither the current editor nor the original journal is modified.
+    pub fn prepare_journal_recovery(
+        &self,
+        segment_id: &str,
+        expected: &DiscoveredJournal,
+    ) -> Result<RecoverySnapshot, DesktopErrorDto> {
+        let parent = self
+            .managed_journal_parent
+            .as_ref()
+            .ok_or_else(|| DesktopErrorDto::from(JournalError::InvalidFormat))?;
+        let root = LiveWriterJournal::managed_segment_path(parent, segment_id)
+            .map_err(DesktopErrorDto::from)?;
+        let document = LiveWriterJournal::recover_selected(&root, expected)
+            .map_err(DesktopErrorDto::from)?;
+        // A journal checkpoint is not proof of a saved source revision.
+        self.recovery_service
+            .create_snapshot(&document, None, 0)
             .map_err(DesktopErrorDto::from)
     }
 

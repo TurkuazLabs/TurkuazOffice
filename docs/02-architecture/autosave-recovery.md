@@ -2,7 +2,7 @@
 📄 Dosya Yolu: REPO_ROOT/docs/02-architecture/autosave-recovery.md
 📌 Amac: Autosave, crash recovery ve session restore davranislarini tanimlar
 📌 Modul - FileType: Docs - Markdown
-Version: 0.2.17
+Version: 0.2.18
 Aciklama: Kayip veri riskini azaltan recovery state machine ve retention sinirini tanimlar
 
 Bagimli Oldugu Katman: Documentation
@@ -123,3 +123,9 @@ Session restore, acik tab listesi ve unsaved state referanslarini tutabilir; bel
 
 - A separate managed opt-in takes an existing dedicated parent, allocates an exclusive new segment using process ID, timestamp and local sequence, and never reuses a segment. The next successful edit after Save, document switch or a failed journal append seeds a new checkpoint. The fixed-path acceptance mode remains unchanged.
 - Count existing directories (including incomplete ones); reaching the 16-directory limit or 1024-entry scan limit refuses new segments without deleting data. Canonical editing and ordinary recovery snapshots remain available. This is a conservative single-process capacity check, not a cross-process quota. No automatic cleanup or source-file binding; startup UI and default activation remain open.
+
+## Explicit journal selection bridge (P0.38, acceptance-only)
+
+- Managed segment listing keeps per-segment errors and filters to canonical segment IDs. Selection accepts a segment ID, not an arbitrary path. Re-scan under the session lock and require the same discovered identity, head and highest observed revision. Changed or saved/locked candidates are rejected, not silently substituted.
+- Prepare creates a normal verified TKO recovery snapshot with no source path and conservative baseline revision 0. Existing compare/restore APIs then apply; preparation does not load the live editor or delete the journal. Normal snapshot retention still applies; repeated preparation can create duplicates. The checkpoint is not evidence of a saved source file.
+- Native acceptance boundary only: no new Tauri commands or UI yet. Default behavior unchanged. Explicit discard/mark-consumed policy and source binding remain open.
