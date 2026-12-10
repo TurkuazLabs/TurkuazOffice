@@ -1,11 +1,11 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/tools/recovery_journal_tool.rs
 // # 📌 Amac: Sinirli recovery journal kayitlarini deterministik hash zinciri ile dogrular
 // # 📌 Modul - FileType: Tool - Rust
-// # Version: 0.1.1
+// # Version: 0.1.2
 // # Aciklama: Local journal persistence ve validation; henuz runtime replay baglantisi yoktur
 // Bagimli Oldugu Katman: Tool -> Config
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -13,7 +13,9 @@ use turkuaz_office_writer::tools::tko_yaml_tool::TkoYamlTool;
 
 use crate::config::constants::{
     MAX_RECOVERY_JOURNAL_BYTES, MAX_RECOVERY_JOURNAL_DOCUMENT_ID_BYTES,
-    MAX_RECOVERY_JOURNAL_PAYLOAD_BYTES, MAX_RECOVERY_JOURNAL_RECORDS, RECOVERY_JOURNAL_VERSION,
+    MAX_RECOVERY_JOURNAL_PAYLOAD_BYTES, MAX_RECOVERY_JOURNAL_RECEIPT_BYTES,
+    MAX_RECOVERY_JOURNAL_RECORDS, RECOVERY_JOURNAL_DATA_SUFFIX,
+    RECOVERY_JOURNAL_GENERATION_PREFIX, RECOVERY_JOURNAL_RECEIPT_SUFFIX, RECOVERY_JOURNAL_VERSION,
 };
 use crate::tools::local_file_tool::LocalFileTool;
 
@@ -31,6 +33,14 @@ pub struct JournalAnchor {
 pub struct JournalHead {
     pub revision: u64,
     pub sha256: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct JournalReceipt {
+    version: u32,
+    anchor: JournalAnchor,
+    head: JournalHead,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -58,6 +68,7 @@ pub enum JournalError {
     InvalidChain,
     HeadMismatch,
     RevisionConflict,
+    GenerationConflict,
     LimitExceeded,
     InvalidFormat,
     ReadFailed,
@@ -218,6 +229,74 @@ impl RecoveryJournal {
         Ok(head)
     }
 
+    // The root is dedicated to one checkpoint anchor and must have a
+    // single writer. Publish an immutable data file, then its receipt.
+    // A failed publication never replaces an older committed generation.
+    pub fn publish_generation(&self, root: &Path) -> Result<JournalHead, JournalError> {
+        self.validate()?;
+        let head = self.head();
+        let (data_path, receipt_path) = Self::generation_paths(root, head.revision);
+        if receipt_path.exists() {
+            let existing = Self::load_generation(root, &self.anchor, head.revision)?;
+            if existing != *self {
+                return Err(JournalError::GenerationConflict);
+            }
+            return Ok(head);
+        }
+        if data_path.exists() {
+            let existing = Self::load_verified(&data_path, &self.anchor, &head)?;
+            if existing != *self {
+                return Err(JournalError::GenerationConflict);
+            }
+        } else {
+            self.persist_verified(&data_path)?;
+        }
+
+        let receipt = JournalReceipt {
+            version: self.version,
+            anchor: self.anchor.clone(),
+            head: head.clone(),
+        };
+        let bytes = TkoYamlTool::serialize(&receipt).map_err(|_| JournalError::InvalidFormat)?;
+        if bytes.len() as u64 > MAX_RECOVERY_JOURNAL_RECEIPT_BYTES {
+            return Err(JournalError::LimitExceeded);
+        }
+        LocalFileTool::write_safe_replace(&receipt_path, &bytes)
+            .map_err(|_| JournalError::WriteFailed)?;
+        Self::load_generation(root, &self.anchor, head.revision)?;
+        Ok(head)
+    }
+
+    pub fn load_generation(
+        root: &Path,
+        anchor: &JournalAnchor,
+        revision: u64,
+    ) -> Result<Self, JournalError> {
+        let (data_path, receipt_path) = Self::generation_paths(root, revision);
+        let bytes = LocalFileTool::read(&receipt_path, MAX_RECOVERY_JOURNAL_RECEIPT_BYTES)
+            .map_err(|_| JournalError::ReadFailed)?;
+        let receipt: JournalReceipt =
+            TkoYamlTool::deserialize(&bytes).map_err(|_| JournalError::InvalidFormat)?;
+        if receipt.version != RECOVERY_JOURNAL_VERSION {
+            return Err(JournalError::InvalidFormat);
+        }
+        if &receipt.anchor != anchor {
+            return Err(JournalError::InvalidAnchor);
+        }
+        if receipt.head.revision != revision {
+            return Err(JournalError::HeadMismatch);
+        }
+        Self::load_verified(&data_path, anchor, &receipt.head)
+    }
+
+    fn generation_paths(root: &Path, revision: u64) -> (PathBuf, PathBuf) {
+        let stem = format!("{RECOVERY_JOURNAL_GENERATION_PREFIX}{revision}");
+        (
+            root.join(format!("{stem}{RECOVERY_JOURNAL_DATA_SUFFIX}")),
+            root.join(format!("{stem}{RECOVERY_JOURNAL_RECEIPT_SUFFIX}")),
+        )
+    }
+
     fn encoded(&self) -> Result<Vec<u8>, JournalError> {
         let bytes = TkoYamlTool::serialize(self).map_err(|_| JournalError::InvalidFormat)?;
         if bytes.len() as u64 > MAX_RECOVERY_JOURNAL_BYTES {
@@ -342,6 +421,60 @@ mod tests {
             Err(JournalError::InvalidChain)
         );
         assert_eq!(journal.head_revision(), u64::MAX);
+    }
+
+    #[test]
+    fn generation_receipt_preserves_previous_commit_and_rejects_conflicts() {
+        let root = std::env::temp_dir().join(format!(
+            "turkuaz-journal-generation-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        std::fs::create_dir(&root).expect("root");
+        let first = sample();
+        let receipt = first.publish_generation(&root).expect("first generation");
+        assert_eq!(first.publish_generation(&root), Ok(receipt));
+        let mut next = first.clone();
+        next.append_checked(10, "next".to_owned()).expect("append");
+        let (data, head) = RecoveryJournal::generation_paths(&root, 11);
+        next.persist(&data).expect("simulate data-only write");
+        assert_eq!(
+            RecoveryJournal::load_generation(&root, &anchor(), 11),
+            Err(JournalError::ReadFailed)
+        );
+        assert_eq!(
+            RecoveryJournal::load_generation(&root, &anchor(), 10),
+            Ok(first.clone())
+        );
+        let mut conflicting = first.clone();
+        conflicting
+            .append_checked(10, "different".to_owned())
+            .expect("conflicting edit");
+        assert!(conflicting.publish_generation(&root).is_err());
+        next.publish_generation(&root).expect("finish publication");
+        assert_eq!(
+            RecoveryJournal::load_generation(&root, &anchor(), 11),
+            Ok(next)
+        );
+        assert_eq!(
+            conflicting.publish_generation(&root),
+            Err(JournalError::GenerationConflict)
+        );
+        first.persist(&data).expect("simulate rollback");
+        assert_eq!(
+            RecoveryJournal::load_generation(&root, &anchor(), 11),
+            Err(JournalError::HeadMismatch)
+        );
+        std::fs::write(head, b"incomplete receipt").expect("corrupt receipt");
+        assert!(RecoveryJournal::load_generation(&root, &anchor(), 11).is_err());
+        assert_eq!(
+            RecoveryJournal::load_generation(&root, &anchor(), 10),
+            Ok(first)
+        );
+        std::fs::remove_dir_all(root).expect("cleanup");
     }
 
     #[test]

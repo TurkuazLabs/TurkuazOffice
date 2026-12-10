@@ -2,7 +2,7 @@
 📄 Dosya Yolu: REPO_ROOT/docs/02-architecture/autosave-recovery.md
 📌 Amac: Autosave, crash recovery ve session restore davranislarini tanimlar
 📌 Modul - FileType: Docs - Markdown
-Version: 0.2.6
+Version: 0.2.7
 Aciklama: Kayip veri riskini azaltan recovery state machine ve retention sinirini tanimlar
 
 Bagimli Oldugu Katman: Documentation
@@ -70,4 +70,6 @@ Session restore, acik tab listesi ve unsaved state referanslarini tutabilir; bel
 - Deterministic SHA-256 over length-prefixed fields; YAML is storage only, not hash canonicalization. Record payload is opaque UTF-8; validation does not execute commands.
 - Local file read/write uses existing safe replace and explicit size limits. This foundation is not wired to live editor, startup recovery or source Save. Single writer ownership is required; no concurrent append or power-loss guarantee.
 - Independent JournalHead receipt (revision + SHA-256) can detect valid-prefix rollback or tail removal; caller must retain it separately. Checked append rejects stale revision. Verified persist reads the file back before returning a receipt. I/O failure requires reload before retry.
-- Replay must use stable generated IDs or verified postimages; do not replay nondeterministic commands blindly. Checkpoint compaction, persistent independent receipt publication, lock ownership, durable acknowledgement and crash-process testing remain open.
+- Generation publication writes revision-specific immutable data, verifies it, then publishes a separate bounded head receipt and verifies both. Exact data-only retry may complete publication; conflicting content is rejected. Caller supplies dedicated existing checkpoint directory and single-writer ownership.
+- Load requires explicit generation revision and expected anchor. No silent fallback or latest-generation discovery; previous committed generation stays readable. Loss or rollback of both files requires an independent trusted reference.
+- Replay must use stable generated IDs or verified postimages; do not replay nondeterministic commands blindly. Checkpoint compaction, lock ownership, durable acknowledgement and crash-process testing remain open.
