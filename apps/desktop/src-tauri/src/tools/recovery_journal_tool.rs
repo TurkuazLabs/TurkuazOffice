@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/tools/recovery_journal_tool.rs
 // # 📌 Amac: Sinirli recovery journal kayitlarini deterministik hash zinciri ile dogrular
 // # 📌 Modul - FileType: Tool - Rust
-// # Version: 0.1.3
+// # Version: 0.1.4
 // # Aciklama: Local journal persistence ve validation; henuz runtime replay baglantisi yoktur
 // Bagimli Oldugu Katman: Tool -> Config
 
@@ -157,6 +157,22 @@ impl RecoveryJournal {
             return Err(JournalError::HeadMismatch);
         }
         Ok(())
+    }
+
+    pub fn anchor(&self) -> &JournalAnchor {
+        &self.anchor
+    }
+
+    pub fn verified_payloads(
+        &self,
+        expected: &JournalHead,
+    ) -> Result<Vec<(u64, &str)>, JournalError> {
+        self.verify_head(expected)?;
+        Ok(self
+            .records
+            .iter()
+            .map(|record| (record.after_revision, record.payload.as_str()))
+            .collect())
     }
 
     pub fn validate(&self) -> Result<(), JournalError> {

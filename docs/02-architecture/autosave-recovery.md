@@ -2,7 +2,7 @@
 📄 Dosya Yolu: REPO_ROOT/docs/02-architecture/autosave-recovery.md
 📌 Amac: Autosave, crash recovery ve session restore davranislarini tanimlar
 📌 Modul - FileType: Docs - Markdown
-Version: 0.2.8
+Version: 0.2.9
 Aciklama: Kayip veri riskini azaltan recovery state machine ve retention sinirini tanimlar
 
 Bagimli Oldugu Katman: Documentation
@@ -74,3 +74,9 @@ Session restore, acik tab listesi ve unsaved state referanslarini tutabilir; bel
 - Load requires explicit generation revision and expected anchor. No silent fallback or latest-generation discovery; previous committed generation stays readable. Loss or rollback of both files requires an independent trusted reference.
 - Explicit retirement requires two strictly newer valid descendants and an independent expected retained head; receipt is removed before data. No automatic scanning, compaction or orphan removal.
 - Replay must use stable generated IDs or verified postimages; do not replay nondeterministic commands blindly. Checkpoint compaction, durable acknowledgement and crash-process testing remain open.
+
+## Writer document postimage replay (P0.29)
+
+- Bounded proof of integration: journal payload contains the hex-encoded existing TKO package of an acknowledged Writer revision; no second document serializer or nondeterministic command replay. Checkpoint hash, document ID, base revision, independent head and each postimage revision/schema are verified before returning a document.
+- Append verifies the supplied before document against replayed state, requires exactly one revision increase and preserves the journal on rejection. A 65536-byte payload permits at most 32768 package bytes. Larger documents require a future delta/checkpoint policy, not truncation.
+- Test real domain editing (Unicode insertion, split, undo), persist and reload generation, reject invalid payload/revision/base. No live mutation hook, startup UI, compaction or durable editor acknowledgement yet.
