@@ -1,10 +1,11 @@
-# 📄 Dosya Yolu: E:/Projects/TurkuazOffice/docs/07-quality/autosave-recovery-test-matrix.md
-# 📌 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
-# 📌 Modul - FileType: Docs - Markdown
-# Version: 0.2.0
-# Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
-
+<!--
+Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
+Amac: Writer autosave ve recovery regression senaryolarini tanimlar
+Modul - FileType: Docs - Markdown
+Version: 0.2.0
+Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
+-->
 
 # Autosave Recovery Test Matrix
 
@@ -27,6 +28,10 @@ Bagimli Oldugu Katman: Test
 - Discard son aday silinince yeni belge akisini baslatir.
 - Autosave yalniz dirty document icin ve ayni revision tekrar yazilmayacak sekilde calisir.
 - Autosave failure aktif belgeyi kapatmaz; recovery error status olarak kalir.
+- Ilk native edit beklerken tetiklenen autosave, mutation queue sonrasi dirty/revision kontrolu yapar.
+- Basarisiz ilk edit snapshot uretmez; ayni revision icin kuyruktaki iki tick tek snapshot uretir.
+- Belge degisirse onceki tick yeni belgeye uygulanmaz.
+- Acik P0: DOM debounce icindeki henuz kuyruga girmemis metin ve IME girdisi icin crash recovery kaniti gerekli; kuyruk duzeltmesi bu riski kapatmaz.
 - Explicit New/Open discard karari sonrasi mevcut document recovery temizligi istenir.
 
 ## Runtime

@@ -154,4 +154,77 @@ describe("WriterSessionService live typing synchronization", () => {
     expect(repository.document()?.paragraphs[0]?.plainText).toBe(failSecond ? "ab" : "abc");
     expect(repository.dirty()).toBe(true);
   });
+
+  it.each([false, true])("checks autosave after the first queued edit (write fails=%s)", async (failWrite) => {
+    const repository = new WriterSessionRepository();
+    repository.setNewDocument(document(0, "a"));
+    const editor = { dataset: { writerParagraphId: "p1" } } as unknown as HTMLElement;
+    let resolveWrite!: (value: WriterDocumentView) => void;
+    let rejectWrite!: (reason: Error) => void;
+    const write = new Promise<WriterDocumentView>((resolve, reject) => {
+      resolveWrite = resolve;
+      rejectWrite = reject;
+    });
+    const replaceParagraphText = vi.fn().mockReturnValue(write);
+    const createRecoverySnapshot = vi.fn().mockResolvedValue({
+      snapshotId: "snapshot-1",
+      documentId: "writer-typing-test",
+      title: "Typing",
+      sourcePath: null,
+      persistedRevision: 0,
+      recoveryRevision: 1,
+      createdAtUnixMs: 1,
+    });
+    const service = new WriterSessionService(
+      repository,
+      { replaceParagraphText, createRecoverySnapshot } as never,
+      new TextOffsetTool(),
+      {
+        plainText: vi.fn().mockReturnValue("ab"),
+        readParagraphSelection: vi.fn().mockReturnValue(null),
+      } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {
+        pageLayout: vi.fn().mockReturnValue({
+          pageWidthPx: 794,
+          pageHeightPx: 1123,
+          marginTopPx: 96,
+          marginRightPx: 96,
+          marginBottomPx: 96,
+          marginLeftPx: 96,
+          scale: 1,
+          zoomPercent: 100,
+        }),
+        resolveDocumentFonts: vi.fn().mockReturnValue([]),
+      } as never,
+      {} as never,
+    );
+
+    await service.autosaveRecovery();
+    expect(createRecoverySnapshot).not.toHaveBeenCalled();
+    const edit = service.commitParagraphFromEditor("p1", editor);
+    await vi.waitFor(() => expect(replaceParagraphText).toHaveBeenCalledTimes(1));
+    expect(repository.dirty()).toBe(false);
+
+    const autosave = service.autosaveRecovery();
+    const duplicateTick = service.autosaveRecovery();
+    expect(createRecoverySnapshot).not.toHaveBeenCalled();
+    if (failWrite) {
+      rejectWrite(new Error("write failed"));
+    } else {
+      resolveWrite(document(1, "ab"));
+    }
+    await Promise.all([edit, autosave, duplicateTick]);
+
+    if (failWrite) {
+      expect(createRecoverySnapshot).not.toHaveBeenCalled();
+      expect(repository.recoveryRevision()).toBeNull();
+    } else {
+      expect(createRecoverySnapshot).toHaveBeenCalledTimes(1);
+      expect(createRecoverySnapshot).toHaveBeenCalledWith("writer-typing-test", null, 0);
+      expect(repository.recoveryRevision()).toBe(1);
+    }
+  });
 });

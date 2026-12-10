@@ -90,31 +90,37 @@ export class WriterSessionService {
   }
 
   public async autosaveRecovery(): Promise<void> {
-    const document = this.repository.document();
-    const persistedRevision = this.repository.savedRevision();
-    if (
-      document === null ||
-      persistedRevision === null ||
-      !this.repository.dirty() ||
-      this.repository.recoveryRevision() === document.revision
-    ) {
+    const expectedDocumentId = this.repository.document()?.id;
+    if (expectedDocumentId === undefined) {
       return;
     }
 
+    // Check dirty/recovery state after queued edits finish, not before.
+    // An in-flight first edit may not have updated the canonical revision yet.
     await this.enqueue(async () => {
       const current = this.repository.document();
       const baseline = this.repository.savedRevision();
-      if (current === null || baseline === null || current.revision === this.repository.recoveryRevision()) {
+      if (
+        current === null ||
+        current.id !== expectedDocumentId ||
+        baseline === null ||
+        !this.repository.dirty() ||
+        current.revision === this.repository.recoveryRevision()
+      ) {
         return;
       }
       try {
-        this.repository.markRecovery(
-          await this.writerTool.createRecoverySnapshot(
-            current.id,
-            this.repository.filePath(),
-            baseline,
-          ),
+        const snapshot = await this.writerTool.createRecoverySnapshot(
+          current.id,
+          this.repository.filePath(),
+          baseline,
         );
+        if (
+          this.repository.document()?.id === expectedDocumentId &&
+          this.repository.savedRevision() === baseline
+        ) {
+          this.repository.markRecovery(snapshot);
+        }
       } catch (error: unknown) {
         this.repository.setRecoveryError(this.errorCode(error));
       }
