@@ -9,7 +9,7 @@ import { createEffect, createSignal, Index, onCleanup, Show, type Accessor } fro
 
 import { WRITER_PARAGRAPH_MARKER_VALUE } from "../config/dom-contract";
 import { CARET_NAVIGATION_KEYS, KEYBOARD_KEYS } from "../config/keyboard";
-import { WRITER_INPUT_DEBOUNCE_MS } from "../config/runtime-config";
+import { WRITER_INPUT_DEBOUNCE_MS, WRITER_TYPING_HISTORY_IDLE_MS } from "../config/runtime-config";
 import type { WriterController } from "../controllers/writer.controller";
 import type { LanguageService } from "../language/language-service";
 import type {
@@ -35,6 +35,8 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
   let acknowledgedText = props.paragraph.plainText;
   let editor!: HTMLDivElement;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let typingGroup: string | undefined;
+  let lastTypingAt = 0;
   let suppressNextBlurCommit = false;
   let splitPending = false;
   let pendingInput: WriterPendingSplitInput[] = [];
@@ -54,6 +56,7 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
     if (renderedParagraphId !== nextParagraphId) {
       renderedParagraphId = nextParagraphId;
       acknowledgedText = nextText;
+      typingGroup = undefined;
       clearPendingCommit();
       setRenderedRuns([...nextRuns]);
       return;
@@ -77,6 +80,7 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
         // An unchanged active DOM is not a newer draft. Undo/redo and other
         // authoritative updates must replace it, while newer typing survives.
         if (authoritativeSplit || liveText !== nextText) {
+          typingGroup = undefined;
           clearPendingCommit();
         }
         setRenderedRuns([...nextRuns]);
@@ -105,17 +109,25 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
     props.controller.captureSelection(props.paragraph.id, editor);
   };
 
-  const scheduleCommit = () => {
-    clearPendingCommit();
-    timer = setTimeout(() => {
-      timer = undefined;
-      void props.controller.commitParagraphFromEditor(props.paragraph.id, editor);
-    }, WRITER_INPUT_DEBOUNCE_MS);
-  };
-
   const commitNow = () => {
     clearPendingCommit();
-    void props.controller.commitParagraphFromEditor(props.paragraph.id, editor);
+    if (typingGroup === undefined) {
+      void props.controller.commitParagraphFromEditor(props.paragraph.id, editor);
+    } else {
+      void props.controller.commitParagraphFromEditor(props.paragraph.id, editor, typingGroup);
+    }
+  };
+
+  const scheduleCommit = () => {
+    clearPendingCommit();
+    timer = setTimeout(commitNow, WRITER_INPUT_DEBOUNCE_MS);
+  };
+
+  const closeTypingGroup = () => {
+    if (timer !== undefined && !splitPending && !isComposing()) {
+      commitNow();
+    }
+    typingGroup = undefined;
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
@@ -127,7 +139,10 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
     }
 
     if (CARET_NAVIGATION_KEYS.includes(event.key)) {
+      closeTypingGroup();
       props.controller.clearTypingStyle();
+    } else if (event.ctrlKey || event.metaKey || event.altKey) {
+      closeTypingGroup();
     }
 
     if (event.key === KEYBOARD_KEYS.enter) {
@@ -137,6 +152,7 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
         return;
       }
       clearPendingCommit();
+      typingGroup = undefined;
       splitPending = true;
       pendingInput = [];
       const inputBatch = pendingInput;
@@ -220,7 +236,10 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
       data-writer-paragraph-id={props.paragraph.id}
       style={{ "text-align": props.paragraph.style.alignment }}
       onFocus={captureSelection}
-      onPointerDown={() => props.controller.clearTypingStyle()}
+      onPointerDown={() => {
+        closeTypingGroup();
+        props.controller.clearTypingStyle();
+      }}
       onMouseUp={captureSelection}
       onKeyUp={captureSelection}
       onBeforeInput={(event) => {
@@ -239,14 +258,31 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
           event.preventDefault();
         }
       }}
-      onInput={() => {
+      onInput={(event) => {
         if (props.readOnly || splitPending) {
           return;
         }
         captureSelection();
-        if (!isComposing()) {
-          scheduleCommit();
+        if (isComposing() || event.isComposing) {
+          return;
         }
+        if (event.inputType === "insertText" && event.data) {
+          const now = performance.now();
+          if (typingGroup === undefined || now - lastTypingAt >= WRITER_TYPING_HISTORY_IDLE_MS) {
+            typingGroup = globalThis.crypto?.randomUUID?.();
+          }
+          lastTypingAt = now;
+          if (/[\s\p{P}]/u.test(event.data)) {
+            // A word boundary closes the current history group, without
+            // postponing canonical document commits.
+            commitNow();
+            typingGroup = undefined;
+            return;
+          }
+        } else {
+          typingGroup = undefined;
+        }
+        scheduleCommit();
       }}
       onCopy={(event) => {
         props.controller.copySelection(props.paragraph.id, editor, event);
@@ -260,6 +296,7 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
           return;
         }
         clearPendingCommit();
+        typingGroup = undefined;
         void props.controller.cutSelection(props.paragraph.id, editor, event);
       }}
       onPaste={(event) => {
@@ -271,6 +308,7 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
           return;
         }
         clearPendingCommit();
+        typingGroup = undefined;
         void props.controller.pasteSelection(props.paragraph.id, editor, event);
       }}
       onBlur={() => {
@@ -279,9 +317,11 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
           return;
         }
         commitNow();
+        typingGroup = undefined;
       }}
       onKeyDown={onKeyDown}
       onCompositionStart={() => {
+        closeTypingGroup();
         clearPendingCommit();
         setIsComposing(true);
       }}

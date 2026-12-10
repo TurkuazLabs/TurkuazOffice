@@ -328,16 +328,18 @@ pub fn writer_replace_paragraph_text(
     paragraph_id: String,
     text: String,
     typing_style: Option<WriterCharacterStyleInputDto>,
+    typing_group: Option<String>,
 ) -> Result<WriterDocumentDto, DesktopErrorDto> {
     let mut service = state
         .lock()
         .map_err(|_| DesktopErrorDto::new(ERROR_STATE_LOCK))?;
     service
-        .replace_paragraph_text_with_style(
+        .replace_paragraph_text_with_typing_group(
             &document_id,
             &paragraph_id,
             &text,
             typing_style.map(Into::into),
+            typing_group.as_deref(),
         )
         .map(WriterDocumentDto::from)
 }

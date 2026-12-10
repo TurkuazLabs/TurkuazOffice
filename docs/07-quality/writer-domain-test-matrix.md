@@ -72,7 +72,10 @@ Bagimli Oldugu Katman: Documentation
 - Undo/redo sonrasi onceki selection Unicode scalar uzunluguna sinirlanir; kaldirilan split paragrafi icin onceki kalan paragrafin eski sonu kullanilir.
 - Klavye history islemi sonrasi editor focus geri verilir; kullanici baska bir kontrole gectiyse focus zorlanmaz.
 - Geri yonlu ayni paragraf selection anchor/focus sirasi DOM round-trip boyunca korunur.
-- Acik: Gercek Windows history/caret ve bekleyen history sirasinda yeni input kabul testi; cross-paragraph selection, tam history caret kaydi ve normal typing icin zaman/kelime tabanli history gruplama henuz kapsam disi.
+- Normal insertText icin 180 ms canonical commit araligi korunur; 900 ms idle, kelime/noktalama siniri, navigation, blur, IME veya clipboard grup siniridir.
+- Native history sadece tek plain InsertText batch ve ayni paragraph scope/typing token icin eski undo snapshot'i tekrar kullanir; her commit revision ilerletir.
+- Styled insert, replace/delete, split ve undo/redo yeni history siniri olusturur; legacy callers optional group olmadan mevcut semantigi korur.
+- Acik: Gercek Windows history/caret, klavye ve bekleyen history sirasinda yeni input kabul testi; cross-paragraph selection, tam history caret kaydi ve ileri Word benzeri gruplama henuz kapsam disi.
 - History Config limitini asinca en eski snapshot drop edilir.
 
 ## TKO logical profile

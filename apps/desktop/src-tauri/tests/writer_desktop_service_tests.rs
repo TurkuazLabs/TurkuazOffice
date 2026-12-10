@@ -78,6 +78,105 @@ fn replace_and_split_is_atomic_and_undoable() {
 }
 
 #[test]
+fn ordinary_typing_group_keeps_revisions_and_one_undo_per_word() {
+    let mut service = WriterDesktopService::new();
+    let original = service.create_document();
+    let paragraph_id = original.paragraphs[0].id.clone();
+    let first = service
+        .replace_paragraph_text_with_typing_group(
+            &original.id,
+            &paragraph_id,
+            "A",
+            None,
+            Some("group-a"),
+        )
+        .expect("first typing commit");
+    let second = service
+        .replace_paragraph_text_with_typing_group(
+            &original.id,
+            &paragraph_id,
+            "A🙂 ",
+            None,
+            Some("group-a"),
+        )
+        .expect("second typing commit");
+    assert_eq!(first.revision, original.revision + 1);
+    assert_eq!(second.revision, first.revision + 1);
+    let third = service
+        .replace_paragraph_text_with_typing_group(
+            &original.id,
+            &paragraph_id,
+            "A🙂 ç",
+            None,
+            Some("group-b"),
+        )
+        .expect("new word group");
+    let previous = service.undo(&third.id).expect("undo second word");
+    assert_eq!(previous.plain_text, "A🙂 ");
+    let empty = service.undo(&third.id).expect("undo entire first group");
+    assert_eq!(empty.plain_text, "");
+    let redone = service.redo(&third.id).expect("redo first group");
+    assert_eq!(redone.plain_text, "A🙂 ");
+    let branch = service
+        .replace_paragraph_text_with_typing_group(
+            &third.id,
+            &paragraph_id,
+            "A🙂 x",
+            None,
+            Some("group-a"),
+        )
+        .expect("typing after redo must start a fresh group");
+    assert!(service.redo(&branch.id).is_err());
+    let restored = service.undo(&branch.id).expect("undo new typing only");
+    assert_eq!(restored.plain_text, "A🙂 ");
+}
+
+#[test]
+fn deletion_and_structural_edit_break_typing_history_groups() {
+    let mut service = WriterDesktopService::new();
+    let original = service.create_document();
+    let paragraph_id = original.paragraphs[0].id.clone();
+    let typed = service
+        .replace_paragraph_text_with_typing_group(
+            &original.id,
+            &paragraph_id,
+            "ab",
+            None,
+            Some("same-token"),
+        )
+        .expect("type");
+    let deleted = service
+        .replace_paragraph_text_with_typing_group(
+            &typed.id,
+            &paragraph_id,
+            "a",
+            None,
+            Some("same-token"),
+        )
+        .expect("delete");
+    let next = service
+        .replace_paragraph_text_with_typing_group(
+            &deleted.id,
+            &paragraph_id,
+            "ax",
+            None,
+            Some("same-token"),
+        )
+        .expect("insert after delete");
+    let split = service
+        .split_paragraph(&next.id, &paragraph_id, 1)
+        .expect("split");
+    let restored = service.undo(&split.id).expect("undo split");
+    assert_eq!(restored.plain_text, "ax");
+    let restored = service.undo(&split.id).expect("undo insert");
+    assert_eq!(restored.plain_text, "a");
+    let restored = service.undo(&split.id).expect("undo delete");
+    assert_eq!(restored.plain_text, "ab");
+    let restored = service.undo(&split.id).expect("undo initial typing");
+    assert_eq!(restored.plain_text, "");
+}
+
+#[test]
 fn unicode_offset_is_logical_not_utf8_byte_based() {
     let mut service = WriterDesktopService::new();
     let document = service.create_document();

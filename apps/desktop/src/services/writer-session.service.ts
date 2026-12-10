@@ -675,7 +675,11 @@ export class WriterSessionService {
     return true;
   }
 
-  public commitParagraphFromEditor(paragraphId: string, editor: HTMLElement): Promise<void> {
+  public commitParagraphFromEditor(
+    paragraphId: string,
+    editor: HTMLElement,
+    typingGroup?: string,
+  ): Promise<void> {
     // File commands and blur must not capture the pre-split DOM while
     // the same editor's authoritative mutation is still in flight.
     const pendingSplit = this.pendingEditorSplits.get(editor);
@@ -705,12 +709,9 @@ export class WriterSessionService {
         return;
       }
       try {
-        const updatedDocument = await this.writerTool.replaceParagraphText(
-          document.id,
-          paragraphId,
-          text,
-          typingStyle,
-        );
+        const updatedDocument = typingGroup === undefined
+          ? await this.writerTool.replaceParagraphText(document.id, paragraphId, text, typingStyle)
+          : await this.writerTool.replaceParagraphText(document.id, paragraphId, text, typingStyle, typingGroup);
         // Keep canonical revision/dirty state current even while the view owns
         // a newer live draft. WriterParagraphEditor preserves the active DOM.
         this.repository.setDocument(updatedDocument);

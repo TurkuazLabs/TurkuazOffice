@@ -153,12 +153,14 @@ export class TauriWriterTool {
     paragraphId: string,
     text: string,
     typingStyle: WriterCharacterStyleView | null,
+    typingGroup?: string,
   ): Promise<WriterDocumentView> {
     return invoke<WriterDocumentView>(IPC_COMMANDS.writerReplaceParagraphText, {
       documentId,
       paragraphId,
       text,
       typingStyle,
+      ...(typingGroup === undefined ? {} : { typingGroup }),
     });
   }
 

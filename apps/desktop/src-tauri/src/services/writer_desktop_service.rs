@@ -335,6 +335,23 @@ impl WriterDesktopService {
         text: &str,
         typing_style: Option<CharacterStyle>,
     ) -> Result<WriterDocumentView, DesktopErrorDto> {
+        self.replace_paragraph_text_with_typing_group(
+            document_id,
+            paragraph_id,
+            text,
+            typing_style,
+            None,
+        )
+    }
+
+    pub fn replace_paragraph_text_with_typing_group(
+        &mut self,
+        document_id: &str,
+        paragraph_id: &str,
+        text: &str,
+        typing_style: Option<CharacterStyle>,
+        typing_group: Option<&str>,
+    ) -> Result<WriterDocumentView, DesktopErrorDto> {
         self.file_session_service
             .ensure_writable(document_id)
             .map_err(DesktopErrorDto::from)?;
@@ -350,8 +367,11 @@ impl WriterDesktopService {
             return Ok(current);
         }
 
+        let scoped_group = typing_group
+            .filter(|group| !group.is_empty() && group.len() <= 64)
+            .map(|group| format!("{paragraph_id}:{group}"));
         self.controller
-            .execute_batch(document_id, &commands)
+            .execute_batch_with_typing_group(document_id, &commands, scoped_group.as_deref())
             .map_err(DesktopErrorDto::from)
     }
 

@@ -197,6 +197,48 @@ describe("WriterParagraphEditor keyboard navigation", () => {
     expect(commitParagraphFromEditor).not.toHaveBeenCalled();
   });
 
+  it("groups ordinary typing across debounce commits and closes on word boundaries", async () => {
+    vi.useFakeTimers();
+    try {
+      const commitParagraphFromEditor = vi.fn().mockResolvedValue(undefined);
+      const controller = {
+        restoreSelection: vi.fn(),
+        captureSelection: vi.fn(),
+        clearTypingStyle: vi.fn(),
+        commitParagraphFromEditor,
+      } as never;
+      const root = document.createElement("div");
+      document.body.append(root);
+      dispose = render(() => (
+        <WriterParagraphEditor paragraph={PARAGRAPH} controller={controller}
+          language={new LanguageService("tr-TR")} canMergeWithPrevious={false}
+          readOnly={false} renderScale={1} fontResolutions={[]} />
+      ), root);
+      const editor = root.querySelector<HTMLDivElement>(".writer-paragraph")!;
+      await Promise.resolve();
+      const type = (data: string) => {
+        editor.dispatchEvent(new InputEvent("input", {
+          bubbles: true, inputType: "insertText", data,
+        }));
+      };
+      type("ç");
+      vi.advanceTimersByTime(180);
+      type("🙂");
+      vi.advanceTimersByTime(180);
+      type(" ");
+      expect(commitParagraphFromEditor).toHaveBeenCalledTimes(3);
+      const group = commitParagraphFromEditor.mock.calls[0]?.[2];
+      expect(typeof group).toBe("string");
+      expect(commitParagraphFromEditor.mock.calls[1]?.[2]).toBe(group);
+      expect(commitParagraphFromEditor.mock.calls[2]?.[2]).toBe(group);
+      type("x");
+      vi.advanceTimersByTime(180);
+      expect(commitParagraphFromEditor.mock.calls[3]?.[2]).not.toBe(group);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps newer live DOM text when an older paragraph snapshot arrives", async () => {
     const [paragraph, setParagraph] = createSignal<WriterParagraphView>(PARAGRAPH);
     const controller = {

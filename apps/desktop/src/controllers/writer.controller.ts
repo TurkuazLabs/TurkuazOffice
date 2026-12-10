@@ -218,8 +218,12 @@ export class WriterController {
     return this.service.moveCaretVerticallyFromEditor(paragraphId, editor, direction);
   }
 
-  public commitParagraphFromEditor(paragraphId: string, editor: HTMLElement): Promise<void> {
-    return this.service.commitParagraphFromEditor(paragraphId, editor);
+  public commitParagraphFromEditor(
+    paragraphId: string,
+    editor: HTMLElement,
+    typingGroup?: string,
+  ): Promise<void> {
+    return this.service.commitParagraphFromEditor(paragraphId, editor, typingGroup);
   }
 
   public loadImageAssetUrl(documentId: string, assetId: string): Promise<string> {
