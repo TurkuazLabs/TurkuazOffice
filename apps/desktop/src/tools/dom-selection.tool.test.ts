@@ -72,6 +72,51 @@ describe("DomSelectionTool selection direction", () => {
     ]);
   });
 
+  it("selects the complete rendered text without capturing surrounding UI", () => {
+    const page = document.createElement("section");
+    const toolbar = document.createElement("button");
+    toolbar.textContent = "Outside";
+    document.body.append(toolbar, page);
+    for (const [id, text] of [["p1", "A🙂"], ["p2", ""], ["p3", "çZ"]] as const) {
+      const editor = document.createElement("div");
+      editor.tabIndex = 0;
+      editor.dataset.writerParagraph = WRITER_PARAGRAPH_MARKER_VALUE;
+      editor.dataset.writerParagraphId = id;
+      editor.textContent = text;
+      page.append(editor);
+    }
+    (page.children[0] as HTMLElement).focus();
+    const tool = new DomSelectionTool(new TextOffsetTool());
+    expect(tool.selectDocumentText(["p1", "p2", "p3"])).toBe(true);
+    expect(tool.readCrossParagraphSelection()).toEqual([
+      { paragraphId: "p1", liveText: "A🙂", startOffset: 0, endOffset: 2 },
+      { paragraphId: "p2", liveText: "", startOffset: 0, endOffset: 0 },
+      { paragraphId: "p3", liveText: "çZ", startOffset: 0, endOffset: 2 },
+    ]);
+    expect(window.getSelection()?.toString()).not.toContain("Outside");
+    expect(tool.selectDocumentText(["p1", "p3"])).toBe(false);
+    expect(tool.readCrossParagraphSelection()).toHaveLength(3);
+    toolbar.focus();
+    expect(tool.selectDocumentText(["p1", "p2", "p3"])).toBe(false);
+  });
+
+  it("selects one paragraph using the existing local selection model", () => {
+    const page = document.createElement("section");
+    const editor = document.createElement("div");
+    editor.tabIndex = 0;
+    editor.dataset.writerParagraph = WRITER_PARAGRAPH_MARKER_VALUE;
+    editor.dataset.writerParagraphId = "p1";
+    editor.textContent = "A🙂ç";
+    page.append(editor);
+    document.body.append(page);
+    editor.focus();
+    const tool = new DomSelectionTool(new TextOffsetTool());
+    expect(tool.selectDocumentText(["p1"])).toBe(true);
+    expect(tool.readParagraphSelection(editor, "p1")).toEqual({
+      paragraphId: "p1", startOffset: 0, endOffset: 3,
+    });
+  });
+
   it("does not restore history focus over an unrelated form control", () => {
     const input = document.createElement("input");
     document.body.append(input);

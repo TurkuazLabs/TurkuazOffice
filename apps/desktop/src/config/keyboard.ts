@@ -17,6 +17,7 @@ export const KEYBOARD_KEYS = {
   end: "End",
   pageUp: "PageUp",
   pageDown: "PageDown",
+  a: "a",
   z: "z",
   y: "y",
   n: "n",
@@ -60,6 +61,7 @@ export const CARET_NAVIGATION_KEYS: readonly string[] = [
 
 
 export const WRITER_SHORTCUT_ACTIONS = {
+  selectAll: "select-all",
   closePrintPreview: "close-print-preview",
   print: "print",
   zoomIn: "zoom-in",

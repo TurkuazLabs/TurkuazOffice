@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/services/keyboard-shortcut.service.ts
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/services/keyboard-shortcut.service.ts
 // # 📌 Amac: Desktop Writer keyboard shortcut girdilerini context'e gore typed action'a cozer
 // # 📌 Modul - FileType: Service - TypeScript
 // Version: 0.4.1
@@ -48,6 +48,9 @@ export class KeyboardShortcutService {
       return null;
     }
 
+    if (key === KEYBOARD_KEYS.a && !input.shiftKey) {
+      return WRITER_SHORTCUT_ACTIONS.selectAll;
+    }
     if (key === KEYBOARD_KEYS.plus || key === KEYBOARD_KEYS.equal) {
       return WRITER_SHORTCUT_ACTIONS.zoomIn;
     }

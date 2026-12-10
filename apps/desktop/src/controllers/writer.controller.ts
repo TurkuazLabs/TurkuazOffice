@@ -269,6 +269,14 @@ export class WriterController {
     );
   }
 
+  public hasCrossParagraphSelection(): boolean {
+    return this.service.readCrossParagraphSelection() !== null;
+  }
+
+  public selectDocumentText(): boolean {
+    return this.service.selectDocumentText();
+  }
+
   public deleteCrossParagraphSelection(): boolean {
     const slices = this.service.readCrossParagraphSelection();
     if (slices === null) {

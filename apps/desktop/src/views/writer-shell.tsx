@@ -92,6 +92,13 @@ export function WriterShell(props: WriterShellProps) {
       return;
     }
 
+    if (action === WRITER_SHORTCUT_ACTIONS.selectAll) {
+      if (props.controller.selectDocumentText()) {
+        event.preventDefault();
+      }
+      return;
+    }
+
     event.preventDefault();
     switch (action) {
       case WRITER_SHORTCUT_ACTIONS.closePrintPreview:
@@ -191,12 +198,28 @@ export function WriterShell(props: WriterShellProps) {
   const onRangeDelete = (event: KeyboardEvent) => {
     if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey ||
         event.altKey || event.shiftKey ||
-        (event.key !== KEYBOARD_KEYS.delete && event.key !== KEYBOARD_KEYS.backspace) ||
+        (event.key !== KEYBOARD_KEYS.delete && event.key !== KEYBOARD_KEYS.backspace &&
+          event.key !== KEYBOARD_KEYS.enter) ||
         shortcutBelongsToOtherTextControl(event.target, WRITER_PARAGRAPH_SELECTOR) ||
         shortcutBelongsToOtherTextControl(document.activeElement, WRITER_PARAGRAPH_SELECTOR)) {
       return;
     }
-    if (props.controller.deleteCrossParagraphSelection()) {
+    const handled = event.key === KEYBOARD_KEYS.enter
+      ? props.controller.hasCrossParagraphSelection()
+      : props.controller.deleteCrossParagraphSelection();
+    if (handled) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  };
+
+  const onCrossRangeBeforeInput = (event: InputEvent) => {
+    if (event.defaultPrevented || !event.cancelable ||
+        shortcutBelongsToOtherTextControl(event.target, WRITER_PARAGRAPH_SELECTOR) ||
+        shortcutBelongsToOtherTextControl(document.activeElement, WRITER_PARAGRAPH_SELECTOR)) {
+      return;
+    }
+    if (props.controller.hasCrossParagraphSelection()) {
       event.preventDefault();
       event.stopPropagation();
     }
@@ -204,6 +227,7 @@ export function WriterShell(props: WriterShellProps) {
 
   onMount(() => {
     window.addEventListener("keydown", onShortcut);
+    document.addEventListener("beforeinput", onCrossRangeBeforeInput, true);
     document.addEventListener("keydown", onRangeDelete, true);
     document.addEventListener("cut", onDocumentCut, true);
     document.addEventListener("copy", onDocumentCopy, true);
@@ -221,6 +245,7 @@ export function WriterShell(props: WriterShellProps) {
     document.removeEventListener("copy", onDocumentCopy, true);
     document.removeEventListener("cut", onDocumentCut, true);
     document.removeEventListener("keydown", onRangeDelete, true);
+    document.removeEventListener("beforeinput", onCrossRangeBeforeInput, true);
     if (autosaveTimer !== undefined) {
       clearInterval(autosaveTimer);
     }

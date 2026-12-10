@@ -456,6 +456,22 @@ export class WriterSessionService {
     this.refreshPageLayout();
   }
 
+  public selectDocumentText(): boolean {
+    const document = this.repository.document();
+    const active = this.domSelectionTool.activeWriterParagraph();
+    if (document === null || active === null || this.pendingEditorSplits.has(active)) {
+      return false;
+    }
+    const selected = this.domSelectionTool.selectDocumentText(document.paragraphs.map((paragraph) => paragraph.id));
+    if (selected) {
+      this.repository.setTypingStyle(null);
+      const paragraphId = active.dataset.writerParagraphId;
+      this.repository.setSelection(paragraphId === undefined ? null
+        : this.domSelectionTool.readParagraphSelection(active, paragraphId));
+    }
+    return selected;
+  }
+
   public readCrossParagraphSelection(): readonly WriterClipboardSelectionSlice[] | null {
     return this.domSelectionTool.readCrossParagraphSelection();
   }

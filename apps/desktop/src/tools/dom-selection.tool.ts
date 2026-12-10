@@ -48,6 +48,35 @@ export class DomSelectionTool {
     };
   }
 
+  public selectDocumentText(paragraphIds: readonly string[]): boolean {
+    const active = this.activeWriterParagraph();
+    const parent = active?.parentElement;
+    if (active === null || parent == null || paragraphIds.length === 0) {
+      return false;
+    }
+    const editors = Array.from(parent.querySelectorAll<HTMLElement>(WRITER_PARAGRAPH_SELECTOR))
+      .filter((editor) => editor.parentElement === parent);
+    // Never select surrounding UI or a partially rendered document.
+    if (editors.length !== paragraphIds.length ||
+        editors.some((editor, index) => editor.dataset.writerParagraphId !== paragraphIds[index])) {
+      return false;
+    }
+    const first = editors[0]!;
+    const last = editors[editors.length - 1]!;
+    const start = this.domPointFromLogicalOffset(first, 0);
+    const end = this.domPointFromLogicalOffset(last, this.textOffsetTool.logicalLength(this.plainText(last)));
+    const selection = window.getSelection();
+    if (selection === null || start === null || end === null) {
+      return false;
+    }
+    const range = document.createRange();
+    range.setStart(start.node, start.utf16Offset);
+    range.setEnd(end.node, end.utf16Offset);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    return true;
+  }
+
   public readCrossParagraphSelection(): readonly WriterClipboardSelectionSlice[] | null {
     const selection = window.getSelection();
     if (selection === null || selection.rangeCount !== 1 || selection.isCollapsed) {
