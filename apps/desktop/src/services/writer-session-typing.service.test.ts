@@ -1,8 +1,8 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/services/writer-session-typing.service.test.ts
-// # 📌 Amac: Writer canli yazim sirasinda gec gelen stale backend snapshot'inin UI modelini geri sarmasini engeller
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/services/writer-session-typing.service.test.ts
+// # 📌 Amac: Writer canli yazim sirasinda canonical revision ve dirty durumunu dogrular
 // # 📌 Modul - FileType: Test - TypeScript
-// Version: 0.2.5
-// Aciklama: Ardisik typing commitlerinde yalniz aktif DOM ile uyumlu son snapshot'in Repository'ye publish edilmesini dogrular
+// Version: 0.2.6
+// Aciklama: Her basarili native commit kaydedilir; sonraki hata dirty durumunu silmez
 // Bagimli Oldugu Katman: Service -> Repo -> Tool
 
 import { describe, expect, it, vi } from "vitest";
@@ -52,7 +52,7 @@ function document(revision: number, text: string): WriterDocumentView {
 }
 
 describe("WriterSessionService live typing synchronization", () => {
-  it("does not publish an older typing snapshot over newer active DOM text", async () => {
+  it.each([false, true])("keeps canonical typing revisions when next write fails=%s", async (failSecond) => {
     const repository = new WriterSessionRepository();
     const initial = document(0, "a");
     repository.setNewDocument(initial);
@@ -68,8 +68,10 @@ describe("WriterSessionService live typing synchronization", () => {
     });
 
     let resolveSecond!: (value: WriterDocumentView) => void;
-    const secondPromise = new Promise<WriterDocumentView>((resolve) => {
+    let rejectSecond!: (reason: Error) => void;
+    const secondPromise = new Promise<WriterDocumentView>((resolve, reject) => {
       resolveSecond = resolve;
+      rejectSecond = reject;
     });
 
     const replaceParagraphText = vi
@@ -120,12 +122,18 @@ describe("WriterSessionService live typing synchronization", () => {
     resolveFirst(document(1, "ab"));
     await firstCommit;
 
-    expect(repository.document()).toBe(initial);
+    expect(repository.document()?.revision).toBe(1);
+    expect(repository.document()?.paragraphs[0]?.plainText).toBe("ab");
+    expect(repository.dirty()).toBe(true);
 
     await vi.waitFor(() => {
       expect(replaceParagraphText).toHaveBeenCalledTimes(2);
     });
-    resolveSecond(document(2, "abc"));
+    if (failSecond) {
+      rejectSecond(new Error("write failed"));
+    } else {
+      resolveSecond(document(2, "abc"));
+    }
     await secondCommit;
 
     expect(replaceParagraphText).toHaveBeenNthCalledWith(
@@ -142,7 +150,8 @@ describe("WriterSessionService live typing synchronization", () => {
       "abc",
       null,
     );
-    expect(repository.document()?.revision).toBe(2);
-    expect(repository.document()?.paragraphs[0]?.plainText).toBe("abc");
+    expect(repository.document()?.revision).toBe(failSecond ? 1 : 2);
+    expect(repository.document()?.paragraphs[0]?.plainText).toBe(failSecond ? "ab" : "abc");
+    expect(repository.dirty()).toBe(true);
   });
 });

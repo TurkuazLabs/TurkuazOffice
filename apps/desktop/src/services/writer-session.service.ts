@@ -1,7 +1,7 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/services/writer-session.service.ts
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/services/writer-session.service.ts
 // # 📌 Amac: Desktop Writer oturum, selection, typing-style ve typography is akisini koordine eder
 // # 📌 Modul - FileType: Service - TypeScript
-// # Version: 0.2.6
+// # Version: 0.2.7
 // # Aciklama: DOM, Repo, dialog, print, DOCX ve Tauri Tool uzerinden edit, import/export, Open/Save, preview, autosave recovery, dirty guard ve history kurallarini yurutur
 // Bagimli Oldugu Katman: Service -> Repo -> Tool
 
@@ -671,6 +671,11 @@ export class WriterSessionService {
       return Promise.resolve();
     }
 
+    const expectedDocument = this.repository.document();
+    if (expectedDocument === null || !expectedDocument.paragraphs.some((item) => item.id === paragraphId)) {
+      return Promise.resolve();
+    }
+    const expectedDocumentId = expectedDocument.id;
     const text = this.domSelectionTool.plainText(editor);
     const selection = this.domSelectionTool.readParagraphSelection(editor, paragraphId);
     if (selection !== null) {
@@ -679,7 +684,11 @@ export class WriterSessionService {
     const typingStyle = this.repository.typingStyle();
 
     return this.enqueue(async () => {
-      const document = this.requireDocument();
+      const document = this.repository.document();
+      if (document === null || document.id !== expectedDocumentId || this.isReadOnly() ||
+          !document.paragraphs.some((item) => item.id === paragraphId)) {
+        return;
+      }
       try {
         const updatedDocument = await this.writerTool.replaceParagraphText(
           document.id,
@@ -687,9 +696,8 @@ export class WriterSessionService {
           text,
           typingStyle,
         );
-        if (this.activeEditorHasNewerText(updatedDocument)) {
-          return;
-        }
+        // Keep canonical revision/dirty state current even while the view owns
+        // a newer live draft. WriterParagraphEditor preserves the active DOM.
         this.repository.setDocument(updatedDocument);
         this.refreshLayoutEnvironment();
       } catch (error: unknown) {
