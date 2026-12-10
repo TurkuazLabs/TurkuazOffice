@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/tests/writer_desktop_service_tests.rs
 // # 📌 Amac: Desktop Writer Service input-to-domain command koprusunu regression testleriyle dogrular
 // # 📌 Modul - FileType: Test - Rust
-// # Version: 0.2.1
+// # Version: 0.2.2
 // # Aciklama: Editor commandlari ile local TKO save/open ve error contractlarini Tauri runtime olmadan test eder
 // Bagimli Oldugu Katman: Service
 
@@ -616,10 +616,18 @@ fn recovery_snapshots_from_distinct_sessions_do_not_share_identity() {
     let first_document = first.create_document();
     let second_document = second.create_document();
     let first_document = first
-        .replace_paragraph_text(&first_document.id, &first_document.paragraphs[0].id, "First")
+        .replace_paragraph_text(
+            &first_document.id,
+            &first_document.paragraphs[0].id,
+            "First",
+        )
         .expect("first edit");
     let second_document = second
-        .replace_paragraph_text(&second_document.id, &second_document.paragraphs[0].id, "Second")
+        .replace_paragraph_text(
+            &second_document.id,
+            &second_document.paragraphs[0].id,
+            "Second",
+        )
         .expect("second edit");
     assert_eq!(first_document.revision, second_document.revision);
     let a = first
@@ -724,6 +732,96 @@ fn recovery_retention_keeps_latest_five_snapshots() {
 
     assert_eq!(service.list_recovery_snapshots().expect("list").len(), 5);
     let _ = std::fs::remove_dir_all(recovery_root);
+}
+
+#[test]
+fn recovery_scan_ignores_misnamed_metadata_and_falls_back_from_corrupt_latest() {
+    use turkuaz_office_desktop_lib::config::constants::{
+        RECOVERY_METADATA_EXTENSION, RECOVERY_SNAPSHOT_EXTENSION, RECOVERY_SNAPSHOT_PREFIX,
+    };
+    let root = temp_file_stem("recovery-corrupt-latest");
+    let mut service = WriterDesktopService::with_recovery_root(root.clone());
+    let initial = service.create_document();
+    let paragraph_id = initial.paragraphs[0].id.clone();
+    let first = service
+        .replace_paragraph_text(&initial.id, &paragraph_id, "Safe")
+        .expect("first edit");
+    let old = service
+        .create_recovery_snapshot(&first.id, None, 0)
+        .expect("old snapshot");
+    let second = service
+        .replace_paragraph_text(&first.id, &paragraph_id, "Latest")
+        .expect("second edit");
+    let latest = service
+        .create_recovery_snapshot(&second.id, None, 0)
+        .expect("latest snapshot");
+    let path = |id: &str, extension: &str| {
+        root.join(format!("{RECOVERY_SNAPSHOT_PREFIX}{id}.{extension}"))
+    };
+    std::fs::copy(
+        path(&old.snapshot_id, RECOVERY_METADATA_EXTENSION),
+        path("999-999-999", RECOVERY_METADATA_EXTENSION),
+    )
+    .expect("misnamed metadata");
+    assert_eq!(service.list_recovery_snapshots().expect("list").len(), 2);
+    std::fs::write(
+        path(&latest.snapshot_id, RECOVERY_SNAPSHOT_EXTENSION),
+        b"incomplete package",
+    )
+    .expect("simulate interrupted or corrupt snapshot");
+    let mut restarted = WriterDesktopService::with_recovery_root(root.clone());
+    let listed = restarted.list_recovery_snapshots().expect("valid candidates");
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].snapshot_id, old.snapshot_id);
+    assert!(
+        restarted
+            .restore_recovery_snapshot(&latest.snapshot_id)
+            .is_err()
+    );
+    let (restored, _) = restarted
+        .restore_recovery_snapshot(&old.snapshot_id)
+        .expect("restore previous checkpoint");
+    assert_eq!(restored.plain_text, "Safe");
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn recovery_snapshot_rejects_invalid_persisted_revision() {
+    use turkuaz_office_desktop_lib::config::constants::{
+        RECOVERY_METADATA_EXTENSION, RECOVERY_SNAPSHOT_PREFIX,
+    };
+    use turkuaz_office_desktop_lib::tools::recovery_metadata_tool::RecoveryMetadataTool;
+
+    let root = temp_file_stem("recovery-invalid-baseline");
+    let mut service = WriterDesktopService::with_recovery_root(root.clone());
+    let initial = service.create_document();
+    let edited = service
+        .replace_paragraph_text(&initial.id, &initial.paragraphs[0].id, "Text")
+        .expect("edit");
+    let snapshot = service
+        .create_recovery_snapshot(&edited.id, None, 0)
+        .expect("snapshot");
+    let path = root.join(format!(
+        "{RECOVERY_SNAPSHOT_PREFIX}{}.{RECOVERY_METADATA_EXTENSION}",
+        snapshot.snapshot_id
+    ));
+    let bytes = std::fs::read(&path).expect("metadata");
+    let mut metadata = RecoveryMetadataTool::deserialize(&bytes).expect("decode");
+    metadata.persisted_revision = metadata.recovery_revision + 1;
+    std::fs::write(
+        path,
+        RecoveryMetadataTool::serialize(&metadata).expect("encode"),
+    )
+    .expect("invalid baseline");
+    assert!(service.list_recovery_snapshots().expect("list").is_empty());
+    assert_eq!(
+        service
+            .restore_recovery_snapshot(&snapshot.snapshot_id)
+            .expect_err("invalid persisted revision")
+            .code,
+        ERROR_RECOVERY_INVALID
+    );
+    let _ = std::fs::remove_dir_all(root);
 }
 
 #[test]

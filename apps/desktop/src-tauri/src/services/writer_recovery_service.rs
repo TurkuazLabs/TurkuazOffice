@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/services/writer_recovery_service.rs
 // # 📌 Amac: Writer autosave recovery snapshot, retention, restore, compare ve discard is kurallarini yonetir
 // # 📌 Modul - FileType: Service - Rust
-// # Version: 0.2.1
+// # Version: 0.2.2
 // # Aciklama: Explicit Save'i degistirmeden TKO snapshot + YAML metadata recovery hattini koordine eder
 // Bagimli Oldugu Katman: Service -> Tool
 
@@ -136,6 +136,9 @@ impl WriterRecoveryService {
             let _ = LocalFileTool::remove_file_if_exists(&package_path);
             return Err(error.into());
         }
+        // Publish success only after both files can be read back together.
+        // Never prune older recovery points on an invalid new checkpoint.
+        self.restore(&snapshot_id)?;
         let _ = self.list_snapshots();
         Ok(snapshot)
     }
@@ -180,7 +183,11 @@ impl WriterRecoveryService {
                 Ok(value) => value,
                 Err(_) => continue,
             };
-            if Self::validate_snapshot_id(&metadata.snapshot_id).is_err() {
+            let expected_path = match self.metadata_path(&metadata.snapshot_id) {
+                Ok(value) => value,
+                Err(_) => continue,
+            };
+            if path != expected_path || !Self::valid_revision_metadata(&metadata) {
                 continue;
             }
             let package_path = match self.package_path(&metadata.snapshot_id) {
@@ -270,10 +277,14 @@ impl WriterRecoveryService {
         }
         let bytes = LocalFileTool::read(&path, MAX_RECOVERY_METADATA_BYTES)?;
         let metadata = RecoveryMetadataTool::deserialize(&bytes)?;
-        if metadata.snapshot_id != snapshot_id {
+        if metadata.snapshot_id != snapshot_id || !Self::valid_revision_metadata(&metadata) {
             return Err(WriterRecoveryError::MetadataInvalid);
         }
         Ok(metadata)
+    }
+
+    fn valid_revision_metadata(metadata: &RecoveryMetadataDiskDto) -> bool {
+        metadata.persisted_revision <= metadata.recovery_revision
     }
 
     fn package_path(&self, snapshot_id: &str) -> Result<PathBuf, WriterRecoveryError> {
