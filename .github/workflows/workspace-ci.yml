@@ -70,7 +70,12 @@ jobs:
         run: |
           set -euo pipefail
           cargo test -p "$MODULE_PACKAGE" --all-targets -- --list | tee "$RUNNER_TEMP/module-tests.txt"
-          grep -Eq ': test  frontend-quality:
+          grep -Eq ': test$' "$RUNNER_TEMP/module-tests.txt"
+
+      - name: Run module tests
+        run: cargo test -p "$MODULE_PACKAGE" --all-targets
+
+  frontend-quality:
     name: Frontend quality
     runs-on: ubuntu-latest
     timeout-minutes: 20
