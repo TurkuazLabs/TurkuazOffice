@@ -40,7 +40,9 @@ fn accepts_supported_header_versions() {
     }
     let bytes = fixture("2.0", "\n");
     assert_eq!(
-        read_pdf_envelope(bytes.as_slice()).unwrap().header_version(),
+        read_pdf_envelope(bytes.as_slice())
+            .unwrap()
+            .header_version(),
         PdfHeaderVersion::V2_0
     );
 }
