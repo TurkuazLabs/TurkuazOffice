@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.18
+Version: 0.2.19
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -102,3 +102,7 @@ Bagimli Oldugu Katman: Test
 ## Journal selection bridge (acceptance-only)
 
 - Active candidate blocked; reject traversal ID, wrong head and stale selection after incomplete newer generation appears. Refreshed exact selection prepares an untracked verified recovery copy; compare/restore use existing APIs, current editor stays unchanged during preparation and journal remains readable. Normal snapshot retention applies. UI wiring and process crash proof remain open.
+
+## Journal IPC boundary
+
+- DTO conversion round-trips u64 max revision values without truncation; rejects leading zeros, negative/overflow/whitespace revisions, highest revision below candidate and invalid hash case. Segment DTO keeps only ID and error code for locked entries. Native command registration and frontend tool names are paired; actual WebView invocation and startup picker remain unverified.

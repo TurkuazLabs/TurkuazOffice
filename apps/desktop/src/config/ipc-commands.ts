@@ -1,7 +1,7 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/config/ipc-commands.ts
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/config/ipc-commands.ts
 // # 📌 Amac: Tauri IPC command adlarini tek merkezi kontratta toplar
 // # 📌 Modul - FileType: Config - TypeScript
-// # Version: 0.11.0
+// # Version: 0.11.1
 // # Aciklama: Frontend Tool katmaninda Writer ve Sheet IPC magic string kullanilmasini engeller
 // Bagimli Oldugu Katman: Config
 
@@ -40,6 +40,8 @@ export const IPC_COMMANDS = {
   writerGetFileSession: "writer_get_file_session",
   writerAcknowledgeExternalChange: "writer_acknowledge_external_change",
   writerReloadFromDisk: "writer_reload_from_disk",
+  writerListJournalSegments: "writer_list_journal_segments",
+  writerPrepareJournalRecovery: "writer_prepare_journal_recovery",
   writerListRecoverySnapshots: "writer_list_recovery_snapshots",
   writerCreateRecoverySnapshot: "writer_create_recovery_snapshot",
   writerRestoreRecoverySnapshot: "writer_restore_recovery_snapshot",

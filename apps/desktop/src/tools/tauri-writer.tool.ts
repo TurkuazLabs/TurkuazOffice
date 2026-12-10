@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/tools/tauri-writer.tool.ts
 // # 📌 Amac: Desktop frontend ile Tauri Rust backend arasindaki Writer IPC adaptasyonunu yapar
 // # 📌 Modul - FileType: Tool - TypeScript
-// # Version: 0.2.0
+// # Version: 0.2.1
 // # Aciklama: Text, typing-style, character style ve paragraph alignment commandlarini typed tasir
 // Bagimli Oldugu Katman: Tool
 
@@ -9,6 +9,8 @@ import { invoke } from "@tauri-apps/api/core";
 
 import { IPC_COMMANDS } from "../config/ipc-commands";
 import type {
+  JournalCandidateView,
+  JournalSegmentView,
   RecentFileView,
   RecoveryComparisonView,
   RecoveryRestoreView,
@@ -68,6 +70,17 @@ export class TauriWriterTool {
 
   public exportPdf(documentId: string, path: string): Promise<string> {
     return invoke<string>(IPC_COMMANDS.writerExportPdf, { documentId, path });
+  }
+
+  public listJournalSegments(): Promise<readonly JournalSegmentView[]> {
+    return invoke<readonly JournalSegmentView[]>(IPC_COMMANDS.writerListJournalSegments);
+  }
+
+  public prepareJournalRecovery(
+    segmentId: string,
+    expected: JournalCandidateView,
+  ): Promise<RecoverySnapshotView> {
+    return invoke<RecoverySnapshotView>(IPC_COMMANDS.writerPrepareJournalRecovery, { segmentId, expected });
   }
 
   public listRecoverySnapshots(): Promise<readonly RecoverySnapshotView[]> {

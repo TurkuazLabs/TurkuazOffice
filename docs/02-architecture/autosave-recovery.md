@@ -2,7 +2,7 @@
 📄 Dosya Yolu: REPO_ROOT/docs/02-architecture/autosave-recovery.md
 📌 Amac: Autosave, crash recovery ve session restore davranislarini tanimlar
 📌 Modul - FileType: Docs - Markdown
-Version: 0.2.18
+Version: 0.2.19
 Aciklama: Kayip veri riskini azaltan recovery state machine ve retention sinirini tanimlar
 
 Bagimli Oldugu Katman: Documentation
@@ -129,3 +129,8 @@ Session restore, acik tab listesi ve unsaved state referanslarini tutabilir; bel
 - Managed segment listing keeps per-segment errors and filters to canonical segment IDs. Selection accepts a segment ID, not an arbitrary path. Re-scan under the session lock and require the same discovered identity, head and highest observed revision. Changed or saved/locked candidates are rejected, not silently substituted.
 - Prepare creates a normal verified TKO recovery snapshot with no source path and conservative baseline revision 0. Existing compare/restore APIs then apply; preparation does not load the live editor or delete the journal. Normal snapshot retention still applies; repeated preparation can create duplicates. The checkpoint is not evidence of a saved source file.
 - Native acceptance boundary only: no new Tauri commands or UI yet. Default behavior unchanged. Explicit discard/mark-consumed policy and source binding remain open.
+
+## Journal IPC boundary (P0.39)
+
+- Register `writer_list_journal_segments` and `writer_prepare_journal_recovery` in the native command handler and typed frontend IPC tool. DTOs expose managed segment ID, candidate and per-segment error code, not a local filesystem path. Revisions use canonical decimal strings across IPC to avoid JavaScript u64 precision loss. Reject malformed revision, hash and unknown candidate fields; service still revalidates the exact selection under session lock.
+- Default runtime constructor and startup UI remain unchanged. Commands list no segments unless managed mode was configured; prepare does not load the editor. Frontend picker integration, opt-in runtime configuration, consumption policy and crash acceptance remain open.

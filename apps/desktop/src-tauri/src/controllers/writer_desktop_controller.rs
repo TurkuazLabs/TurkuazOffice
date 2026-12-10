@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/controllers/writer_desktop_controller.rs
 // # 📌 Amac: Tauri Writer IPC requestlerini alip yalnizca WriterDesktopService cagirir
 // # 📌 Modul - FileType: Controller - Rust
-// # Version: 0.2.0
+// # Version: 0.2.1
 // # Aciklama: Controller icinde is kurali tutmadan request/state sinirini yonetir ve DTO doner
 // Bagimli Oldugu Katman: Controller -> Service
 
@@ -15,7 +15,10 @@ use crate::views::docx_dto::WriterDocxImportDto;
 use crate::views::error_dto::DesktopErrorDto;
 use crate::views::file_session_dto::{WriterFileSessionDto, WriterReloadDto};
 use crate::views::recent_file_dto::RecentFileDto;
-use crate::views::recovery_dto::{RecoveryComparisonDto, RecoveryRestoreDto, RecoverySnapshotDto};
+use crate::views::recovery_dto::{
+    JournalCandidateDto, JournalSegmentDto, RecoveryComparisonDto, RecoveryRestoreDto,
+    RecoverySnapshotDto,
+};
 use crate::views::template_dto::WriterTemplateDto;
 use crate::views::writer_dto::{
     WriterAssetDto, WriterCharacterStyleInputDto, WriterDocumentDto, WriterFileOperationDto,
@@ -202,6 +205,35 @@ pub fn writer_reload_from_disk(
         document: document.into(),
         file_session: file_session.into(),
     })
+}
+
+#[tauri::command]
+pub fn writer_list_journal_segments(
+    state: State<'_, WriterDesktopState>,
+) -> Result<Vec<JournalSegmentDto>, DesktopErrorDto> {
+    let service = state
+        .lock()
+        .map_err(|_| DesktopErrorDto::new(ERROR_STATE_LOCK))?;
+    service
+        .list_managed_journal_segments()?
+        .into_iter()
+        .map(|entry| JournalSegmentDto::try_from(entry).map_err(DesktopErrorDto::from))
+        .collect()
+}
+
+#[tauri::command]
+pub fn writer_prepare_journal_recovery(
+    state: State<'_, WriterDesktopState>,
+    segment_id: String,
+    expected: JournalCandidateDto,
+) -> Result<RecoverySnapshotDto, DesktopErrorDto> {
+    let expected = expected.try_into().map_err(DesktopErrorDto::from)?;
+    let service = state
+        .lock()
+        .map_err(|_| DesktopErrorDto::new(ERROR_STATE_LOCK))?;
+    service
+        .prepare_journal_recovery(&segment_id, &expected)
+        .map(RecoverySnapshotDto::from)
 }
 
 #[tauri::command]

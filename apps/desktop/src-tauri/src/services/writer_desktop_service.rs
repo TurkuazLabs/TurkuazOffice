@@ -415,8 +415,8 @@ impl WriterDesktopService {
             .ok_or_else(|| DesktopErrorDto::from(JournalError::InvalidFormat))?;
         let root = LiveWriterJournal::managed_segment_path(parent, segment_id)
             .map_err(DesktopErrorDto::from)?;
-        let document = LiveWriterJournal::recover_selected(&root, expected)
-            .map_err(DesktopErrorDto::from)?;
+        let document =
+            LiveWriterJournal::recover_selected(&root, expected).map_err(DesktopErrorDto::from)?;
         // A journal checkpoint is not proof of a saved source revision.
         self.recovery_service
             .create_snapshot(&document, None, 0)

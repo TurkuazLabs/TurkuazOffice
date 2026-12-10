@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/views/writer-types.ts
 // # 📌 Amac: Tauri backend tarafindan gelen Writer read-only View DTO ve UI selection tiplerini tanimlar
 // # 📌 Modul - FileType: View - TypeScript
-// # Version: 0.2.1
+// # Version: 0.2.2
 // # Aciklama: Belge, recovery, typography, paragraph alignment, selection ve typing-style kontratlarini typed tutar
 // Bagimli Oldugu Katman: View
 
@@ -148,6 +148,20 @@ export interface RecentFileView {
   readonly path: string;
   readonly title: string;
   readonly lastAccessedUnixMs: number;
+}
+
+export interface JournalCandidateView {
+  readonly documentId: string;
+  readonly title: string;
+  readonly revision: string;
+  readonly sha256: string;
+  readonly highestSeenRevision: string;
+}
+
+export interface JournalSegmentView {
+  readonly segmentId: string;
+  readonly candidate: JournalCandidateView | null;
+  readonly errorCode: string | null;
 }
 
 export interface RecoverySnapshotView {

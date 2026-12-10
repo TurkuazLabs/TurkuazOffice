@@ -202,7 +202,9 @@ impl From<crate::tools::recovery_journal_tool::JournalError> for DesktopErrorDto
     fn from(error: crate::tools::recovery_journal_tool::JournalError) -> Self {
         use crate::tools::recovery_journal_tool::JournalError;
         match error {
-            JournalError::ReadFailed | JournalError::Locked => Self::new(ERROR_RECOVERY_READ_FAILED),
+            JournalError::ReadFailed | JournalError::Locked => {
+                Self::new(ERROR_RECOVERY_READ_FAILED)
+            }
             JournalError::WriteFailed => Self::new(ERROR_RECOVERY_WRITE_FAILED),
             _ => Self::new(ERROR_RECOVERY_INVALID),
         }

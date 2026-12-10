@@ -381,14 +381,15 @@ fn selected_managed_journal_prepares_verified_snapshot_without_loading_editor() 
     let snapshots = root.join("snapshots");
     let recent = root.join("recent.yml");
     std::fs::create_dir_all(&parent).expect("parent");
-    let mut service =
-        WriterDesktopService::with_state_roots(snapshots.clone(), recent.clone())
-            .with_managed_recovery_journal(parent.clone());
+    let mut service = WriterDesktopService::with_state_roots(snapshots.clone(), recent.clone())
+        .with_managed_recovery_journal(parent.clone());
     let initial = service.create_document();
     let edited = service
         .replace_paragraph_text(&initial.id, &initial.paragraphs[0].id, "Recovered 🙂")
         .expect("edit");
-    let active = service.list_managed_journal_segments().expect("active scan");
+    let active = service
+        .list_managed_journal_segments()
+        .expect("active scan");
     assert_eq!(active.len(), 1);
     assert!(active[0].result.is_err());
     drop(service);
@@ -409,7 +410,12 @@ fn selected_managed_journal_prepares_verified_snapshot_without_loading_editor() 
         .expect("valid")
         .as_ref()
         .expect("candidate");
-    assert!(restarted.list_recovery_snapshots().expect("list").is_empty());
+    assert!(
+        restarted
+            .list_recovery_snapshots()
+            .expect("list")
+            .is_empty()
+    );
     assert!(
         restarted
             .prepare_journal_recovery("../other", selected)
@@ -427,7 +433,12 @@ fn selected_managed_journal_prepares_verified_snapshot_without_loading_editor() 
     )
     .expect("newer incomplete generation");
     assert!(restarted.prepare_journal_recovery(id, selected).is_err());
-    assert!(restarted.list_recovery_snapshots().expect("list").is_empty());
+    assert!(
+        restarted
+            .list_recovery_snapshots()
+            .expect("list")
+            .is_empty()
+    );
     let entries = restarted.list_managed_journal_segments().expect("refresh");
     let selected = entries[0]
         .result
