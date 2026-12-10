@@ -183,6 +183,7 @@ export interface WriterSelectionView {
   readonly paragraphId: string;
   readonly startOffset: number;
   readonly endOffset: number;
+  readonly direction?: "backward";
 }
 
 export interface WriterFormatStateView {

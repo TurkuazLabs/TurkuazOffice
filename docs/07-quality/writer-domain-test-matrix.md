@@ -66,7 +66,10 @@ Bagimli Oldugu Katman: Documentation
 - History istegi belge kimligine baglanir; kuyrukta belge degisirse ya da read-only olursa native history calismaz.
 - History baslamadan aktif draft commit'i siraya alinir; devam eden history serisinde ayni draft tekrar commit edilmez.
 - Aktif editor canonical metinden farkli kalirsa history istegi veri kaybini onlemek icin uygulanmaz.
-- Acik: Gercek Windows history/caret ve bekleyen history sirasinda yeni input kabul testi; Word benzeri typing history gruplama henuz kapsam disi.
+- Undo/redo sonrasi onceki selection Unicode scalar uzunluguna sinirlanir; kaldirilan split paragrafi icin onceki kalan paragrafin eski sonu kullanilir.
+- Klavye history islemi sonrasi editor focus geri verilir; kullanici baska bir kontrole gectiyse focus zorlanmaz.
+- Geri yonlu ayni paragraf selection anchor/focus sirasi DOM round-trip boyunca korunur.
+- Acik: Gercek Windows history/caret ve bekleyen history sirasinda yeni input kabul testi; cross-paragraph selection, tam history caret kaydi ve Word benzeri typing history gruplama henuz kapsam disi.
 - History Config limitini asinca en eski snapshot drop edilir.
 
 ## TKO logical profile

@@ -325,11 +325,11 @@ export class WriterController {
     return this.service.formatState();
   }
 
-  public undo(): Promise<void> {
-    return this.service.undo();
+  public undo(restoreEditorFocus = false): Promise<void> {
+    return this.service.undo(restoreEditorFocus);
   }
 
-  public redo(): Promise<void> {
-    return this.service.redo();
+  public redo(restoreEditorFocus = false): Promise<void> {
+    return this.service.redo(restoreEditorFocus);
   }
 }

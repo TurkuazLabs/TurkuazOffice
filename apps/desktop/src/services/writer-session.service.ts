@@ -1143,15 +1143,15 @@ export class WriterSessionService {
     };
   }
 
-  public undo(): Promise<void> {
-    return this.requestHistory("undo");
+  public undo(restoreEditorFocus = false): Promise<void> {
+    return this.requestHistory("undo", restoreEditorFocus);
   }
 
-  public redo(): Promise<void> {
-    return this.requestHistory("redo");
+  public redo(restoreEditorFocus = false): Promise<void> {
+    return this.requestHistory("redo", restoreEditorFocus);
   }
 
-  private requestHistory(direction: "undo" | "redo"): Promise<void> {
+  private requestHistory(direction: "undo" | "redo", restoreEditorFocus: boolean): Promise<void> {
     const expectedDocument = this.repository.document();
     if (expectedDocument === null || this.isReadOnly()) {
       return Promise.resolve();
@@ -1164,7 +1164,6 @@ export class WriterSessionService {
       void this.flushFocusedParagraph();
     }
     this.pendingHistoryRequests += 1;
-    this.repository.setSelection(null);
     this.repository.setTypingStyle(null);
 
     return this.enqueue(async () => {
@@ -1179,14 +1178,64 @@ export class WriterSessionService {
         }
         return;
       }
+      const previousSelection = this.repository.selection();
       this.repository.setSelection(null);
       this.repository.setTypingStyle(null);
-      await this.run(() => direction === "undo"
+      const result = await this.runDocument(() => direction === "undo"
         ? this.writerTool.undo(document.id)
         : this.writerTool.redo(document.id));
+      if (
+        this.repository.document()?.id !== document.id ||
+        this.repository.selection() !== null
+      ) {
+        return;
+      }
+      const nextSelection = result === null
+        ? previousSelection
+        : this.selectionAfterHistory(document, result, previousSelection);
+      this.repository.setSelection(nextSelection);
+      if (restoreEditorFocus && nextSelection !== null &&
+          this.domSelectionTool.canRestoreHistoryFocus(nextSelection.paragraphId)) {
+        await this.restoreSelectionAfterRender(nextSelection);
+      }
     }).finally(() => {
       this.pendingHistoryRequests -= 1;
     });
+  }
+
+  private selectionAfterHistory(
+    before: WriterDocumentView,
+    after: WriterDocumentView,
+    selection: WriterSelectionView | null,
+  ): WriterSelectionView | null {
+    if (selection === null || before.id !== after.id) {
+      return null;
+    }
+    const same = after.paragraphs.find((paragraph) => paragraph.id === selection.paragraphId);
+    if (same !== undefined) {
+      const length = this.textOffsetTool.logicalLength(same.plainText);
+      return {
+        ...selection,
+        startOffset: Math.min(selection.startOffset, length),
+        endOffset: Math.min(selection.endOffset, length),
+      };
+    }
+    // Undoing a split can remove the focused paragraph. Prefer the last
+    // surviving predecessor and its original end (the former split point).
+    const index = before.paragraphs.findIndex((paragraph) => paragraph.id === selection.paragraphId);
+    for (let position = index - 1; position >= 0; position -= 1) {
+      const old = before.paragraphs[position]!;
+      const surviving = after.paragraphs.find((paragraph) => paragraph.id === old.id);
+      if (surviving !== undefined) {
+        const offset = Math.min(
+          this.textOffsetTool.logicalLength(old.plainText),
+          this.textOffsetTool.logicalLength(surviving.plainText),
+        );
+        return { paragraphId: surviving.id, startOffset: offset, endOffset: offset };
+      }
+    }
+    const fallback = after.paragraphs[Math.min(Math.max(index, 0), after.paragraphs.length - 1)];
+    return fallback === undefined ? null : { paragraphId: fallback.id, startOffset: 0, endOffset: 0 };
   }
 
   private isReadOnly(): boolean {

@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/views/writer-shell.tsx
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/views/writer-shell.tsx
 // # 📌 Amac: Turkuaz Office Desktop Writer ana pencere kompozisyonunu render eder
 // # 📌 Modul - FileType: View - TSX
 // # Version: 0.12.0
@@ -53,7 +53,9 @@ export function WriterShell(props: WriterShellProps) {
       activeElement.dataset.writerParagraph === WRITER_PARAGRAPH_MARKER_VALUE
     ) {
       activeElement.blur();
+      return true;
     }
+    return false;
   };
 
   const onShortcut = (event: KeyboardEvent) => {
@@ -108,12 +110,10 @@ export function WriterShell(props: WriterShellProps) {
         props.controller.resetZoom();
         return;
       case WRITER_SHORTCUT_ACTIONS.undo:
-        commitFocusedParagraph();
-        void props.controller.undo();
+        void props.controller.undo(commitFocusedParagraph());
         return;
       case WRITER_SHORTCUT_ACTIONS.redo:
-        commitFocusedParagraph();
-        void props.controller.redo();
+        void props.controller.redo(commitFocusedParagraph());
         return;
       case WRITER_SHORTCUT_ACTIONS.newDocument:
         void props.controller.createDocument();

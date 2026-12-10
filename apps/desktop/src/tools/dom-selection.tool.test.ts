@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/tools/dom-selection.tool.test.ts
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/tools/dom-selection.tool.test.ts
 // # 📌 Amac: Writer paragraphlar arasi dikey caret hedefini gorsel X sutunundan cozer
 // # 📌 Modul - FileType: Test - TypeScript
 // Version: 0.2.2
@@ -25,6 +25,42 @@ afterEach(() => {
     value: originalCaretRangeFromPoint,
   });
   vi.restoreAllMocks();
+});
+
+describe("DomSelectionTool selection direction", () => {
+  it("round-trips a backward Unicode selection across styled runs", () => {
+    const root = document.createElement("div");
+    root.dataset.writerParagraph = WRITER_PARAGRAPH_MARKER_VALUE;
+    root.dataset.writerParagraphId = "p1";
+    const left = document.createElement("span");
+    const right = document.createElement("span");
+    left.textContent = "A🙂";
+    right.textContent = "çZ";
+    root.append(left, right);
+    document.body.append(root);
+    const selection = window.getSelection()!;
+    selection.setBaseAndExtent(right.firstChild!, 1, left.firstChild!, 1);
+    const tool = new DomSelectionTool(new TextOffsetTool());
+    const captured = tool.readParagraphSelection(root, "p1");
+    expect(captured).toEqual({ paragraphId: "p1", startOffset: 1, endOffset: 3, direction: "backward" });
+    selection.removeAllRanges();
+    expect(tool.restoreParagraphSelection(root, captured!)).toBe(true);
+    expect(selection.anchorNode).toBe(right.firstChild);
+    expect(selection.focusNode).toBe(left.firstChild);
+    expect(selection.toString()).toBe("🙂ç");
+    expect(tool.restoreParagraphSelection(root, { paragraphId: "p1", startOffset: 3, endOffset: 1 })).toBe(false);
+    expect(selection.toString()).toBe("🙂ç");
+  });
+
+  it("does not restore history focus over an unrelated form control", () => {
+    const input = document.createElement("input");
+    document.body.append(input);
+    input.focus();
+    const tool = new DomSelectionTool(new TextOffsetTool());
+    expect(tool.canRestoreHistoryFocus("p1")).toBe(false);
+    input.blur();
+    expect(tool.canRestoreHistoryFocus("p1")).toBe(true);
+  });
 });
 
 describe("DomSelectionTool adjacent paragraph selection", () => {

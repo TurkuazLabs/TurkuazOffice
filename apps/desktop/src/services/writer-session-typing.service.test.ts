@@ -201,6 +201,51 @@ describe("WriterSessionService live typing synchronization", () => {
     }
   });
 
+  it.each([true, false])("restores the split caret without stealing focus=%s", async (canFocus) => {
+    const repository = new WriterSessionRepository();
+    const before = {
+      ...document(1, "A🙂"),
+      plainText: "A🙂\nçZ",
+      paragraphs: [paragraph("A🙂"), { ...paragraph("çZ"), id: "p2" }],
+    };
+    repository.setNewDocument(before);
+    repository.setSelection({ paragraphId: "p2", startOffset: 0, endOffset: 0 });
+    const restored = document(2, "A🙂çZ");
+    const undo = vi.fn().mockResolvedValue(restored);
+    const focusAndRestoreParagraphSelection = vi.fn().mockReturnValue(true);
+    const service = new WriterSessionService(
+      repository, { undo } as never, new TextOffsetTool(),
+      {
+        activeWriterParagraph: vi.fn().mockReturnValue(null),
+        canRestoreHistoryFocus: vi.fn().mockReturnValue(canFocus),
+        focusAndRestoreParagraphSelection,
+      } as never,
+      {} as never, {} as never, {} as never,
+      { pageLayout: vi.fn().mockReturnValue(null), resolveDocumentFonts: vi.fn().mockReturnValue([]) } as never,
+      {} as never,
+    );
+    await service.undo(true);
+    expect(repository.document()).toBe(restored);
+    expect(repository.selection()).toEqual({ paragraphId: "p1", startOffset: 2, endOffset: 2 });
+    expect(focusAndRestoreParagraphSelection).toHaveBeenCalledTimes(canFocus ? 1 : 0);
+  });
+
+  it("clamps a backward selection on shorter history text", async () => {
+    const repository = new WriterSessionRepository();
+    repository.setNewDocument(document(1, "A🙂çZ"));
+    repository.setSelection({ paragraphId: "p1", startOffset: 1, endOffset: 4, direction: "backward" });
+    const undo = vi.fn().mockResolvedValue(document(2, "A🙂"));
+    const service = new WriterSessionService(
+      repository, { undo } as never, new TextOffsetTool(),
+      { activeWriterParagraph: vi.fn().mockReturnValue(null) } as never,
+      {} as never, {} as never, {} as never,
+      { pageLayout: vi.fn().mockReturnValue(null), resolveDocumentFonts: vi.fn().mockReturnValue([]) } as never,
+      {} as never,
+    );
+    await service.undo();
+    expect(repository.selection()).toEqual({ paragraphId: "p1", startOffset: 1, endOffset: 2, direction: "backward" });
+  });
+
   it("does not apply queued history to a different document", async () => {
     const repository = new WriterSessionRepository();
     repository.setNewDocument(document(0, "a"));

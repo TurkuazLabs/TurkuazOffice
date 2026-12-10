@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/tools/dom-selection.tool.ts
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/tools/dom-selection.tool.ts
 // # 📌 Amac: Contenteditable DOM selection noktalarini Writer paragraph logical offsetlerine map eder
 // # 📌 Modul - FileType: Tool - TypeScript
 // # Version: 0.2.2
@@ -44,6 +44,7 @@ export class DomSelectionTool {
       paragraphId,
       startOffset: Math.min(anchor, focus),
       endOffset: Math.max(anchor, focus),
+      ...(anchor > focus ? { direction: "backward" as const } : {}),
     };
   }
 
@@ -51,7 +52,12 @@ export class DomSelectionTool {
     root: HTMLElement,
     selectionView: WriterSelectionView,
   ): boolean {
-    if (selectionView.paragraphId !== root.dataset.writerParagraphId) {
+    if (
+      selectionView.paragraphId !== root.dataset.writerParagraphId ||
+      !Number.isInteger(selectionView.startOffset) ||
+      !Number.isInteger(selectionView.endOffset) ||
+      selectionView.startOffset > selectionView.endOffset
+    ) {
       return false;
     }
 
@@ -69,7 +75,11 @@ export class DomSelectionTool {
       return false;
     }
     selection.removeAllRanges();
-    selection.addRange(range);
+    if (selectionView.direction === "backward" && typeof selection.setBaseAndExtent === "function") {
+      selection.setBaseAndExtent(end.node, end.utf16Offset, start.node, start.utf16Offset);
+    } else {
+      selection.addRange(range);
+    }
     return true;
   }
 
@@ -121,6 +131,12 @@ export class DomSelectionTool {
       return active;
     }
     return null;
+  }
+
+  public canRestoreHistoryFocus(paragraphId: string): boolean {
+    const active = document.activeElement;
+    return active === document.body || active === document.documentElement ||
+      this.activeWriterParagraph()?.dataset.writerParagraphId === paragraphId;
   }
 
   public focusAndRestoreParagraphSelection(
