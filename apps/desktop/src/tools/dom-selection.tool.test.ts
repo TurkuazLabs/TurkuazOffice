@@ -72,6 +72,94 @@ describe("DomSelectionTool selection direction", () => {
     ]);
   });
 
+  it("extends and shrinks Shift selection across empty paragraphs and grapheme boundaries", () => {
+    const page = document.createElement("section");
+    const editors = [["p1", "A"], ["p2", ""], ["p3", "👩‍💻e\u0301Z"]].map(([id, text]) => {
+      const editor = document.createElement("div");
+      editor.tabIndex = 0;
+      editor.dataset.writerParagraph = WRITER_PARAGRAPH_MARKER_VALUE;
+      editor.dataset.writerParagraphId = id;
+      editor.textContent = text ?? "";
+      page.append(editor);
+      return editor;
+    });
+    document.body.append(page);
+    editors[0]!.focus();
+    const selection = window.getSelection()!;
+    selection.collapse(editors[0]!.firstChild!, 1);
+    const tool = new DomSelectionTool(new TextOffsetTool());
+    const ids = ["p1", "p2", "p3"];
+    expect(tool.extendHorizontalSelection(ids, "right")).toBe(true);
+    expect(tool.readCrossParagraphSelection()).toEqual([
+      { paragraphId: "p1", liveText: "A", startOffset: 1, endOffset: 1 },
+      { paragraphId: "p2", liveText: "", startOffset: 0, endOffset: 0 },
+    ]);
+    expect(tool.extendHorizontalSelection(ids, "right")).toBe(true);
+    expect(tool.extendHorizontalSelection(ids, "right")).toBe(true);
+    expect(tool.readCrossParagraphSelection()?.at(-1)?.endOffset).toBe(3);
+    expect(tool.extendHorizontalSelection(ids, "right")).toBe(true);
+    expect(tool.readCrossParagraphSelection()?.at(-1)?.endOffset).toBe(5);
+    expect(selection.anchorNode).toBe(editors[0]!.firstChild);
+    expect(selection.anchorOffset).toBe(1);
+    expect(tool.extendHorizontalSelection(ids, "left")).toBe(true);
+    expect(tool.readCrossParagraphSelection()?.at(-1)?.endOffset).toBe(3);
+    expect(tool.extendHorizontalSelection(ids, "left")).toBe(true);
+    expect(tool.readCrossParagraphSelection()?.at(-1)?.endOffset).toBe(0);
+    expect(tool.extendHorizontalSelection(ids, "left")).toBe(true);
+    expect(tool.extendHorizontalSelection(ids, "left")).toBe(true);
+    expect(selection.isCollapsed).toBe(true);
+    expect(selection.anchorNode).toBe(editors[0]!.firstChild);
+    expect(selection.anchorOffset).toBe(1);
+    expect(tool.extendHorizontalSelection(ids, "left")).toBe(false);
+  });
+
+  it("extends a backward selection without moving its anchor", () => {
+    const page = document.createElement("section");
+    const first = document.createElement("div");
+    const last = document.createElement("div");
+    for (const [editor, id, text] of [[first, "p1", "A🙂"], [last, "p2", "çZ"]] as const) {
+      editor.tabIndex = 0;
+      editor.dataset.writerParagraph = WRITER_PARAGRAPH_MARKER_VALUE;
+      editor.dataset.writerParagraphId = id;
+      editor.textContent = text;
+      page.append(editor);
+    }
+    document.body.append(page);
+    last.focus();
+    const selection = window.getSelection()!;
+    selection.collapse(last.firstChild!, 0);
+    const tool = new DomSelectionTool(new TextOffsetTool());
+    expect(tool.extendHorizontalSelection(["p1", "p2"], "left")).toBe(true);
+    expect(tool.extendHorizontalSelection(["p1", "p2"], "left")).toBe(true);
+    expect(tool.readCrossParagraphSelection()?.[0]?.startOffset).toBe(1);
+    expect(selection.anchorNode).toBe(last.firstChild);
+    expect(selection.anchorOffset).toBe(0);
+    expect(tool.extendHorizontalSelection(["p1", "p2"], "right")).toBe(true);
+    expect(tool.extendHorizontalSelection(["p1", "p2"], "right")).toBe(true);
+    expect(selection.isCollapsed).toBe(true);
+  });
+
+  it("does not extend a keyboard range through an embedded non-text block or an incomplete render", () => {
+    const page = document.createElement("section");
+    const first = document.createElement("div");
+    const last = document.createElement("div");
+    for (const [editor, id] of [[first, "p1"], [last, "p2"]] as const) {
+      editor.tabIndex = 0;
+      editor.dataset.writerParagraph = WRITER_PARAGRAPH_MARKER_VALUE;
+      editor.dataset.writerParagraphId = id;
+      editor.textContent = "A";
+    }
+    page.append(first, document.createElement("figure"), last);
+    document.body.append(page);
+    first.focus();
+    window.getSelection()!.collapse(first.firstChild!, 1);
+    const tool = new DomSelectionTool(new TextOffsetTool());
+    expect(tool.extendHorizontalSelection(["p1"], "right")).toBe(false);
+    expect(tool.extendHorizontalSelection(["p1", "p2"], "right")).toBe(true);
+    expect(window.getSelection()?.isCollapsed).toBe(true);
+    expect(tool.readCrossParagraphSelection()).toBeNull();
+  });
+
   it("selects the complete rendered text without capturing surrounding UI", () => {
     const page = document.createElement("section");
     const toolbar = document.createElement("button");

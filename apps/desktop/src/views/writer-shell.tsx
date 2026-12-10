@@ -219,6 +219,25 @@ export function WriterShell(props: WriterShellProps) {
     }
   };
 
+  const onShiftSelection = (event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.isComposing || !event.shiftKey ||
+        event.ctrlKey || event.metaKey || event.altKey ||
+        (event.key !== KEYBOARD_KEYS.arrowLeft && event.key !== KEYBOARD_KEYS.arrowRight) ||
+        shortcutBelongsToOtherTextControl(event.target, WRITER_PARAGRAPH_SELECTOR) ||
+        shortcutBelongsToOtherTextControl(document.activeElement, WRITER_PARAGRAPH_SELECTOR)) {
+      return;
+    }
+    if (pendingRangeTyping !== null && document.activeElement === pendingRangeTyping.editor) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    if (props.controller.extendHorizontalSelection(event.key === KEYBOARD_KEYS.arrowLeft ? "left" : "right")) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  };
+
   const onRangeDelete = (event: KeyboardEvent) => {
     if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey ||
         event.altKey || event.shiftKey ||
@@ -293,6 +312,7 @@ export function WriterShell(props: WriterShellProps) {
     window.addEventListener("keydown", onShortcut);
     document.addEventListener("beforeinput", onCrossRangeBeforeInput, true);
     document.addEventListener("keydown", onRangeDelete, true);
+    document.addEventListener("keydown", onShiftSelection, true);
     document.addEventListener("cut", onDocumentCut, true);
     document.addEventListener("paste", onDocumentPaste, true);
     document.addEventListener("copy", onDocumentCopy, true);
@@ -312,6 +332,7 @@ export function WriterShell(props: WriterShellProps) {
     document.removeEventListener("cut", onDocumentCut, true);
     document.removeEventListener("paste", onDocumentPaste, true);
     document.removeEventListener("keydown", onRangeDelete, true);
+    document.removeEventListener("keydown", onShiftSelection, true);
     document.removeEventListener("beforeinput", onCrossRangeBeforeInput, true);
     if (autosaveTimer !== undefined) {
       clearInterval(autosaveTimer);

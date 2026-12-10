@@ -277,6 +277,10 @@ export class WriterController {
     return this.service.readCrossParagraphSelection() !== null;
   }
 
+  public extendHorizontalSelection(direction: "left" | "right"): boolean {
+    return this.service.extendHorizontalSelection(direction);
+  }
+
   public selectDocumentText(): boolean {
     return this.service.selectDocumentText();
   }

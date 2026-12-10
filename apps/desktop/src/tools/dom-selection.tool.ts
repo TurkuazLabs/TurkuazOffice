@@ -77,6 +77,76 @@ export class DomSelectionTool {
     return true;
   }
 
+  public extendHorizontalSelection(
+    paragraphIds: readonly string[],
+    direction: "left" | "right",
+  ): boolean {
+    const active = this.activeWriterParagraph();
+    const selection = window.getSelection();
+    const parent = active?.parentElement;
+    if (active === null || parent == null || selection === null || selection.rangeCount !== 1 ||
+        selection.anchorNode === null || selection.focusNode === null ||
+        typeof selection.setBaseAndExtent !== "function") {
+      return false;
+    }
+    const editors = Array.from(parent.querySelectorAll<HTMLElement>(WRITER_PARAGRAPH_SELECTOR))
+      .filter((editor) => editor.parentElement === parent);
+    if (editors.length !== paragraphIds.length ||
+        editors.some((editor, index) => editor.dataset.writerParagraphId !== paragraphIds[index])) {
+      return false;
+    }
+    const anchorNode = selection.anchorNode;
+    const anchorOffset = selection.anchorOffset;
+    const focusNode = selection.focusNode;
+    const anchorIndex = editors.findIndex((editor) => this.containsPoint(editor, anchorNode));
+    const focusIndex = editors.findIndex((editor) => this.containsPoint(editor, focusNode));
+    if (anchorIndex < 0 || focusIndex < 0 ||
+        (active !== editors[anchorIndex] && active !== editors[focusIndex])) {
+      return false;
+    }
+    const focus = editors[focusIndex]!;
+    const text = this.plainText(focus);
+    const utf16 = this.utf16OffsetFromPoint(focus, focusNode, selection.focusOffset);
+    if (utf16 === null) {
+      return false;
+    }
+    const offset = this.textOffsetTool.utf16ToLogical(text, utf16);
+    const forward = direction === "right";
+    const length = this.textOffsetTool.logicalLength(text);
+    let target = focus;
+    let targetOffset: number;
+    if (forward ? offset === length : offset === 0) {
+      const neighbor = editors[focusIndex + (forward ? 1 : -1)];
+      if (neighbor === undefined) {
+        // A cross-paragraph selection must not escape to surrounding UI.
+        return anchorIndex !== focusIndex;
+      }
+      if ((forward ? focus.nextElementSibling : focus.previousElementSibling) !== neighbor) {
+        // Do not step across embedded non-text blocks.
+        return true;
+      }
+      target = neighbor;
+      targetOffset = forward ? 0 : this.textOffsetTool.logicalLength(this.plainText(neighbor));
+    } else {
+      // Keep native movement inside a single editing host. Only an already
+      // cross-paragraph range needs explicit intra-paragraph grapheme steps.
+      if (anchorIndex === focusIndex) {
+        return false;
+      }
+      const grapheme = this.textOffsetTool.graphemeDeletionRange(text, offset, forward ? "delete" : "backspace");
+      if (grapheme === null) {
+        return true;
+      }
+      targetOffset = forward ? grapheme.end : grapheme.start;
+    }
+    const point = this.domPointFromLogicalOffset(target, targetOffset);
+    if (point === null) {
+      return true;
+    }
+    selection.setBaseAndExtent(anchorNode, anchorOffset, point.node, point.utf16Offset);
+    return true;
+  }
+
   public readCrossParagraphSelection(): readonly WriterClipboardSelectionSlice[] | null {
     const selection = window.getSelection();
     if (selection === null || selection.rangeCount !== 1 || selection.isCollapsed) {
