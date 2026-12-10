@@ -897,13 +897,23 @@ export class WriterSessionService {
             }
             target = updated;
           } else {
+            // Coalesce only the contiguous text already buffered. Structural
+            // edits are history boundaries; arrivals during IPC remain queued.
+            const chunks: string[] = [];
+            for (const entry of pendingInput) {
+              if (entry.kind !== "text") {
+                break;
+              }
+              chunks.push(entry.text);
+            }
+            const insertedText = chunks.join("");
             const chars = Array.from(target.plainText);
-            const text = chars.slice(0, caretOffset).join("") + input.text
+            const text = chars.slice(0, caretOffset).join("") + insertedText
               + chars.slice(caretOffset).join("");
             splitDocument = await this.writerTool.replaceParagraphText(
               document.id, target.id, text, typingStyle,
             );
-            pendingInput.shift();
+            pendingInput.splice(0, chunks.length);
             this.repository.setDocument(splitDocument);
             this.refreshLayoutEnvironment();
             const updated = splitDocument.paragraphs.find((paragraph) => paragraph.id === target?.id);
@@ -912,7 +922,7 @@ export class WriterSessionService {
               return;
             }
             target = updated;
-            caretOffset += this.textOffsetTool.logicalLength(input.text);
+            caretOffset += this.textOffsetTool.logicalLength(insertedText);
           }
         } catch (error: unknown) {
           this.repository.setError(this.errorCode(error));

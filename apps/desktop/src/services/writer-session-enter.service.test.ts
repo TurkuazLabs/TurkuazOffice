@@ -153,15 +153,77 @@ describe("WriterSessionService Enter paragraph split", () => {
       {} as never,
     );
     const pending: WriterPendingSplitInput[] = [
-      { kind: "text", text: "ç🙂" }, { kind: "enter" }, { kind: "text", text: "x" },
+      { kind: "text", text: "ç" }, { kind: "text", text: "🙂" },
+      { kind: "enter" }, { kind: "text", text: "x" },
     ];
     await service.splitParagraphFromEditor("p1", editor, pending);
     expect(splitParagraph).toHaveBeenNthCalledWith(2, "writer-document-1", "p2", 2, "ç🙂DEF", null);
+    expect(replaceParagraphText).toHaveBeenCalledTimes(2);
+    expect(replaceParagraphText).toHaveBeenNthCalledWith(1, "writer-document-1", "p2", "ç🙂DEF", null);
     expect(replaceParagraphText).toHaveBeenNthCalledWith(2, "writer-document-1", "p3", "xDEF", null);
     expect(pending).toEqual([]);
     expect(repository.document()).toBe(final);
     expect(repository.selection()).toEqual({ paragraphId: "p3", startOffset: 1, endOffset: 1 });
     expect(focusAndRestoreParagraphSelection).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([false, true])("keeps arrivals during grouped native typing and preserves failures=%s", async (failWrite) => {
+    const repository = new WriterSessionRepository();
+    repository.setNewDocument(document(0, [paragraph("p1", "r1", "abcDEF")]));
+    const first = document(1, [paragraph("p1", "r1", "abc"), paragraph("p2", "r2", "DEF")]);
+    const typed = document(2, [paragraph("p1", "r1", "abc"), paragraph("p2", "r2", "ç🙂DEF")]);
+    const final = document(3, [paragraph("p1", "r1", "abc"), paragraph("p2", "r2", "ç🙂xDEF")]);
+    let resolveWrite!: (value: WriterDocumentView) => void;
+    let rejectWrite!: (reason: Error) => void;
+    const write = new Promise<WriterDocumentView>((resolve, reject) => {
+      resolveWrite = resolve;
+      rejectWrite = reject;
+    });
+    const splitParagraph = vi.fn().mockResolvedValue(first);
+    const replaceParagraphText = vi.fn().mockReturnValueOnce(write).mockResolvedValueOnce(final);
+    const focusAndRestoreParagraphSelection = vi.fn().mockReturnValue(true);
+    const editor = { dataset: { writerParagraphId: "p1" } } as unknown as HTMLElement;
+    const service = new WriterSessionService(
+      repository, { splitParagraph, replaceParagraphText } as never, new TextOffsetTool(),
+      {
+        readParagraphSelection: vi.fn().mockReturnValue({ paragraphId: "p1", startOffset: 3, endOffset: 3 }),
+        plainText: vi.fn().mockReturnValue("abcDEF"),
+        activeWriterParagraph: vi.fn().mockReturnValue(editor),
+        focusAndRestoreParagraphSelection,
+      } as never,
+      {} as never, {} as never, {} as never,
+      { pageLayout: vi.fn().mockReturnValue(null), resolveDocumentFonts: vi.fn().mockReturnValue([]) } as never,
+      {} as never,
+    );
+    const pending: WriterPendingSplitInput[] = [
+      { kind: "text", text: "ç" }, { kind: "text", text: "🙂" },
+    ];
+    const operation = service.splitParagraphFromEditor("p1", editor, pending);
+    await vi.waitFor(() => expect(replaceParagraphText).toHaveBeenCalledTimes(1));
+    expect(replaceParagraphText).toHaveBeenNthCalledWith(1, "writer-document-1", "p2", "ç🙂DEF", null);
+    pending.push({ kind: "text", text: "x" });
+    expect(pending).toHaveLength(3);
+    if (failWrite) {
+      rejectWrite(new Error("group write failed"));
+    } else {
+      resolveWrite(typed);
+    }
+    await operation;
+    if (failWrite) {
+      expect(pending).toEqual([
+        { kind: "text", text: "ç" }, { kind: "text", text: "🙂" }, { kind: "text", text: "x" },
+      ]);
+      expect(repository.document()).toBe(first);
+      expect(repository.status()).toBe("error");
+      expect(replaceParagraphText).toHaveBeenCalledTimes(1);
+      expect(focusAndRestoreParagraphSelection).not.toHaveBeenCalled();
+    } else {
+      expect(pending).toEqual([]);
+      expect(replaceParagraphText).toHaveBeenCalledTimes(2);
+      expect(replaceParagraphText).toHaveBeenNthCalledWith(2, "writer-document-1", "p2", "ç🙂xDEF", null);
+      expect(repository.document()).toBe(final);
+      expect(repository.selection()).toEqual({ paragraphId: "p2", startOffset: 3, endOffset: 3 });
+    }
   });
 
   it("deletes complete graphemes and merges at the paragraph boundary during replay", async () => {

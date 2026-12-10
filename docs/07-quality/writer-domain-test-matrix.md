@@ -58,6 +58,9 @@ Bagimli Oldugu Katman: Documentation
 
 - Image insert asset registry ve ImageBlock'u ayni snapshot'ta undo/redo eder.
 - Her successful command undo snapshot uretir.
+- Split replay sirasinda ardarda hazir normal text girdileri tek native replace ve tek undo adiminda birlestirilir.
+- Enter ve Backspace/Delete gruplama siniridir; IPC sirasinda gelen yeni girdiler ayri buffer entry olarak korunur.
+- Basarisiz text batch hicbir entry'yi onaylamaz; tum bekleyen girdiler kurtarma icin kalir.
 - Yeni command redo stack'i temizler.
 - Undo exact onceki content state'ini geri getirir.
 - Redo undo edilen state'i tekrar uygular.
@@ -69,7 +72,7 @@ Bagimli Oldugu Katman: Documentation
 - Undo/redo sonrasi onceki selection Unicode scalar uzunluguna sinirlanir; kaldirilan split paragrafi icin onceki kalan paragrafin eski sonu kullanilir.
 - Klavye history islemi sonrasi editor focus geri verilir; kullanici baska bir kontrole gectiyse focus zorlanmaz.
 - Geri yonlu ayni paragraf selection anchor/focus sirasi DOM round-trip boyunca korunur.
-- Acik: Gercek Windows history/caret ve bekleyen history sirasinda yeni input kabul testi; cross-paragraph selection, tam history caret kaydi ve Word benzeri typing history gruplama henuz kapsam disi.
+- Acik: Gercek Windows history/caret ve bekleyen history sirasinda yeni input kabul testi; cross-paragraph selection, tam history caret kaydi ve normal typing icin zaman/kelime tabanli history gruplama henuz kapsam disi.
 - History Config limitini asinca en eski snapshot drop edilir.
 
 ## TKO logical profile
