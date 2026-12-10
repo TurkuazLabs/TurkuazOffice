@@ -1,8 +1,8 @@
 // Dosya Yolu: REPO_ROOT/crates/turkuaz-office-presentation/src/service.rs
 // Amac: Scene mutation ve veri butunlugu kurallarini uygular
 // Modul - FileType: Service - Rust
-// Version: 0.1.0
-// Aciklama: Revision guard, bounded scene ve stable ID allocation
+// Version: 0.2.0
+// Aciklama: Revision guard, bounded scene, stable ID ve element geometry/order/delete
 // Bagimli Oldugu Katman: Service -> Model
 
 use crate::model::{
@@ -24,6 +24,7 @@ pub enum PresentationError {
     SlideNotFound,
     ElementNotFound,
     InvalidSlideIndex,
+    InvalidElementIndex,
 }
 
 impl Presentation {
@@ -105,12 +106,7 @@ impl Presentation {
         text: String,
     ) -> Result<bool, PresentationError> {
         self.check_revision(expected)?;
-        let slide_index = self.slide_index(slide)?;
-        let element_index = self.slides[slide_index]
-            .elements
-            .iter()
-            .position(|item| item.id == element)
-            .ok_or(PresentationError::ElementNotFound)?;
+        let (slide_index, element_index) = self.element_indices(slide, element)?;
         let previous = &self.slides[slide_index].elements[element_index].text;
         if previous == &text {
             return Ok(false);
@@ -121,6 +117,75 @@ impl Presentation {
         self.text_bytes = total;
         self.revision = revision;
         Ok(true)
+    }
+
+    /// Moves or resizes a text element without changing its identity or content.
+    ///
+    /// # Errors
+    /// Returns a revision, identity, or geometry error without mutation.
+    pub fn set_element_rect(
+        &mut self,
+        expected: u64,
+        slide: SlideId,
+        element: ElementId,
+        rect: SceneRect,
+    ) -> Result<bool, PresentationError> {
+        self.check_revision(expected)?;
+        let (slide_index, element_index) = self.element_indices(slide, element)?;
+        self.validate_rect(rect)?;
+        if self.slides[slide_index].elements[element_index].rect == rect {
+            return Ok(false);
+        }
+        let revision = self.next_revision(expected)?;
+        self.slides[slide_index].elements[element_index].rect = rect;
+        self.revision = revision;
+        Ok(true)
+    }
+
+    /// Moves an element to a zero-based final stacking position.
+    /// Elements are ordered from back to front.
+    ///
+    /// # Errors
+    /// Returns a revision, identity, or index error without mutation.
+    pub fn move_element(
+        &mut self,
+        expected: u64,
+        slide: SlideId,
+        element: ElementId,
+        destination: usize,
+    ) -> Result<bool, PresentationError> {
+        self.check_revision(expected)?;
+        let (slide_index, source) = self.element_indices(slide, element)?;
+        if destination >= self.slides[slide_index].elements.len() {
+            return Err(PresentationError::InvalidElementIndex);
+        }
+        if source == destination {
+            return Ok(false);
+        }
+        let revision = self.next_revision(expected)?;
+        let elements = &mut self.slides[slide_index].elements;
+        let item = elements.remove(source);
+        elements.insert(destination, item);
+        self.revision = revision;
+        Ok(true)
+    }
+
+    /// Deletes an element and reclaims its text budget without reusing its ID.
+    ///
+    /// # Errors
+    /// Returns a revision or identity error without mutation.
+    pub fn remove_element(
+        &mut self,
+        expected: u64,
+        slide: SlideId,
+        element: ElementId,
+    ) -> Result<(), PresentationError> {
+        let revision = self.next_revision(expected)?;
+        let (slide_index, element_index) = self.element_indices(slide, element)?;
+        let item = self.slides[slide_index].elements.remove(element_index);
+        self.text_bytes -= item.text.len();
+        self.revision = revision;
+        Ok(())
     }
 
     /// Moves a slide to a zero-based final position without changing its ID.
@@ -194,6 +259,20 @@ impl Presentation {
             .iter()
             .position(|slide| slide.id == id)
             .ok_or(PresentationError::SlideNotFound)
+    }
+
+    fn element_indices(
+        &self,
+        slide: SlideId,
+        element: ElementId,
+    ) -> Result<(usize, usize), PresentationError> {
+        let slide_index = self.slide_index(slide)?;
+        let element_index = self.slides[slide_index]
+            .elements
+            .iter()
+            .position(|item| item.id == element)
+            .ok_or(PresentationError::ElementNotFound)?;
+        Ok((slide_index, element_index))
     }
 
     fn validate_rect(&self, rect: SceneRect) -> Result<(), PresentationError> {
