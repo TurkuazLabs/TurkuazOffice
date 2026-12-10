@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/tools/recovery_journal_tool.rs
 // # 📌 Amac: Sinirli recovery journal kayitlarini deterministik hash zinciri ile dogrular
 // # 📌 Modul - FileType: Tool - Rust
-// # Version: 0.1.0
+// # Version: 0.1.1
 // # Aciklama: Local journal persistence ve validation; henuz runtime replay baglantisi yoktur
 // Bagimli Oldugu Katman: Tool -> Config
 
@@ -23,6 +23,14 @@ pub struct JournalAnchor {
     pub document_id: String,
     pub base_revision: u64,
     pub checkpoint_sha256: String,
+}
+
+// A receipt must be retained independently of the journal being checked.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JournalHead {
+    pub revision: u64,
+    pub sha256: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,6 +56,8 @@ pub struct RecoveryJournal {
 pub enum JournalError {
     InvalidAnchor,
     InvalidChain,
+    HeadMismatch,
+    RevisionConflict,
     LimitExceeded,
     InvalidFormat,
     ReadFailed,
@@ -66,7 +76,18 @@ impl RecoveryJournal {
     }
 
     pub fn append(&mut self, payload: String) -> Result<(), JournalError> {
+        self.append_checked(self.head_revision(), payload)
+    }
+
+    pub fn append_checked(
+        &mut self,
+        expected_revision: u64,
+        payload: String,
+    ) -> Result<(), JournalError> {
         self.validate()?;
+        if self.head_revision() != expected_revision {
+            return Err(JournalError::RevisionConflict);
+        }
         if self.records.len() >= MAX_RECOVERY_JOURNAL_RECORDS
             || payload.len() > MAX_RECOVERY_JOURNAL_PAYLOAD_BYTES
         {
@@ -103,10 +124,26 @@ impl RecoveryJournal {
     }
 
     pub fn head_sha256(&self) -> &str {
-        self.records.last().map_or(
-            self.anchor.checkpoint_sha256.as_str(),
-            |record| record.sha256.as_str(),
-        )
+        self.records
+            .last()
+            .map_or(self.anchor.checkpoint_sha256.as_str(), |record| {
+                record.sha256.as_str()
+            })
+    }
+
+    pub fn head(&self) -> JournalHead {
+        JournalHead {
+            revision: self.head_revision(),
+            sha256: self.head_sha256().to_owned(),
+        }
+    }
+
+    pub fn verify_head(&self, expected: &JournalHead) -> Result<(), JournalError> {
+        self.validate()?;
+        if &self.head() != expected {
+            return Err(JournalError::HeadMismatch);
+        }
+        Ok(())
     }
 
     pub fn validate(&self) -> Result<(), JournalError> {
@@ -159,6 +196,26 @@ impl RecoveryJournal {
         }
         journal.validate()?;
         Ok(journal)
+    }
+
+    pub fn load_verified(
+        path: &Path,
+        anchor: &JournalAnchor,
+        head: &JournalHead,
+    ) -> Result<Self, JournalError> {
+        let journal = Self::load(path, anchor)?;
+        journal.verify_head(head)?;
+        Ok(journal)
+    }
+
+    // A single writer must own the journal path for this entire operation.
+    // On I/O failure the caller must reload before retrying: the on-disk
+    // state may have changed even if the read-back did not succeed.
+    pub fn persist_verified(&self, path: &Path) -> Result<JournalHead, JournalError> {
+        self.persist(path)?;
+        let head = self.head();
+        Self::load_verified(path, &self.anchor, &head)?;
+        Ok(head)
     }
 
     fn encoded(&self) -> Result<Vec<u8>, JournalError> {
@@ -242,6 +299,33 @@ mod tests {
     }
 
     #[test]
+    fn independent_head_detects_tail_removal_and_stale_append() {
+        let original = sample();
+        let expected = original.head();
+        let mut truncated = original.clone();
+        let _ = truncated.records.pop();
+        assert_eq!(truncated.validate(), Ok(()));
+        assert_eq!(
+            truncated.verify_head(&expected),
+            Err(JournalError::HeadMismatch)
+        );
+        let mut changed = original.clone();
+        assert_eq!(
+            changed.append_checked(9, "stale".to_owned()),
+            Err(JournalError::RevisionConflict)
+        );
+        assert_eq!(changed, original);
+        changed
+            .append_checked(10, "next".to_owned())
+            .expect("next revision");
+        assert_eq!(changed.head_revision(), 11);
+        assert_eq!(
+            changed.verify_head(&expected),
+            Err(JournalError::HeadMismatch)
+        );
+    }
+
+    #[test]
     fn rejects_overflow_and_oversized_payload_without_mutation() {
         let mut journal = sample();
         let before = journal.clone();
@@ -273,11 +357,19 @@ mod tests {
         std::fs::create_dir(&root).expect("root");
         let path = root.join("journal.yml");
         let journal = sample();
-        journal.persist(&path).expect("persist");
+        let head = journal.persist_verified(&path).expect("persist and verify");
         assert_eq!(
-            RecoveryJournal::load(&path, &anchor()).expect("reopen"),
+            RecoveryJournal::load_verified(&path, &anchor(), &head).expect("reopen"),
             journal
         );
+        let mut truncated = journal.clone();
+        let _ = truncated.records.pop();
+        truncated.persist(&path).expect("valid truncated journal");
+        assert_eq!(
+            RecoveryJournal::load_verified(&path, &anchor(), &head),
+            Err(JournalError::HeadMismatch)
+        );
+        journal.persist(&path).expect("restore journal");
         let mut wrong = anchor();
         wrong.document_id = "other".to_owned();
         assert_eq!(

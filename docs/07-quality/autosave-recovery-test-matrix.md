@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.5
+Version: 0.2.6
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -54,4 +54,5 @@ Bagimli Oldugu Katman: Test
 
 - Hash chain binds document ID, checkpoint digest, before/after revision, sequence and opaque payload.
 - Reject changed payload, changed checkpoint, reordered/deleted middle record, invalid revision, wrong sequence, oversized payload/file and unknown format version.
-- Write then reopen validated local journal; no partial replay on failure. Live editing integration and process crash acceptance remain open.
+- Independent expected head rejects a structurally valid truncated prefix, wrong revision or newer unexpected head. Checked append rejects stale revision without mutation.
+- Verified persist returns receipt after read-back; reload compares the supplied independent receipt. Live editing integration, atomic receipt publication and process crash acceptance remain open.
