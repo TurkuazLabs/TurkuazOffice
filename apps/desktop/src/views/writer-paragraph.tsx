@@ -295,7 +295,7 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
         if (props.readOnly) {
           return;
         }
-        clearPendingCommit();
+        closeTypingGroup();
         typingGroup = undefined;
         void props.controller.cutSelection(props.paragraph.id, editor, event);
       }}
@@ -307,7 +307,7 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
         if (props.readOnly) {
           return;
         }
-        clearPendingCommit();
+        closeTypingGroup();
         typingGroup = undefined;
         void props.controller.pasteSelection(props.paragraph.id, editor, event);
       }}

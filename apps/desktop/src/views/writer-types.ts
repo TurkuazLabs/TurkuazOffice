@@ -179,6 +179,11 @@ export type WriterPendingSplitInput =
   | { readonly kind: "backspace" }
   | { readonly kind: "delete" };
 
+export interface WriterClipboardEditGuard {
+  readonly documentId: string;
+  readonly paragraphText: string;
+}
+
 export interface WriterSelectionView {
   readonly paragraphId: string;
   readonly startOffset: number;

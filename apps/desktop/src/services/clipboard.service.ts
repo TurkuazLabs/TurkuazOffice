@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/services/clipboard.service.ts
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/services/clipboard.service.ts
 // # 📌 Amac: Writer copy/cut/paste representation secimi, sanitizer ve fragment mapping kurallarini yurutur
 // # 📌 Modul - FileType: Service - TypeScript
 // # Version: 0.2.0
@@ -36,6 +36,7 @@ import type { ClipboardDomTool } from "../tools/clipboard-dom.tool";
 import type { ClipboardTool } from "../tools/clipboard.tool";
 import type {
   WriterCharacterStyleView,
+  WriterClipboardEditGuard,
   WriterParagraphView,
   WriterSelectionView,
   WriterStyledRunInputView,
@@ -59,11 +60,10 @@ export class ClipboardService {
     if (selection === null || selection.startOffset === selection.endOffset) {
       return;
     }
-    const fragment = this.fragmentFromSelection(selection);
-    if (fragment === null) {
-      return;
+    const payload = this.selectionPayload(selection, editor);
+    if (payload !== null) {
+      this.clipboardTool.write(event, payload);
     }
-    this.clipboardTool.write(event, this.toWritePayload(fragment));
   }
 
   public async cutSelection(
@@ -71,6 +71,8 @@ export class ClipboardService {
     editor: HTMLElement,
     event: ClipboardEvent,
   ): Promise<void> {
+    // Never permit the browser to delete text if the canonical cut fails.
+    this.clipboardTool.consume(event);
     if (this.repository.fileSession()?.readOnly === true) {
       return;
     }
@@ -78,15 +80,18 @@ export class ClipboardService {
     if (selection === null || selection.startOffset === selection.endOffset) {
       return;
     }
-    const fragment = this.fragmentFromSelection(selection);
-    if (fragment === null || !this.clipboardTool.write(event, this.toWritePayload(fragment))) {
+    const guard = this.editGuard(paragraphId, editor);
+    const payload = this.selectionPayload(selection, editor);
+    if (guard === null || payload === null || !this.clipboardTool.write(event, payload)) {
       return;
     }
+    this.flushDraftIfNeeded(paragraphId, editor, guard);
     await this.writerSessionService.replaceSelectionWithStyledRuns(
       paragraphId,
       selection.startOffset,
       selection.endOffset,
       [],
+      guard,
     );
   }
 
@@ -95,16 +100,16 @@ export class ClipboardService {
     editor: HTMLElement,
     event: ClipboardEvent,
   ): Promise<void> {
+    this.clipboardTool.consume(event);
     if (this.repository.fileSession()?.readOnly === true) {
       return;
     }
     const selection = this.writerSessionService.captureSelection(paragraphId, editor);
     const transfer = this.clipboardTool.read(event);
-    if (selection === null || transfer === null) {
+    const guard = this.editGuard(paragraphId, editor);
+    if (selection === null || transfer === null || guard === null) {
       return;
     }
-
-    this.clipboardTool.consume(event);
 
     const baseStyle = this.writerSessionService.insertionStyle(
       paragraphId,
@@ -112,23 +117,70 @@ export class ClipboardService {
     );
     const runs = this.selectPasteRuns(transfer, baseStyle);
     if (runs !== null && runs.length > 0) {
+      this.flushDraftIfNeeded(paragraphId, editor, guard);
       await this.writerSessionService.replaceSelectionWithStyledRuns(
         paragraphId,
         selection.startOffset,
         selection.endOffset,
         runs,
+        guard,
       );
       return;
     }
 
     const image = await this.clipboardTool.readImage(event);
-    if (image !== null) {
+    if (image !== null && this.repository.document()?.id === guard.documentId &&
+        (editor.textContent ?? "") === guard.paragraphText) {
+      this.flushDraftIfNeeded(paragraphId, editor, guard);
       await this.writerSessionService.insertImageData(
         paragraphId,
         image.mediaType,
         image.data,
+        "",
+        guard,
       );
     }
+  }
+
+  private editGuard(paragraphId: string, editor: HTMLElement): WriterClipboardEditGuard | null {
+    const document = this.repository.document();
+    if (document === null || !document.paragraphs.some((paragraph) => paragraph.id === paragraphId)) {
+      return null;
+    }
+    return { documentId: document.id, paragraphText: editor.textContent ?? "" };
+  }
+
+  private flushDraftIfNeeded(
+    paragraphId: string,
+    editor: HTMLElement,
+    guard: WriterClipboardEditGuard,
+  ): void {
+    const paragraph = this.repository.document()?.paragraphs.find((item) => item.id === paragraphId);
+    if (paragraph?.plainText !== guard.paragraphText) {
+      // Capture synchronously and enqueue before the guarded clipboard edit.
+      void this.writerSessionService.commitParagraphFromEditor(paragraphId, editor);
+    }
+  }
+
+  private selectionPayload(selection: WriterSelectionView, editor: HTMLElement): ClipboardWriteModel | null {
+    const liveText = editor.textContent ?? "";
+    const paragraph = this.repository.document()?.paragraphs.find((item) => item.id === selection.paragraphId);
+    const chars = Array.from(liveText);
+    if (selection.startOffset < 0 || selection.endOffset > chars.length ||
+        selection.startOffset >= selection.endOffset) {
+      return null;
+    }
+    if (paragraph?.plainText === liveText) {
+      const fragment = this.fragmentFromSelection(selection);
+      return fragment === null ? null : this.toWritePayload(fragment);
+    }
+    // Clipboard events are synchronous. Do not fabricate rich styles from
+    // an older canonical snapshot; copy the exact visible selection instead.
+    return {
+      plainText: chars.slice(selection.startOffset, selection.endOffset).join(""),
+      html: "",
+      internalFragment: "",
+    };
   }
 
   private fragmentFromSelection(

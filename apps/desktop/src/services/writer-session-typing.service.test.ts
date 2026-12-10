@@ -246,6 +246,54 @@ describe("WriterSessionService live typing synchronization", () => {
     expect(repository.selection()).toEqual({ paragraphId: "p1", startOffset: 1, endOffset: 2, direction: "backward" });
   });
 
+  it.each([false, true])("guards a clipboard edit behind a pending draft flush (write fails=%s)", async (failWrite) => {
+    const repository = new WriterSessionRepository();
+    repository.setNewDocument(document(0, "AB"));
+    const editor = { dataset: { writerParagraphId: "p1" } } as unknown as HTMLElement;
+    const replaceParagraphText = failWrite
+      ? vi.fn().mockRejectedValue(new Error("write failed"))
+      : vi.fn().mockResolvedValue(document(1, "A🙂çB"));
+    const replaceRangeWithStyledRuns = vi.fn().mockResolvedValue(document(2, "AB"));
+    const service = new WriterSessionService(
+      repository, { replaceParagraphText, replaceRangeWithStyledRuns } as never, new TextOffsetTool(),
+      { plainText: vi.fn().mockReturnValue("A🙂çB"), readParagraphSelection: vi.fn().mockReturnValue(null) } as never,
+      {} as never, {} as never, {} as never,
+      { pageLayout: vi.fn().mockReturnValue(null), resolveDocumentFonts: vi.fn().mockReturnValue([]) } as never,
+      {} as never,
+    );
+    const flush = service.commitParagraphFromEditor("p1", editor);
+    const cut = service.replaceSelectionWithStyledRuns("p1", 1, 3, [],
+      { documentId: "writer-typing-test", paragraphText: "A🙂çB" });
+    await Promise.all([flush, cut]);
+    if (failWrite) {
+      expect(replaceRangeWithStyledRuns).not.toHaveBeenCalled();
+      expect(repository.document()?.revision).toBe(0);
+      expect(repository.status()).toBe("error");
+    } else {
+      expect(replaceRangeWithStyledRuns).toHaveBeenCalledWith("writer-typing-test", "p1", 1, 3, [], 1);
+      expect(repository.document()?.revision).toBe(2);
+      expect(repository.selection()).toEqual({ paragraphId: "p1", startOffset: 1, endOffset: 1 });
+    }
+  });
+
+  it("does not apply clipboard edits to another document with the same paragraph ID", async () => {
+    const repository = new WriterSessionRepository();
+    repository.setNewDocument(document(0, "AB"));
+    const replaceRangeWithStyledRuns = vi.fn();
+    const insertImageData = vi.fn();
+    const service = new WriterSessionService(
+      repository, { replaceRangeWithStyledRuns, insertImageData } as never, new TextOffsetTool(),
+      {} as never, {} as never, {} as never, {} as never, {} as never, {} as never,
+    );
+    const guard = { documentId: "writer-typing-test", paragraphText: "AB" };
+    const cut = service.replaceSelectionWithStyledRuns("p1", 0, 1, [], guard);
+    const image = service.insertImageData("p1", "image/png", [1], "", guard);
+    repository.setNewDocument({ ...document(0, "AB"), id: "other-document" });
+    await Promise.all([cut, image]);
+    expect(replaceRangeWithStyledRuns).not.toHaveBeenCalled();
+    expect(insertImageData).not.toHaveBeenCalled();
+  });
+
   it("does not apply queued history to a different document", async () => {
     const repository = new WriterSessionRepository();
     repository.setNewDocument(document(0, "a"));

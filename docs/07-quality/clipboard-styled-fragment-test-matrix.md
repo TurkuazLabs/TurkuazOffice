@@ -1,4 +1,4 @@
-# 📄 Dosya Yolu: E:/Projects/TurkuazOffice/docs/07-quality/clipboard-styled-fragment-test-matrix.md
+# 📄 Dosya Yolu: REPO_ROOT/docs/07-quality/clipboard-styled-fragment-test-matrix.md
 # 📌 Amac: Clipboard styled-fragment canonical mutation acceptance senaryolarini tanimlar
 # 📌 Modul - FileType: Docs - Markdown
 # Version: 0.2.0
@@ -35,6 +35,11 @@ Bu matrix atomic canonical mutation dilimini kapsar. OS clipboard event, sanitiz
 | Cut | Clipboard representationlari yazilir ve secim bos fragment ile tek undo adiminda silinir |
 | Read-only belge | Cut/paste canonical mutation yapmaz |
 | Paste/cut sonrasi selection | Caret eklenen fragment sonuna collapse olur |
+| Canonical snapshot gerisinde kalan DOM | Copy/cut gorunen Unicode text'i plain text olarak yazar; eski run stilleri uydurulmaz |
+| Cut clipboard yazma hatasi | Browser default cut engellenir; canonical delete uygulanmaz |
+| Cut/paste kuyrugu | Draft once commit edilir; belge kimligi ve kaynak metin uyusmazsa mutation reddedilir |
+| Image paste async okuma | Belge veya kaynak text degisirse image eski hedefe uygulanmaz |
+| Acik sinir | IPC sirasinda yeni typing, remount ve gercek Windows clipboard kabul testleri; cross-paragraph selection ve multiline paste yapisi henuz tamamlanmadi |
 
 | Cok satirli plain text/HTML paste | M1 paragraph-local sinirinda satir sonlari tek bosluga normalize edilir |
 

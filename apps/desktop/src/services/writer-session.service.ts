@@ -30,6 +30,7 @@ import type {
   DesktopErrorView,
   WriterCharacterStylePatchView,
   WriterCharacterStyleView,
+  WriterClipboardEditGuard,
   WriterDocumentView,
   WriterFormatStateView,
   WriterParagraphView,
@@ -736,12 +737,17 @@ export class WriterSessionService {
     mediaType: string,
     data: readonly number[],
     altText = "",
+    guard?: WriterClipboardEditGuard,
   ): Promise<void> {
     if (this.isReadOnly()) {
       return Promise.resolve();
     }
     return this.enqueue(async () => {
-      const document = this.requireDocument();
+      const document = this.repository.document();
+      if (document === null || this.isReadOnly() ||
+          (guard !== undefined && !this.matchesClipboardGuard(document, afterParagraphId, guard))) {
+        return;
+      }
       const changed = await this.run(() =>
         this.writerTool.insertImageData(
           document.id,
@@ -978,26 +984,37 @@ export class WriterSessionService {
     startOffset: number,
     endOffset: number,
     runs: readonly WriterStyledRunInputView[],
+    guard?: WriterClipboardEditGuard,
   ): Promise<void> {
     if (this.isReadOnly()) {
       return Promise.resolve();
     }
 
+    const expectedDocumentId = this.repository.document()?.id;
     const insertedLength = runs.reduce(
       (total, run) => total + this.textOffsetTool.logicalLength(run.text),
       0,
     );
 
     return this.enqueue(async () => {
-      const currentDocument = this.requireDocument();
-      const changed = await this.run(() =>
-        this.writerTool.replaceRangeWithStyledRuns(
-          currentDocument.id,
-          paragraphId,
-          startOffset,
-          endOffset,
-          runs,
-        ),
+      const currentDocument = this.repository.document();
+      if (currentDocument === null || currentDocument.id !== expectedDocumentId || this.isReadOnly() ||
+          (guard !== undefined && !this.matchesClipboardGuard(currentDocument, paragraphId, guard))) {
+        return;
+      }
+      const paragraph = currentDocument.paragraphs.find((item) => item.id === paragraphId);
+      if (paragraph === undefined || startOffset < 0 || endOffset < startOffset ||
+          endOffset > this.textOffsetTool.logicalLength(paragraph.plainText)) {
+        this.repository.setError(ERROR_CODES.unknown);
+        return;
+      }
+      const changed = await this.run(() => guard === undefined
+        ? this.writerTool.replaceRangeWithStyledRuns(
+            currentDocument.id, paragraphId, startOffset, endOffset, runs,
+          )
+        : this.writerTool.replaceRangeWithStyledRuns(
+            currentDocument.id, paragraphId, startOffset, endOffset, runs, currentDocument.revision,
+          ),
       );
       if (changed) {
         const caretOffset = startOffset + insertedLength;
@@ -1009,6 +1026,19 @@ export class WriterSessionService {
       }
       this.repository.setTypingStyle(null);
     });
+  }
+
+  private matchesClipboardGuard(
+    document: WriterDocumentView,
+    paragraphId: string,
+    guard: WriterClipboardEditGuard,
+  ): boolean {
+    if (document.id !== guard.documentId ||
+        document.paragraphs.find((item) => item.id === paragraphId)?.plainText !== guard.paragraphText) {
+      this.repository.setError(ERROR_CODES.unknown);
+      return false;
+    }
+    return true;
   }
 
   public insertionStyle(
