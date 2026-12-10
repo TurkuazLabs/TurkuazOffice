@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.13
+Version: 0.2.14
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -81,3 +81,7 @@ Bagimli Oldugu Katman: Test
 
 - Native typing, invalid split, valid split, undo and existing snapshot restore; journal head matches successful revisions and stays unchanged on rejected command. New document resets journal; oversized insertion remains successful and falls back to canonical snapshot.
 - Default constructor unchanged; no runtime durability or crash recovery improvement until generation publication and lifecycle acceptance.
+
+## Persistent live segment (acceptance-only)
+
+- Explicit new segment, actual typing and split, drop desktop service without autosave, reopen both published revisions using expected heads. Verify paragraph equality and revision. Existing segment reuse fails closed without losing the new edit; ordinary snapshot fallback succeeds. No startup discovery or real process-kill/power-loss proof.

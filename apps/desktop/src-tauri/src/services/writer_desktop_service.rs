@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/services/writer_desktop_service.rs
 // # 📌 Amac: Desktop Writer requestlerini canonical Writer command, storage ve recovery servislerine cevirir
 // # 📌 Modul - FileType: Service - Rust
-// # Version: 0.2.1
+// # Version: 0.2.2
 // # Aciklama: Edit, local TKO Open/Save ve autosave recovery akislarini domain Controller uzerinden koordine eder
 // Bagimli Oldugu Katman: Service -> Controller -> Service -> Repo -> Tool
 
@@ -53,6 +53,7 @@ pub struct WriterDesktopService {
     recent_files_service: RecentFilesService,
     startup_file_service: StartupFileService,
     recovery_journal_enabled: bool,
+    persistent_journal_root: Option<PathBuf>,
     live_recovery_journal: Option<LiveWriterJournal>,
 }
 
@@ -114,6 +115,7 @@ impl WriterDesktopService {
             )),
             startup_file_service,
             recovery_journal_enabled: false,
+            persistent_journal_root: None,
             live_recovery_journal: None,
         }
     }
@@ -122,6 +124,15 @@ impl WriterDesktopService {
     // desktop constructor keeps the existing snapshot-only behavior.
     pub fn with_recovery_journal(mut self) -> Self {
         self.recovery_journal_enabled = true;
+        self
+    }
+
+    // Acceptance-only: root must be a new directory under an existing
+    // caller-owned parent. One segment per opt-in; no automatic reuse,
+    // startup discovery or deletion of persistent recovery data.
+    pub fn with_persistent_recovery_journal(mut self, root: PathBuf) -> Self {
+        self.recovery_journal_enabled = true;
+        self.persistent_journal_root = Some(root);
         self
     }
 
@@ -157,14 +168,17 @@ impl WriterDesktopService {
         self.live_recovery_journal = self
             .live_recovery_journal
             .take()
-            .or_else(|| LiveWriterJournal::begin(&before).ok())
+            .or_else(|| match &self.persistent_journal_root {
+                Some(root) => LiveWriterJournal::begin_persistent(&before, root).ok(),
+                None => LiveWriterJournal::begin(&before).ok(),
+            })
             .and_then(|mut journal| {
                 journal.record(&before, &after).ok()?;
                 Some(journal)
             });
         // Unsupported or failed recording leaves the acknowledged edit intact.
-        // The next edit can start from a fresh checkpoint; autosave always
-        // retains the canonical snapshot fallback.
+        // Memory-only mode may reseed; persistent mode never reuses an
+        // existing directory. Autosave retains the canonical fallback.
         Ok(view)
     }
 
@@ -987,9 +1001,7 @@ impl WriterDesktopService {
             .ensure_writable(document_id)
             .map_err(DesktopErrorDto::from)?;
         self.edit_with_recovery_journal(document_id, |controller| {
-            controller
-                .undo(document_id)
-                .map_err(DesktopErrorDto::from)
+            controller.undo(document_id).map_err(DesktopErrorDto::from)
         })
     }
 
@@ -998,9 +1010,7 @@ impl WriterDesktopService {
             .ensure_writable(document_id)
             .map_err(DesktopErrorDto::from)?;
         self.edit_with_recovery_journal(document_id, |controller| {
-            controller
-                .redo(document_id)
-                .map_err(DesktopErrorDto::from)
+            controller.redo(document_id).map_err(DesktopErrorDto::from)
         })
     }
 

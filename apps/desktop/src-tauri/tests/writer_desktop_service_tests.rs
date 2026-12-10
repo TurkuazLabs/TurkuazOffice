@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/tests/writer_desktop_service_tests.rs
 // # 📌 Amac: Desktop Writer Service input-to-domain command koprusunu regression testleriyle dogrular
 // # 📌 Modul - FileType: Test - Rust
-// # Version: 0.2.4
+// # Version: 0.2.5
 // # Aciklama: Editor commandlari ile local TKO save/open ve error contractlarini Tauri runtime olmadan test eder
 // Bagimli Oldugu Katman: Service
 
@@ -50,7 +50,8 @@ fn replace_split_merge_and_undo_flow_is_stable() {
 #[test]
 fn opt_in_live_journal_tracks_native_edits_and_keeps_snapshot_fallback() {
     let root = temp_file_stem("live-recovery-journal");
-    let mut service = WriterDesktopService::with_recovery_root(root.clone()).with_recovery_journal();
+    let mut service =
+        WriterDesktopService::with_recovery_root(root.clone()).with_recovery_journal();
     let initial = service.create_document();
     assert!(service.recovery_journal_head().is_none());
     let paragraph = initial.paragraphs[0].id.clone();
@@ -59,13 +60,20 @@ fn opt_in_live_journal_tracks_native_edits_and_keeps_snapshot_fallback() {
         .expect("edit");
     let head = service.recovery_journal_head().expect("recorded edit");
     assert_eq!(head.revision, edited.revision);
-    assert!(service.split_paragraph(&edited.id, &paragraph, 999).is_err());
+    assert!(
+        service
+            .split_paragraph(&edited.id, &paragraph, 999)
+            .is_err()
+    );
     assert_eq!(service.recovery_journal_head(), Some(head));
     let split = service
         .split_paragraph(&edited.id, &paragraph, 2)
         .expect("split");
     assert_eq!(
-        service.recovery_journal_head().expect("split head").revision,
+        service
+            .recovery_journal_head()
+            .expect("split head")
+            .revision,
         split.revision
     );
     let undone = service.undo(&split.id).expect("undo");
@@ -96,6 +104,57 @@ fn opt_in_live_journal_tracks_native_edits_and_keeps_snapshot_fallback() {
         .expect("fallback restore");
     assert_eq!(restored.plain_text, large.plain_text);
     let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn persistent_live_journal_reopens_without_autosave_and_preserves_failed_edit_fallback() {
+    use turkuaz_office_desktop_lib::services::writer_recovery_journal_service::LiveWriterJournal;
+
+    let root = temp_file_stem("persistent-live-journal");
+    std::fs::create_dir_all(&root).expect("root");
+    let segment = root.join("segment");
+    let snapshots = root.join("snapshots");
+    let mut service = WriterDesktopService::with_recovery_root(snapshots.clone())
+        .with_persistent_recovery_journal(segment.clone());
+    let initial = service.create_document();
+    let paragraph = initial.paragraphs[0].id.clone();
+    let edited = service
+        .replace_paragraph_text(&initial.id, &paragraph, "A🙂çB")
+        .expect("edit");
+    let first = service.recovery_journal_head().expect("first head");
+    let split = service
+        .split_paragraph(&edited.id, &paragraph, 2)
+        .expect("split");
+    let head = service.recovery_journal_head().expect("split head");
+    assert_eq!(head.revision, split.revision);
+    assert!(!snapshots.exists());
+    drop(service);
+    let recovered = LiveWriterJournal::reopen_generation(&segment, &head).expect("reopen journal");
+    let view = turkuaz_office_writer::WriterDocumentView::from(recovered);
+    assert_eq!(view.paragraphs, split.paragraphs);
+    assert_eq!(view.revision, split.revision);
+    let previous = LiveWriterJournal::reopen_generation(&segment, &first).expect("prior head");
+    assert_eq!(previous.revision, edited.revision);
+
+    // Reusing the same persistent path must not overwrite the old segment.
+    let mut service = WriterDesktopService::with_recovery_root(snapshots)
+        .with_persistent_recovery_journal(segment.clone());
+    let initial = service.create_document();
+    let changed = service
+        .replace_paragraph_text(&initial.id, &initial.paragraphs[0].id, "Fallback")
+        .expect("edit survives journal creation failure");
+    assert!(service.recovery_journal_head().is_none());
+    assert_eq!(
+        LiveWriterJournal::reopen_generation(&segment, &head)
+            .expect("old generation still valid")
+            .revision,
+        split.revision
+    );
+    service
+        .create_recovery_snapshot(&changed.id, None, 0)
+        .expect("normal recovery remains available");
+    drop(service);
+    std::fs::remove_dir_all(root).expect("cleanup");
 }
 
 #[test]

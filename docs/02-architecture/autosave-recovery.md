@@ -2,7 +2,7 @@
 📄 Dosya Yolu: REPO_ROOT/docs/02-architecture/autosave-recovery.md
 📌 Amac: Autosave, crash recovery ve session restore davranislarini tanimlar
 📌 Modul - FileType: Docs - Markdown
-Version: 0.2.13
+Version: 0.2.14
 Aciklama: Kayip veri riskini azaltan recovery state machine ve retention sinirini tanimlar
 
 Bagimli Oldugu Katman: Documentation
@@ -101,3 +101,8 @@ Session restore, acik tab listesi ve unsaved state referanslarini tutabilir; bel
 
 - `with_recovery_journal` enables a single in-memory journal for native desktop mutations. Successful command/batch/undo/redo transitions record canonical before/after; failed commands leave the journal unchanged. Failed/unsupported journal append clears the bridge, never rejects an acknowledged edit. Next edit can seed a new checkpoint. Create/open/import/reload/restore/successful Save reset the bridge.
 - Autosave verifies replay equals the canonical document before using it for the existing TKO snapshot; otherwise the canonical snapshot fallback remains. Default desktop behavior is unchanged. This is not per-edit durable publication or restart journal discovery. No new journal files are created by the bridge.
+
+## Persistent live segment (P0.34, acceptance-only)
+
+- `with_persistent_recovery_journal` explicitly selects a new directory under an existing caller-owned parent. Exclusive directory creation prevents reusing or overwriting an existing segment. The immutable TKO checkpoint is written and read back before the base generation is published. Each supported edit publishes a locked journal generation and receipt, then reopens and checks exact canonical equality before advancing the in-memory head.
+- Reopen requires explicit segment path and independently retained expected head. A failed write/replay leaves the acknowledged edit and ordinary snapshot fallback intact. Previous generations remain available; no automatic retry into an existing directory, segment rotation, startup discovery, source-path binding or cleanup. Opt-in acceptance only; default desktop behavior is unchanged. Directory durability after power loss is not proven.

@@ -1,9 +1,11 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/services/writer_recovery_journal_service.rs
 // # 📌 Amac: Writer canonical revizyonlarini recovery journal ile deterministik yeniden yukler
 // # 📌 Modul - FileType: Service - Rust
-// # Version: 0.1.4
-// # Aciklama: Sinirli TKO postimage replay; canli editor entegrasyonu henuz yoktur
+// # Version: 0.1.5
+// # Aciklama: Sinirli TKO replay ve opt-in kalici journal segmenti
 // Bagimli Oldugu Katman: Service -> Tool -> Config
+
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use turkuaz_office_writer::services::tko_package_types::ParagraphDtoV1;
@@ -12,8 +14,10 @@ use turkuaz_office_writer::{Block, Paragraph, TkoPackageService, WriterDocument}
 
 use crate::config::constants::{
     MAX_RECOVERY_JOURNAL_PAYLOAD_BYTES, RECOVERY_JOURNAL_BLOCK_PREFIX,
-    RECOVERY_JOURNAL_PARAGRAPH_PREFIX, RECOVERY_JOURNAL_RUN_TEXT_PREFIX,
+    RECOVERY_JOURNAL_CHECKPOINT_FILE, RECOVERY_JOURNAL_PARAGRAPH_PREFIX,
+    RECOVERY_JOURNAL_RUN_TEXT_PREFIX,
 };
+use crate::tools::local_file_tool::LocalFileTool;
 use crate::tools::recovery_journal_tool::{
     JournalAnchor, JournalError, JournalHead, RecoveryJournal,
 };
@@ -50,11 +54,12 @@ struct ParagraphSplice {
     inserted: Vec<ParagraphDtoV1>,
 }
 
-// Bounded in-memory bridge for an explicitly enabled desktop session.
-// No disk generation is published by this bridge.
+// Bounded bridge for an explicitly enabled desktop session. A persistent
+// segment owns a new directory and never overwrites a previous checkpoint.
 pub struct LiveWriterJournal {
     checkpoint: Vec<u8>,
     journal: RecoveryJournal,
+    persistent_root: Option<PathBuf>,
 }
 
 impl LiveWriterJournal {
@@ -62,7 +67,42 @@ impl LiveWriterJournal {
         let checkpoint = TkoPackageService::serialize(document, env!("CARGO_PKG_VERSION"))
             .map_err(|_| JournalError::InvalidFormat)?;
         let journal = WriterRecoveryJournalService::from_checkpoint(&checkpoint)?;
-        Ok(Self { checkpoint, journal })
+        Ok(Self {
+            checkpoint,
+            journal,
+            persistent_root: None,
+        })
+    }
+
+    pub fn begin_persistent(document: &WriterDocument, root: &Path) -> Result<Self, JournalError> {
+        let mut live = Self::begin(document)?;
+        // Exclusive directory creation: an existing segment is never reused.
+        std::fs::create_dir(root).map_err(|_| JournalError::WriteFailed)?;
+        let path = root.join(RECOVERY_JOURNAL_CHECKPOINT_FILE);
+        LocalFileTool::write_safe_replace(&path, &live.checkpoint)
+            .map_err(|_| JournalError::WriteFailed)?;
+        let bytes = LocalFileTool::read(&path, TkoPackageService::MAX_PACKAGE_BYTES)
+            .map_err(|_| JournalError::ReadFailed)?;
+        if bytes != live.checkpoint {
+            return Err(JournalError::InvalidAnchor);
+        }
+        live.journal.publish_generation(root)?;
+        live.persistent_root = Some(root.to_path_buf());
+        Ok(live)
+    }
+
+    pub fn reopen_generation(
+        root: &Path,
+        expected: &JournalHead,
+    ) -> Result<WriterDocument, JournalError> {
+        let checkpoint = LocalFileTool::read(
+            &root.join(RECOVERY_JOURNAL_CHECKPOINT_FILE),
+            TkoPackageService::MAX_PACKAGE_BYTES,
+        )
+        .map_err(|_| JournalError::ReadFailed)?;
+        let base = WriterRecoveryJournalService::from_checkpoint(&checkpoint)?;
+        let journal = RecoveryJournal::load_generation(root, base.anchor(), expected.revision)?;
+        WriterRecoveryJournalService::replay(&journal, &checkpoint, expected)
     }
 
     pub fn record(
@@ -70,12 +110,20 @@ impl LiveWriterJournal {
         before: &WriterDocument,
         after: &WriterDocument,
     ) -> Result<(), JournalError> {
-        WriterRecoveryJournalService::append_revision(
-            &mut self.journal,
+        let mut candidate = self.journal.clone();
+        let head = WriterRecoveryJournalService::append_revision(
+            &mut candidate,
             &self.checkpoint,
             before,
             after,
         )?;
+        if let Some(root) = &self.persistent_root {
+            candidate.publish_generation(root)?;
+            if Self::reopen_generation(root, &head)? != *after {
+                return Err(JournalError::InvalidFormat);
+            }
+        }
+        self.journal = candidate;
         Ok(())
     }
 
