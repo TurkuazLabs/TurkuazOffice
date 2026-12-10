@@ -1,11 +1,12 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src-tauri/src/services/writer_recovery_service.rs
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/services/writer_recovery_service.rs
 // # 📌 Amac: Writer autosave recovery snapshot, retention, restore, compare ve discard is kurallarini yonetir
 // # 📌 Modul - FileType: Service - Rust
-// # Version: 0.2.0
+// # Version: 0.2.1
 // # Aciklama: Explicit Save'i degistirmeden TKO snapshot + YAML metadata recovery hattini koordine eder
 // Bagimli Oldugu Katman: Service -> Tool
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use turkuaz_office_writer::{TkoPackageService, WriterDocument};
@@ -71,6 +72,10 @@ impl From<RecoveryMetadataError> for WriterRecoveryError {
     }
 }
 
+// Distinct snapshots may share a millisecond and revision, even across
+// separate document sessions in the same process.
+static RECOVERY_SNAPSHOT_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
 pub struct WriterRecoveryService {
     root: PathBuf,
 }
@@ -91,8 +96,9 @@ impl WriterRecoveryService {
         }
         LocalFileTool::create_directory_all(&self.root)?;
         let created_at_unix_ms = Self::now_unix_ms()?;
+        let sequence = RECOVERY_SNAPSHOT_SEQUENCE.fetch_add(1, Ordering::Relaxed);
         let snapshot_id = format!(
-            "{created_at_unix_ms}-{}-{}",
+            "{created_at_unix_ms}-{}-{}-{sequence}",
             std::process::id(),
             document.revision
         );
@@ -136,7 +142,9 @@ impl WriterRecoveryService {
 
     pub fn list_snapshots(&self) -> Result<Vec<RecoverySnapshot>, WriterRecoveryError> {
         let mut snapshots = self.read_snapshots()?;
-        snapshots.sort_by_key(|snapshot| std::cmp::Reverse(snapshot.created_at_unix_ms));
+        snapshots.sort_by_key(|snapshot| {
+            std::cmp::Reverse((snapshot.created_at_unix_ms, snapshot.recovery_revision))
+        });
         let now_ms = Self::now_unix_ms()?;
         let max_age_ms = RECOVERY_MAX_AGE_SECONDS.saturating_mul(1_000);
         let mut document_counts = std::collections::HashMap::<String, usize>::new();

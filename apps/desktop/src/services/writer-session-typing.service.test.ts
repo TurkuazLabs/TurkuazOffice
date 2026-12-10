@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/services/writer-session-typing.service.test.ts
 // # 📌 Amac: Writer canli yazim sirasinda canonical revision ve dirty durumunu dogrular
 // # 📌 Modul - FileType: Test - TypeScript
-// Version: 0.2.6
+// Version: 0.2.7
 // Aciklama: Her basarili native commit kaydedilir; sonraki hata dirty durumunu silmez
 // Bagimli Oldugu Katman: Service -> Repo -> Tool
 
@@ -501,7 +501,10 @@ describe("WriterSessionService live typing synchronization", () => {
       return { paragraphId: "p1", text: "aç🙂" };
     }).mockReturnValue(null);
     const unregister = service.registerRecoveryDraftFlusher(editor, flush);
-    await Promise.all([service.autosaveRecovery(), service.autosaveRecovery()]);
+    const firstTick = service.autosaveRecovery();
+    const secondTick = service.autosaveRecovery();
+    expect(secondTick).toBe(firstTick);
+    await Promise.all([firstTick, secondTick]);
     expect(replaceParagraphText).toHaveBeenCalledExactlyOnceWith("writer-typing-test", "p1", "aç🙂", null, "word-group");
     if (failWrite) {
       expect(createRecoverySnapshot).not.toHaveBeenCalled();
@@ -512,9 +515,51 @@ describe("WriterSessionService live typing synchronization", () => {
       expect(repository.recoveryRevision()).toBe(1);
       expect(repository.recoveryErrorCode()).toBeNull();
     }
+    expect(flush).toHaveBeenCalledTimes(1);
+    await service.autosaveRecovery();
+    expect(flush).toHaveBeenCalledTimes(2);
     unregister();
     await service.autosaveRecovery();
     expect(flush).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([false, true])("coalesces slow recovery ticks and permits the next revision after failure=%s", async (failSnapshot) => {
+    const repository = new WriterSessionRepository();
+    repository.setNewDocument(document(0, "a"));
+    repository.setDocument(document(1, "ab"));
+    const snapshot = (revision: number) => ({
+      snapshotId: "snapshot-" + revision, documentId: "writer-typing-test", title: "Typing",
+      sourcePath: null, persistedRevision: 0, recoveryRevision: revision, createdAtUnixMs: 1,
+    });
+    let resolveFirst!: (value: ReturnType<typeof snapshot>) => void;
+    let rejectFirst!: (reason: Error) => void;
+    const pending = new Promise<ReturnType<typeof snapshot>>((resolve, reject) => {
+      resolveFirst = resolve;
+      rejectFirst = reject;
+    });
+    const createRecoverySnapshot = vi.fn().mockReturnValueOnce(pending).mockResolvedValueOnce(snapshot(2));
+    const service = new WriterSessionService(
+      repository, { createRecoverySnapshot } as never, new TextOffsetTool(),
+      {} as never, {} as never, {} as never, {} as never, {} as never, {} as never,
+    );
+    const first = service.autosaveRecovery();
+    await vi.waitFor(() => expect(createRecoverySnapshot).toHaveBeenCalledTimes(1));
+    for (let index = 0; index < 20; index += 1) {
+      expect(service.autosaveRecovery()).toBe(first);
+    }
+    if (failSnapshot) {
+      rejectFirst(new Error("snapshot failed"));
+    } else {
+      resolveFirst(snapshot(1));
+    }
+    await first;
+    expect(createRecoverySnapshot).toHaveBeenCalledTimes(1);
+    expect(repository.recoveryRevision()).toBe(failSnapshot ? null : 1);
+    repository.setDocument(document(2, "abc"));
+    await service.autosaveRecovery();
+    expect(createRecoverySnapshot).toHaveBeenCalledTimes(2);
+    expect(repository.recoveryRevision()).toBe(2);
+    expect(repository.recoveryErrorCode()).toBeNull();
   });
 
   it.each([false, true])("checks autosave after the first queued edit (write fails=%s)", async (failWrite) => {

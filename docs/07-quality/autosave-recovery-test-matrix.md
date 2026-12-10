@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.1
+Version: 0.2.2
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -19,6 +19,7 @@ Bagimli Oldugu Katman: Test
 - Explicit Save ayni document_id recovery snapshotlarini temizler.
 - Invalid snapshot id path traversal olarak kullanilamaz.
 - Retention document basina snapshot sayisini ve yas limitini uygular.
+- Ayni process icindeki farkli belge session'larinin ayni revision snapshot'lari ayri ID ile listelenir ve restore edilir.
 
 ## Frontend
 
@@ -29,12 +30,14 @@ Bagimli Oldugu Katman: Test
 - Autosave yalniz dirty document icin ve ayni revision tekrar yazilmayacak sekilde calisir.
 - Autosave failure aktif belgeyi kapatmaz; recovery error status olarak kalir.
 - Ilk native edit beklerken tetiklenen autosave, mutation queue sonrasi dirty/revision kontrolu yapar.
-- Basarisiz ilk edit snapshot uretmez; ayni revision icin kuyruktaki iki tick tek snapshot uretir.
+- Basarisiz ilk edit snapshot uretmez; ayni revision icin iki tick tek snapshot uretir.
+- Yavas snapshot sirasinda 20 ek tick ayni promise'i paylasir; basari/hata sonrasi yeni revision sonraki tick'te yazilir.
 - Belge degisirse onceki tick yeni belgeye uygulanmaz.
 - Aktif mounted editor pending debounce'u varsa autosave once ayni typing group ile normal commit kuyruguna alir; duplicate tick timer'i tekrar commit etmez.
 - Basarisiz draft commit recovery error olarak gorunur; varsa onceki dirty canonical revision snapshot'i korunur.
 - IME composition, pending split ve history sirasinda zorla DOM commit edilmez; unmount kayit temizligi test edilir.
 - Acik P0: IME tamamlanmamis metin, commit failure retry, interval oncesi process crash ve gercek Windows restart kabul testi.
+- 5 saniye interval buyuk belge CPU/IO/IPC gecikmesi ve retention tarihcesi icin gercek benchmark gerektirir; operation journal henuz yoktur.
 - Explicit New/Open discard karari sonrasi mevcut document recovery temizligi istenir.
 
 ## Runtime

@@ -2,7 +2,7 @@
 📄 Dosya Yolu: REPO_ROOT/docs/02-architecture/autosave-recovery.md
 📌 Amac: Autosave, crash recovery ve session restore davranislarini tanimlar
 📌 Modul - FileType: Docs - Markdown
-Version: 0.2.1
+Version: 0.2.2
 Aciklama: Kayip veri riskini azaltan recovery state machine ve retention sinirini tanimlar
 
 Bagimli Oldugu Katman: Documentation
@@ -45,7 +45,9 @@ Session restore, acik tab listesi ve unsaved state referanslarini tutabilir; bel
 
 ## M1 implementation baseline
 
-- Autosave interval: config uzerinden 30000 ms.
+- Autosave interval: config uzerinden 5000 ms (eski 30000 ms). Dirty ve yeni revision yoksa disk yazimi yapilmaz.
+- Tek in-flight recovery promise kullanilir; uzun suren snapshot sirasindaki interval tetikleri kuyrugu buyutmez. Sonraki tick yeni revision'i korur.
+- Snapshot ID timestamp, process ID, revision ve process-local sequence icerir; eski numeric ID'ler okunmaya devam eder.
 - Autosave explicit source `.tko` dosyasini overwrite etmez.
 - Snapshot content normal TKO v1 serializer kullanir.
 - Metadata ayri YAML sidecar olarak tutulur.
@@ -57,3 +59,5 @@ Session restore, acik tab listesi ve unsaved state referanslarini tutabilir; bel
 - Autosave aktif mounted editor'un gercek pending debounce'ini normal commit yoluyla kuyruga alir (typing group korunur); sonra canonical Rust snapshot alir.
 - IME composition veya pending structural mutation zorla flush edilmez. Basarisiz draft commit recovery error olarak raporlanir; disk snapshot yalniz acknowledged revision'i kapsar.
 - Interval oncesi crash ve tamamlanmamis IME icin kalici koruma henuz kanitlanmadi.
+- Tam paket serializer ve retention taramasi maliyeti buyuk belgelerde olculmelidir. 5 saniye interval bir durability SLA degildir.
+- Kalici operation journal bu asamada eklenmedi: revision chain, checksum, replay, compaction, explicit save ve crash consistency kontrati ayri kabul gerektirir.

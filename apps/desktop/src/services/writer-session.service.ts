@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/services/writer-session.service.ts
 // # 📌 Amac: Desktop Writer oturum, selection, typing-style ve typography is akisini koordine eder
 // # 📌 Modul - FileType: Service - TypeScript
-// # Version: 0.2.8
+// # Version: 0.2.9
 // # Aciklama: DOM, Repo, dialog, print, DOCX ve Tauri Tool uzerinden edit, import/export, Open/Save, preview, autosave recovery, dirty guard ve history kurallarini yurutur
 // Bagimli Oldugu Katman: Service -> Repo -> Tool
 
@@ -58,6 +58,7 @@ export class WriterSessionService {
   private readonly pendingEditorSplits = new WeakMap<HTMLElement, Promise<void>>();
   private readonly pendingRangeTyping = new WeakMap<HTMLElement, Promise<void>>();
   private pendingHistoryRequests = 0;
+  private recoveryInFlight: Promise<void> | null = null;
   private readonly recoveryDraftFlushers = new Map<HTMLElement, () => WriterRecoveryDraft | null>();
 
   public constructor(
@@ -109,7 +110,21 @@ export class WriterSessionService {
     };
   }
 
-  public async autosaveRecovery(): Promise<void> {
+  public autosaveRecovery(): Promise<void> {
+    if (this.recoveryInFlight !== null) {
+      return this.recoveryInFlight;
+    }
+    const operation = this.captureRecoverySnapshot();
+    const tracked = operation.finally(() => {
+      if (this.recoveryInFlight === tracked) {
+        this.recoveryInFlight = null;
+      }
+    });
+    this.recoveryInFlight = tracked;
+    return tracked;
+  }
+
+  private async captureRecoverySnapshot(): Promise<void> {
     const expectedDocumentId = this.repository.document()?.id;
     if (expectedDocumentId === undefined) {
       return;

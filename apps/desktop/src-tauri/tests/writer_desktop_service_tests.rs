@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/tests/writer_desktop_service_tests.rs
 // # 📌 Amac: Desktop Writer Service input-to-domain command koprusunu regression testleriyle dogrular
 // # 📌 Modul - FileType: Test - Rust
-// # Version: 0.2.0
+// # Version: 0.2.1
 // # Aciklama: Editor commandlari ile local TKO save/open ve error contractlarini Tauri runtime olmadan test eder
 // Bagimli Oldugu Katman: Service
 
@@ -605,6 +605,40 @@ fn recovery_snapshot_can_be_listed_restored_and_discarded() {
             .expect("list after discard")
             .is_empty()
     );
+    let _ = std::fs::remove_dir_all(recovery_root);
+}
+
+#[test]
+fn recovery_snapshots_from_distinct_sessions_do_not_share_identity() {
+    let recovery_root = temp_file_stem("recovery-distinct-sessions");
+    let mut first = WriterDesktopService::with_recovery_root(recovery_root.clone());
+    let mut second = WriterDesktopService::with_recovery_root(recovery_root.clone());
+    let first_document = first.create_document();
+    let second_document = second.create_document();
+    let first_document = first
+        .replace_paragraph_text(&first_document.id, &first_document.paragraphs[0].id, "First")
+        .expect("first edit");
+    let second_document = second
+        .replace_paragraph_text(&second_document.id, &second_document.paragraphs[0].id, "Second")
+        .expect("second edit");
+    assert_eq!(first_document.revision, second_document.revision);
+    let a = first
+        .create_recovery_snapshot(&first_document.id, None, 0)
+        .expect("first snapshot");
+    let b = second
+        .create_recovery_snapshot(&second_document.id, None, 0)
+        .expect("second snapshot");
+    assert_ne!(a.snapshot_id, b.snapshot_id);
+    let mut restarted = WriterDesktopService::with_recovery_root(recovery_root.clone());
+    assert_eq!(restarted.list_recovery_snapshots().expect("list").len(), 2);
+    let (restored_a, _) = restarted
+        .restore_recovery_snapshot(&a.snapshot_id)
+        .expect("first restore");
+    let (restored_b, _) = restarted
+        .restore_recovery_snapshot(&b.snapshot_id)
+        .expect("second restore");
+    assert_eq!(restored_a.plain_text, "First");
+    assert_eq!(restored_b.plain_text, "Second");
     let _ = std::fs::remove_dir_all(recovery_root);
 }
 
