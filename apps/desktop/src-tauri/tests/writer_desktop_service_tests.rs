@@ -211,7 +211,11 @@ fn cross_paragraph_replace_preserves_unicode_suffix_and_atomic_history() {
         seeded.revision,
     );
     assert!(rejected.is_err());
-    let unchanged = service.document(&seeded.id).expect("unchanged document");
+    // Query through the public no-op edit contract. Any unintended mutation
+    // would change the revision or the complete document text.
+    let unchanged = service
+        .replace_paragraph_text(&seeded.id, &paragraph_id, &seeded.paragraphs[0].plain_text)
+        .expect("unchanged document");
     assert_eq!(unchanged.plain_text, seeded.plain_text);
     assert_eq!(unchanged.revision, seeded.revision);
     let replaced = service
