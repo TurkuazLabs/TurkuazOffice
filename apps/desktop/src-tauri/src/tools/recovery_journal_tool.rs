@@ -1,10 +1,11 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/tools/recovery_journal_tool.rs
 // # 📌 Amac: Sinirli recovery journal kayitlarini deterministik hash zinciri ile dogrular
 // # 📌 Modul - FileType: Tool - Rust
-// # Version: 0.1.2
+// # Version: 0.1.3
 // # Aciklama: Local journal persistence ve validation; henuz runtime replay baglantisi yoktur
 // Bagimli Oldugu Katman: Tool -> Config
 
+use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -14,8 +15,8 @@ use turkuaz_office_writer::tools::tko_yaml_tool::TkoYamlTool;
 use crate::config::constants::{
     MAX_RECOVERY_JOURNAL_BYTES, MAX_RECOVERY_JOURNAL_DOCUMENT_ID_BYTES,
     MAX_RECOVERY_JOURNAL_PAYLOAD_BYTES, MAX_RECOVERY_JOURNAL_RECEIPT_BYTES,
-    MAX_RECOVERY_JOURNAL_RECORDS, RECOVERY_JOURNAL_DATA_SUFFIX,
-    RECOVERY_JOURNAL_GENERATION_PREFIX, RECOVERY_JOURNAL_RECEIPT_SUFFIX, RECOVERY_JOURNAL_VERSION,
+    MAX_RECOVERY_JOURNAL_RECORDS, RECOVERY_JOURNAL_DATA_SUFFIX, RECOVERY_JOURNAL_GENERATION_PREFIX,
+    RECOVERY_JOURNAL_LOCK_FILE, RECOVERY_JOURNAL_RECEIPT_SUFFIX, RECOVERY_JOURNAL_VERSION,
 };
 use crate::tools::local_file_tool::LocalFileTool;
 
@@ -69,6 +70,7 @@ pub enum JournalError {
     HeadMismatch,
     RevisionConflict,
     GenerationConflict,
+    Locked,
     LimitExceeded,
     InvalidFormat,
     ReadFailed,
@@ -229,10 +231,11 @@ impl RecoveryJournal {
         Ok(head)
     }
 
-    // The root is dedicated to one checkpoint anchor and must have a
-    // single writer. Publish an immutable data file, then its receipt.
+    // The root is dedicated to one checkpoint anchor. Hold an OS file
+    // lock for publication; the lock file remains in place after release.
     // A failed publication never replaces an older committed generation.
     pub fn publish_generation(&self, root: &Path) -> Result<JournalHead, JournalError> {
+        let _lock = Self::lock_generation_root(root)?;
         self.validate()?;
         let head = self.head();
         let (data_path, receipt_path) = Self::generation_paths(root, head.revision);
@@ -287,6 +290,47 @@ impl RecoveryJournal {
             return Err(JournalError::HeadMismatch);
         }
         Self::load_verified(&data_path, anchor, &receipt.head)
+    }
+
+    // Require two newer verified descendants before retiring a generation.
+    // This deliberately does not scan or delete unrelated or incomplete files.
+    pub fn retire_generation(
+        root: &Path,
+        anchor: &JournalAnchor,
+        obsolete_revision: u64,
+        fallback_revision: u64,
+        retained_head: &JournalHead,
+    ) -> Result<(), JournalError> {
+        let _lock = Self::lock_generation_root(root)?;
+        if obsolete_revision >= fallback_revision || fallback_revision >= retained_head.revision {
+            return Err(JournalError::RevisionConflict);
+        }
+        let obsolete = Self::load_generation(root, anchor, obsolete_revision)?;
+        let fallback = Self::load_generation(root, anchor, fallback_revision)?;
+        let retained = Self::load_generation(root, anchor, retained_head.revision)?;
+        retained.verify_head(retained_head)?;
+        if !fallback.records.starts_with(&obsolete.records)
+            || !retained.records.starts_with(&fallback.records)
+        {
+            return Err(JournalError::GenerationConflict);
+        }
+        let (data, receipt) = Self::generation_paths(root, obsolete_revision);
+        // Unpublish first. If removing data fails, it remains an orphan,
+        // not a published recovery candidate. Never touch the two survivors.
+        LocalFileTool::remove_file_if_exists(&receipt).map_err(|_| JournalError::WriteFailed)?;
+        LocalFileTool::remove_file_if_exists(&data).map_err(|_| JournalError::WriteFailed)
+    }
+
+    fn lock_generation_root(root: &Path) -> Result<File, JournalError> {
+        let lock = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(root.join(RECOVERY_JOURNAL_LOCK_FILE))
+            .map_err(|_| JournalError::WriteFailed)?;
+        lock.try_lock().map_err(|_| JournalError::Locked)?;
+        Ok(lock)
     }
 
     fn generation_paths(root: &Path, revision: u64) -> (PathBuf, PathBuf) {
@@ -473,6 +517,61 @@ mod tests {
         assert_eq!(
             RecoveryJournal::load_generation(&root, &anchor(), 10),
             Ok(first)
+        );
+        std::fs::remove_dir_all(root).expect("cleanup");
+    }
+
+    #[test]
+    fn publication_lock_and_retirement_preserve_two_verified_descendants() {
+        let root = std::env::temp_dir().join(format!(
+            "turkuaz-journal-retirement-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        std::fs::create_dir(&root).expect("root");
+        let first = sample();
+        let lock = RecoveryJournal::lock_generation_root(&root).expect("lock");
+        assert_eq!(first.publish_generation(&root), Err(JournalError::Locked));
+        drop(lock);
+        first.publish_generation(&root).expect("first");
+        let mut second = first.clone();
+        second.append("next".to_owned()).expect("append");
+        second.publish_generation(&root).expect("second");
+        let mut third = second.clone();
+        third.append("last".to_owned()).expect("append");
+        let head = third.publish_generation(&root).expect("third");
+        let mut wrong = head.clone();
+        wrong.sha256 = "b".repeat(64);
+        assert_eq!(
+            RecoveryJournal::retire_generation(&root, &anchor(), 10, 11, &wrong),
+            Err(JournalError::HeadMismatch)
+        );
+        let lock = RecoveryJournal::lock_generation_root(&root).expect("lock");
+        assert_eq!(
+            RecoveryJournal::retire_generation(&root, &anchor(), 10, 11, &head),
+            Err(JournalError::Locked)
+        );
+        drop(lock);
+        assert_eq!(
+            RecoveryJournal::load_generation(&root, &anchor(), 10),
+            Ok(first)
+        );
+        RecoveryJournal::retire_generation(&root, &anchor(), 10, 11, &head)
+            .expect("retire obsolete");
+        assert_eq!(
+            RecoveryJournal::load_generation(&root, &anchor(), 10),
+            Err(JournalError::ReadFailed)
+        );
+        assert_eq!(
+            RecoveryJournal::load_generation(&root, &anchor(), 11),
+            Ok(second)
+        );
+        assert_eq!(
+            RecoveryJournal::load_generation(&root, &anchor(), 12),
+            Ok(third)
         );
         std::fs::remove_dir_all(root).expect("cleanup");
     }

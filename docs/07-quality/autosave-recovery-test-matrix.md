@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.7
+Version: 0.2.8
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -57,4 +57,5 @@ Bagimli Oldugu Katman: Test
 - Independent expected head rejects a structurally valid truncated prefix, wrong revision or newer unexpected head. Checked append rejects stale revision without mutation.
 - Verified persist returns receipt after read-back; reload compares the supplied independent receipt.
 - Generation publication: missing receipt rejects data-only generation; exact retry completes; conflicting revision is rejected; rollback of data or corrupted receipt fails; previous generation remains readable.
-- Live editing integration, single-writer lock, generation cleanup and process crash acceptance remain open.
+- OS lock rejects concurrent generation publication/retirement; closing the handle allows retry. Retirement rejects wrong expected head and preserves two verified newer descendants.
+- Live editing integration, automatic generation cleanup and process crash acceptance remain open.
