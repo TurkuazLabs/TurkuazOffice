@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src-tauri/tests/writer_desktop_service_tests.rs
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/tests/writer_desktop_service_tests.rs
 // # 📌 Amac: Desktop Writer Service input-to-domain command koprusunu regression testleriyle dogrular
 // # 📌 Modul - FileType: Test - Rust
 // # Version: 0.2.0
@@ -45,6 +45,36 @@ fn replace_split_merge_and_undo_flow_is_stable() {
 
     let document = service.redo(&document.id).expect("redo should succeed");
     assert_eq!(document.paragraphs.len(), 1);
+}
+
+#[test]
+fn replace_and_split_is_atomic_and_undoable() {
+    let mut service = WriterDesktopService::new();
+    let original = service.create_document();
+    let paragraph_id = original.paragraphs[0].id.clone();
+    let before = service
+        .replace_paragraph_text(&original.id, &paragraph_id, "A🙂B")
+        .expect("seed text");
+    let result = service
+        .replace_and_split_paragraph(&before.id, &paragraph_id, "A🙂çB", 3, None)
+        .expect("one atomic edit and split");
+    assert_eq!(result.revision, before.revision + 1);
+    assert_eq!(result.paragraphs.len(), 2);
+    assert_eq!(result.paragraphs[0].plain_text, "A🙂ç");
+    assert_eq!(result.paragraphs[1].plain_text, "B");
+    let undone = service.undo(&result.id).expect("one undo");
+    assert_eq!(undone.paragraphs.len(), 1);
+    assert_eq!(undone.plain_text, before.plain_text);
+    let redone = service.redo(&result.id).expect("one redo");
+    assert_eq!(redone.paragraphs.len(), 2);
+    assert_eq!(redone.plain_text, result.plain_text);
+
+    let invalid = service.replace_and_split_paragraph(&redone.id, &paragraph_id, "new", 4, None);
+    assert!(invalid.is_err());
+    let unchanged = service
+        .undo(&redone.id)
+        .expect("failed split did not add an undo entry");
+    assert_eq!(unchanged.plain_text, before.plain_text);
 }
 
 #[test]

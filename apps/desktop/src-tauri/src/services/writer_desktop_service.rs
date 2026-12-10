@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src-tauri/src/services/writer_desktop_service.rs
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/services/writer_desktop_service.rs
 // # 📌 Amac: Desktop Writer requestlerini canonical Writer command, storage ve recovery servislerine cevirir
 // # 📌 Modul - FileType: Service - Rust
 // # Version: 0.2.0
@@ -345,10 +345,21 @@ impl WriterDesktopService {
             .find(|item| item.id == paragraph_id)
             .ok_or_else(|| DesktopErrorDto::new(ERROR_PARAGRAPH_NOT_FOUND))?;
 
-        if paragraph.plain_text == text {
+        let commands = Self::paragraph_text_commands(paragraph, text, typing_style)?;
+        if commands.is_empty() {
             return Ok(current);
         }
 
+        self.controller
+            .execute_batch(document_id, &commands)
+            .map_err(DesktopErrorDto::from)
+    }
+
+    fn paragraph_text_commands(
+        paragraph: &turkuaz_office_writer::WriterParagraphView,
+        text: &str,
+        typing_style: Option<CharacterStyle>,
+    ) -> Result<Vec<WriterCommand>, DesktopErrorDto> {
         let old_chars: Vec<char> = paragraph.plain_text.chars().collect();
         let new_chars: Vec<char> = text.chars().collect();
         let prefix = Self::common_prefix_length(&old_chars, &new_chars);
@@ -382,13 +393,7 @@ impl WriterDesktopService {
             });
         }
 
-        if commands.is_empty() {
-            return Ok(current);
-        }
-
-        self.controller
-            .execute_batch(document_id, &commands)
-            .map_err(DesktopErrorDto::from)
+        Ok(commands)
     }
 
     pub fn get_asset(
@@ -630,6 +635,36 @@ impl WriterDesktopService {
 
         self.controller
             .execute(document_id, WriterCommand::SplitParagraph { position })
+            .map_err(DesktopErrorDto::from)
+    }
+
+    pub fn replace_and_split_paragraph(
+        &mut self,
+        document_id: &str,
+        paragraph_id: &str,
+        text: &str,
+        offset: usize,
+        typing_style: Option<CharacterStyle>,
+    ) -> Result<WriterDocumentView, DesktopErrorDto> {
+        self.file_session_service
+            .ensure_writable(document_id)
+            .map_err(DesktopErrorDto::from)?;
+        let current = self.document(document_id)?;
+        let paragraph = current
+            .paragraphs
+            .iter()
+            .find(|item| item.id == paragraph_id)
+            .ok_or_else(|| DesktopErrorDto::new(ERROR_PARAGRAPH_NOT_FOUND))?;
+        if offset > text.chars().count() {
+            return Err(DesktopErrorDto::new(ERROR_INVALID_OFFSET));
+        }
+        let mut commands = Self::paragraph_text_commands(paragraph, text, typing_style)?;
+        commands.push(WriterCommand::SplitParagraphAtOffset {
+            paragraph_id: NodeId::new(paragraph_id),
+            offset,
+        });
+        self.controller
+            .execute_batch(document_id, &commands)
             .map_err(DesktopErrorDto::from)
     }
 

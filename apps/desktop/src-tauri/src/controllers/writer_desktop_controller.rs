@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src-tauri/src/controllers/writer_desktop_controller.rs
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/controllers/writer_desktop_controller.rs
 // # 📌 Amac: Tauri Writer IPC requestlerini alip yalnizca WriterDesktopService cagirir
 // # 📌 Modul - FileType: Controller - Rust
 // # Version: 0.2.0
@@ -449,13 +449,23 @@ pub fn writer_split_paragraph(
     document_id: String,
     paragraph_id: String,
     offset: usize,
+    text: Option<String>,
+    typing_style: Option<WriterCharacterStyleInputDto>,
 ) -> Result<WriterDocumentDto, DesktopErrorDto> {
     let mut service = state
         .lock()
         .map_err(|_| DesktopErrorDto::new(ERROR_STATE_LOCK))?;
-    service
-        .split_paragraph(&document_id, &paragraph_id, offset)
-        .map(WriterDocumentDto::from)
+    match text {
+        Some(text) => service.replace_and_split_paragraph(
+            &document_id,
+            &paragraph_id,
+            &text,
+            offset,
+            typing_style.map(Into::into),
+        ),
+        None => service.split_paragraph(&document_id, &paragraph_id, offset),
+    }
+    .map(WriterDocumentDto::from)
 }
 
 #[tauri::command]

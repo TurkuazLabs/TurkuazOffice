@@ -1,10 +1,11 @@
-# 📄 Dosya Yolu: E:/Projects/TurkuazOffice/docs/07-quality/writer-domain-test-matrix.md
-# 📌 Amac: Writer v0.2.0 headless domain test kapsamini ve cikis bariyerini ayrintili tanimlar
-# 📌 Modul - FileType: Docs - Markdown
-# Version: 0.2.0
-# Aciklama: Domain tree, command, selection, history ve TKO logical profile test matrix'ini tutar
-
+<!--
+Dosya Yolu: REPO_ROOT/docs/07-quality/writer-domain-test-matrix.md
+Amac: Writer domain test kapsamini ve cikis bariyerini tanimlar
+Modul - FileType: Docs - Markdown
+Version: 0.2.0
+Aciklama: Domain tree, command, selection, history ve TKO logical profile test matrix'ini tutar
 Bagimli Oldugu Katman: Documentation
+-->
 
 # Writer Domain Test Matrix
 
@@ -31,6 +32,11 @@ Bagimli Oldugu Katman: Documentation
 
 - SplitParagraph prefix/suffix text'i iki paragraph'a ayirir.
 - Split sonrasi yeni paragraph stabil NodeId alir.
+- Desktop Enter, bekleyen DOM metni ile split'i tek native batch ve tek history adiminda uygular.
+- Split offset'i onceki run ID yerine batch sonrasi Unicode scalar konumuna cozulur.
+- Gecersiz split offset'i belgeyi ve undo history'yi degistirmez.
+- Frontend yeni focus tercihini korur ve tek IPC istegi gonderir.
+- Acik P0: Split beklerken hizli Enter, beforeinput ve IME girdilerinin kayipsiz islenmesi ayri runtime kabul kapisidir.
 - MergeParagraph sadece adjacent paragraph icin kabul edilir.
 - InsertTable rows/columns limitlerini Config'ten uygular.
 - Her table cell canonical paragraph/run ile baslar.

@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/tools/tauri-writer.tool.ts
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/tools/tauri-writer.tool.ts
 // # 📌 Amac: Desktop frontend ile Tauri Rust backend arasindaki Writer IPC adaptasyonunu yapar
 // # 📌 Modul - FileType: Tool - TypeScript
 // # Version: 0.2.0
@@ -228,11 +228,15 @@ export class TauriWriterTool {
     documentId: string,
     paragraphId: string,
     offset: number,
+    text?: string,
+    typingStyle?: WriterCharacterStyleView | null,
   ): Promise<WriterDocumentView> {
     return invoke<WriterDocumentView>(IPC_COMMANDS.writerSplitParagraph, {
       documentId,
       paragraphId,
       offset,
+      text,
+      typingStyle,
     });
   }
 

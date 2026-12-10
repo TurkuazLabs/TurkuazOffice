@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/crates/turkuaz-office-writer/src/services/writer_command_service.rs
+// # 📄 Dosya Yolu: REPO_ROOT/crates/turkuaz-office-writer/src/services/writer_command_service.rs
 // # 📌 Amac: Writer command is kurallarini canonical belge agaci uzerinde uygular
 // # 📌 Modul - FileType: Writer - Rust
 // # Version: 0.2.0
@@ -54,6 +54,14 @@ impl WriterCommandService {
             }
             WriterCommand::SplitParagraph { position } => {
                 Self::split_paragraph(document, position, id_tool)?;
+            }
+            WriterCommand::SplitParagraphAtOffset {
+                paragraph_id,
+                offset,
+            } => {
+                // Resolve against the candidate after earlier batch edits, not stale run IDs.
+                let position = Self::paragraph_position_at_offset(document, paragraph_id, *offset)?;
+                Self::split_paragraph(document, &position, id_tool)?;
             }
             WriterCommand::MergeParagraph {
                 first_paragraph_id,
@@ -432,6 +440,38 @@ impl WriterCommandService {
 
         paragraph.runs = merged;
         Ok(())
+    }
+
+    fn paragraph_position_at_offset(
+        document: &WriterDocument,
+        paragraph_id: &crate::services::writer_types::NodeId,
+        offset: usize,
+    ) -> Result<crate::services::writer_types::TextPosition, WriterCommandError> {
+        use crate::services::writer_selection_service::SelectionError;
+        for section in &document.sections {
+            for block in &section.blocks {
+                let Block::Paragraph(paragraph) = block else {
+                    continue;
+                };
+                if &paragraph.id != paragraph_id {
+                    continue;
+                }
+                let mut remaining = offset;
+                for run in &paragraph.runs {
+                    let length = run.text.chars().count();
+                    if remaining <= length {
+                        return Ok(crate::services::writer_types::TextPosition {
+                            paragraph_id: paragraph.id.clone(),
+                            run_id: run.id.clone(),
+                            offset: remaining,
+                        });
+                    }
+                    remaining -= length;
+                }
+                return Err(SelectionError::OffsetOutOfBounds.into());
+            }
+        }
+        Err(WriterCommandError::ParagraphNotFound)
     }
 
     fn split_paragraph<I>(

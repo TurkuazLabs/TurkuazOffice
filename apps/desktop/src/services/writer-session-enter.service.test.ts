@@ -1,8 +1,8 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/services/writer-session-enter.service.test.ts
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/services/writer-session-enter.service.test.ts
 // # 📌 Amac: Writer Enter akisi sonrasi yeni paragraf secimini ve caret gecisini regression testiyle sabitler
 // # 📌 Modul - FileType: Test - TypeScript
 // Version: 0.2.2
-// Aciklama: DOM metni commit edildikten sonra split sonucundaki yeni paragrafin basina selection/focus tasindigini dogrular
+// Aciklama: DOM metni ve split tek native islemde tamamlandiktan sonra yeni paragrafin basina selection/focus tasindigini dogrular
 // Bagimli Oldugu Katman: Service -> Repo -> Tool
 
 import { describe, expect, it, vi } from "vitest";
@@ -59,13 +59,12 @@ describe("WriterSessionService Enter paragraph split", () => {
     const repository = new WriterSessionRepository();
     repository.setNewDocument(document(0, [paragraph("p1", "r1", "")]));
 
-    const committed = document(1, [paragraph("p1", "r1", "abc")]);
-    const split = document(2, [
+    const split = document(1, [
       paragraph("p1", "r1", "abc"),
       paragraph("p2", "r2", ""),
     ]);
 
-    const replaceParagraphText = vi.fn().mockResolvedValue(committed);
+    const replaceParagraphText = vi.fn();
     const splitParagraph = vi.fn().mockResolvedValue(split);
     const focusAndRestoreParagraphSelection = vi.fn().mockReturnValue(true);
     const editor = {
@@ -107,15 +106,9 @@ describe("WriterSessionService Enter paragraph split", () => {
 
     await service.splitParagraphFromEditor("p1", editor);
 
-    expect(replaceParagraphText).toHaveBeenCalledTimes(1);
-    expect(replaceParagraphText).toHaveBeenCalledWith(
-      "writer-document-1",
-      "p1",
-      "abc",
-      null,
-    );
+    expect(replaceParagraphText).not.toHaveBeenCalled();
     expect(splitParagraph).toHaveBeenCalledTimes(1);
-    expect(splitParagraph).toHaveBeenCalledWith("writer-document-1", "p1", 3);
+    expect(splitParagraph).toHaveBeenCalledWith("writer-document-1", "p1", 3, "abc", null);
     expect(repository.document()).toBe(split);
     expect(repository.selection()).toEqual({
       paragraphId: "p2",
@@ -134,8 +127,7 @@ describe("WriterSessionService Enter paragraph split", () => {
     const repository = new WriterSessionRepository();
     repository.setNewDocument(document(0, [paragraph("p1", "r1", "")]));
 
-    const committed = document(1, [paragraph("p1", "r1", "abc")]);
-    const split = document(2, [
+    const split = document(1, [
       paragraph("p1", "r1", "abc"),
       paragraph("p2", "r2", ""),
     ]);
@@ -144,7 +136,7 @@ describe("WriterSessionService Enter paragraph split", () => {
     const splitPromise = new Promise<WriterDocumentView>((resolve) => {
       resolveSplit = resolve;
     });
-    const replaceParagraphText = vi.fn().mockResolvedValue(committed);
+    const replaceParagraphText = vi.fn();
     const splitParagraph = vi.fn().mockReturnValue(splitPromise);
     const focusAndRestoreParagraphSelection = vi.fn().mockReturnValue(true);
     let activeParagraphId = "p1";
@@ -201,6 +193,7 @@ describe("WriterSessionService Enter paragraph split", () => {
     resolveSplit(split);
     await operation;
 
+    expect(replaceParagraphText).not.toHaveBeenCalled();
     expect(repository.document()).toBe(split);
     expect(repository.selection()).toEqual({
       paragraphId: "p9",

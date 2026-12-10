@@ -783,26 +783,29 @@ export class WriterSessionService {
         );
     const typingStyle = this.repository.typingStyle();
 
+    const expectedDocumentId = this.repository.document()?.id;
     this.repository.setSelection(null);
     return this.enqueue(async () => {
-      const document = this.requireDocument();
-      const committed = await this.run(() =>
-        this.writerTool.replaceParagraphText(document.id, paragraphId, committedText, typingStyle),
-      );
-      if (!committed) {
+      const document = this.repository.document();
+      if (
+        document === null ||
+        document.id !== expectedDocumentId ||
+        this.isReadOnly() ||
+        !document.paragraphs.some((item) => item.id === paragraphId)
+      ) {
         return;
       }
-
-      const updatedDocument = this.requireDocument();
       this.repository.setLoading();
 
       let splitDocument: WriterDocumentView;
       let shouldRestoreCaret = false;
       try {
         splitDocument = await this.writerTool.splitParagraph(
-          updatedDocument.id,
+          document.id,
           paragraphId,
           splitOffset,
+          committedText,
+          typingStyle,
         );
         shouldRestoreCaret =
           this.domSelectionTool.activeWriterParagraph()?.dataset.writerParagraphId ===
