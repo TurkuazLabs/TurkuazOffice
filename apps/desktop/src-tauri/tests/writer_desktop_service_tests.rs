@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/tests/writer_desktop_service_tests.rs
 // # 📌 Amac: Desktop Writer Service input-to-domain command koprusunu regression testleriyle dogrular
 // # 📌 Modul - FileType: Test - Rust
-// # Version: 0.2.7
+// # Version: 0.2.8
 // # Aciklama: Editor commandlari ile local TKO save/open ve error contractlarini Tauri runtime olmadan test eder
 // Bagimli Oldugu Katman: Service
 
@@ -235,9 +235,11 @@ fn journal_discovery_distinguishes_active_saved_and_uncertain_segments() {
     );
     let marker = segment.join(RECOVERY_JOURNAL_SAVED_FILE);
     assert!(!marker.exists());
+    // Save normalizes a non-TKO extension; a missing parent really fails.
+    let missing_parent = root.join("missing").join("invalid.tko");
     assert!(
         service
-            .save_document(&edited.id, root.join("invalid.pdf").to_str().expect("path"))
+            .save_document(&edited.id, missing_parent.to_str().expect("path"))
             .is_err()
     );
     assert!(!marker.exists());
@@ -269,6 +271,101 @@ fn journal_discovery_distinguishes_active_saved_and_uncertain_segments() {
         .expect("newer uncertain state cannot be hidden");
     assert_eq!(candidate.head, head);
     assert_eq!(candidate.highest_seen_revision, incomplete);
+    drop(service);
+    std::fs::remove_dir_all(root).expect("cleanup");
+}
+
+#[test]
+fn managed_journal_rotates_after_save_and_preserves_previous_segments() {
+    use turkuaz_office_desktop_lib::services::writer_recovery_journal_service::LiveWriterJournal;
+    use turkuaz_office_desktop_lib::tools::recovery_journal_tool::JournalError;
+
+    let root = temp_file_stem("journal-managed-rotation");
+    let parent = root.join("journals");
+    std::fs::create_dir_all(&parent).expect("parent");
+    let mut service =
+        WriterDesktopService::with_state_roots(root.join("snapshots"), root.join("recent.yml"))
+            .with_managed_recovery_journal(parent.clone());
+    let initial = service.create_document();
+    let paragraph = initial.paragraphs[0].id.clone();
+    let first = service
+        .replace_paragraph_text(&initial.id, &paragraph, "First")
+        .expect("first");
+    let first_head = service.recovery_journal_head().expect("first head");
+    let first_scan = LiveWriterJournal::discover_segments(&parent).expect("scan active");
+    assert_eq!(first_scan.len(), 1);
+    assert_eq!(first_scan[0].result, Err(JournalError::Locked));
+    let first_root = first_scan[0].root.clone();
+    let target = root.join("saved.tko");
+    service
+        .save_document(&first.id, target.to_str().expect("path"))
+        .expect("save");
+    assert_eq!(LiveWriterJournal::discover_segment(&first_root), Ok(None));
+    let second = service
+        .replace_paragraph_text(&first.id, &paragraph, "Second 🙂")
+        .expect("second");
+    let second_head = service.recovery_journal_head().expect("second head");
+    assert_eq!(second_head.revision, second.revision);
+    let second_scan = LiveWriterJournal::discover_segments(&parent).expect("scan active");
+    assert_eq!(second_scan.len(), 2);
+    let second_root = second_scan
+        .iter()
+        .find(|entry| entry.root != first_root)
+        .expect("new segment")
+        .root
+        .clone();
+    assert_eq!(
+        LiveWriterJournal::discover_segment(&second_root),
+        Err(JournalError::Locked)
+    );
+    drop(service);
+    let recovered = LiveWriterJournal::reopen_generation(&second_root, &second_head)
+        .expect("recover post-save edit");
+    let view = turkuaz_office_writer::WriterDocumentView::from(recovered);
+    assert_eq!(view.paragraphs, second.paragraphs);
+    assert_eq!(view.revision, second.revision);
+    assert_eq!(
+        LiveWriterJournal::reopen_generation(&first_root, &first_head)
+            .expect("previous segment retained")
+            .revision,
+        first.revision
+    );
+    assert_eq!(LiveWriterJournal::discover_segment(&first_root), Ok(None));
+    assert_eq!(
+        LiveWriterJournal::discover_segment(&second_root)
+            .expect("discover")
+            .expect("unsaved candidate")
+            .head,
+        second_head
+    );
+    std::fs::remove_dir_all(root).expect("cleanup");
+}
+
+#[test]
+fn managed_journal_capacity_preserves_edits_and_existing_directories() {
+    use turkuaz_office_desktop_lib::config::constants::MAX_RECOVERY_JOURNAL_SEGMENTS;
+
+    let root = temp_file_stem("journal-managed-capacity");
+    let parent = root.join("journals");
+    std::fs::create_dir_all(&parent).expect("parent");
+    for index in 0..MAX_RECOVERY_JOURNAL_SEGMENTS {
+        std::fs::create_dir(parent.join(format!("existing-{index}"))).expect("existing");
+    }
+    let mut service =
+        WriterDesktopService::with_state_roots(root.join("snapshots"), root.join("recent.yml"))
+            .with_managed_recovery_journal(parent.clone());
+    let initial = service.create_document();
+    let edited = service
+        .replace_paragraph_text(&initial.id, &initial.paragraphs[0].id, "Safe fallback")
+        .expect("edit");
+    assert!(service.recovery_journal_head().is_none());
+    assert_eq!(
+        std::fs::read_dir(&parent).expect("directories").count(),
+        MAX_RECOVERY_JOURNAL_SEGMENTS
+    );
+    service
+        .create_recovery_snapshot(&edited.id, None, 0)
+        .expect("snapshot fallback");
     drop(service);
     std::fs::remove_dir_all(root).expect("cleanup");
 }

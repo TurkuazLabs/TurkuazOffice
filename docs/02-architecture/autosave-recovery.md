@@ -2,7 +2,7 @@
 📄 Dosya Yolu: REPO_ROOT/docs/02-architecture/autosave-recovery.md
 📌 Amac: Autosave, crash recovery ve session restore davranislarini tanimlar
 📌 Modul - FileType: Docs - Markdown
-Version: 0.2.16
+Version: 0.2.17
 Aciklama: Kayip veri riskini azaltan recovery state machine ve retention sinirini tanimlar
 
 Bagimli Oldugu Katman: Documentation
@@ -118,3 +118,8 @@ Session restore, acik tab listesi ve unsaved state referanslarini tutabilir; bel
 - A separate OS session lock is held for the lifetime of a persistent live segment; discovery takes the same nonblocking lock before reading. Locked/unavailable segments are reported as errors rather than offered as recoverable. Legacy segments acquire a newly created lock file on discovery; this is not a read-only scan and older running binaries do not participate.
 - Successful native Save marks the exact verified canonical journal head and anchor with a bounded saved.head.yml receipt. Suppress only when this marker matches the newest observed verified generation; a missing/corrupt marker or newer incomplete generation stays visible. Save failures do not publish a marker. Marker publication failure does not undo Save. No files are removed.
 - This marker records successful Save, not proof the source file still exists. Explicit discard, rotation after Save, automatic startup discovery/UI, lock-loss process tests and crash/power-loss durability remain open. Persistent opt-in still supports one segment per configured root.
+
+## Managed segment rotation (P0.37, acceptance-only)
+
+- A separate managed opt-in takes an existing dedicated parent, allocates an exclusive new segment using process ID, timestamp and local sequence, and never reuses a segment. The next successful edit after Save, document switch or a failed journal append seeds a new checkpoint. The fixed-path acceptance mode remains unchanged.
+- Count existing directories (including incomplete ones); reaching the 16-directory limit or 1024-entry scan limit refuses new segments without deleting data. Canonical editing and ordinary recovery snapshots remain available. This is a conservative single-process capacity check, not a cross-process quota. No automatic cleanup or source-file binding; startup UI and default activation remain open.

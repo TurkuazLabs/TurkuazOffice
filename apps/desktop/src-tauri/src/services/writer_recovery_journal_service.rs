@@ -1,12 +1,14 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/services/writer_recovery_journal_service.rs
 // # 📌 Amac: Writer canonical revizyonlarini recovery journal ile deterministik yeniden yukler
 // # 📌 Modul - FileType: Service - Rust
-// # Version: 0.1.7
+// # Version: 0.1.8
 // # Aciklama: Sinirli TKO replay ve opt-in kalici journal segmenti
 // Bagimli Oldugu Katman: Service -> Tool -> Config
 
 use std::fs::File;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use turkuaz_office_writer::services::tko_package_types::ParagraphDtoV1;
@@ -16,9 +18,9 @@ use turkuaz_office_writer::{Block, Paragraph, TkoPackageService, WriterDocument}
 use crate::config::constants::{
     MAX_RECOVERY_JOURNAL_DISCOVERY_ATTEMPTS, MAX_RECOVERY_JOURNAL_PAYLOAD_BYTES,
     MAX_RECOVERY_JOURNAL_RECEIPT_BYTES, MAX_RECOVERY_JOURNAL_SCAN_ENTRIES,
-    MAX_RECOVERY_JOURNAL_SEGMENTS, RECOVERY_JOURNAL_BLOCK_PREFIX,
-    RECOVERY_JOURNAL_CHECKPOINT_FILE, RECOVERY_JOURNAL_PARAGRAPH_PREFIX,
-    RECOVERY_JOURNAL_RUN_TEXT_PREFIX, RECOVERY_JOURNAL_SAVED_FILE,
+    MAX_RECOVERY_JOURNAL_SEGMENTS, RECOVERY_JOURNAL_BLOCK_PREFIX, RECOVERY_JOURNAL_CHECKPOINT_FILE,
+    RECOVERY_JOURNAL_PARAGRAPH_PREFIX, RECOVERY_JOURNAL_RUN_TEXT_PREFIX,
+    RECOVERY_JOURNAL_SAVED_FILE, RECOVERY_JOURNAL_SEGMENT_PREFIX,
 };
 use crate::tools::local_file_tool::LocalFileTool;
 use crate::tools::recovery_journal_tool::{
@@ -78,6 +80,8 @@ pub struct JournalSegmentDiscovery {
     pub result: Result<Option<DiscoveredJournal>, JournalError>,
 }
 
+static SEGMENT_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
 // Bounded bridge for an explicitly enabled desktop session. A persistent
 // segment owns a new directory and never overwrites a previous checkpoint.
 pub struct LiveWriterJournal {
@@ -116,6 +120,47 @@ impl LiveWriterJournal {
         live.journal.publish_generation(root)?;
         live.persistent_root = Some(root.to_path_buf());
         Ok(live)
+    }
+
+    // Allocate only within a dedicated, existing parent. Count incomplete
+    // directories too; reaching the cap must not trigger automatic deletion.
+    pub fn begin_managed(document: &WriterDocument, parent: &Path) -> Result<Self, JournalError> {
+        if !std::fs::symlink_metadata(parent)
+            .map_err(|_| JournalError::ReadFailed)?
+            .is_dir()
+        {
+            return Err(JournalError::ReadFailed);
+        }
+        let mut directories = 0;
+        for (index, entry) in std::fs::read_dir(parent)
+            .map_err(|_| JournalError::ReadFailed)?
+            .enumerate()
+        {
+            if index >= MAX_RECOVERY_JOURNAL_SCAN_ENTRIES {
+                return Err(JournalError::LimitExceeded);
+            }
+            let entry = entry.map_err(|_| JournalError::ReadFailed)?;
+            if entry
+                .file_type()
+                .map_err(|_| JournalError::ReadFailed)?
+                .is_dir()
+            {
+                directories += 1;
+                if directories >= MAX_RECOVERY_JOURNAL_SEGMENTS {
+                    return Err(JournalError::LimitExceeded);
+                }
+            }
+        }
+        let timestamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| JournalError::WriteFailed)?
+            .as_nanos();
+        let sequence = SEGMENT_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        let root = parent.join(format!(
+            "{RECOVERY_JOURNAL_SEGMENT_PREFIX}{}-{timestamp}-{sequence}",
+            std::process::id()
+        ));
+        Self::begin_persistent(document, &root)
     }
 
     fn read_checkpoint(root: &Path) -> Result<Vec<u8>, JournalError> {

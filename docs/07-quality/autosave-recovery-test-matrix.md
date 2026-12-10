@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.16
+Version: 0.2.17
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -93,3 +93,8 @@ Bagimli Oldugu Katman: Test
 ## Session lifecycle (acceptance-only)
 
 - Discovering a live segment returns Locked; dropping the owning service releases lock and exposes the verified candidate. Failed Save leaves head and marker unchanged. Successful Save of exact journal state suppresses only that generation; corrupt marker or newer incomplete generation exposes the recovery candidate again. No automatic deletion or UI integration.
+
+## Managed rotation (acceptance-only)
+
+- Save failure uses a missing parent, not a non-TKO extension (Save normalizes extensions). Save success suppresses the old exact head; a subsequent real edit creates a distinct locked segment. After service drop the new unsaved revision is discoverable and replayed exactly; the old generation remains explicitly readable.
+- Full managed parent rejects allocation without deleting existing directories or failing the native edit; ordinary snapshot fallback remains available.

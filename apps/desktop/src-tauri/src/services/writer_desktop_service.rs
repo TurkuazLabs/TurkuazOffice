@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/services/writer_desktop_service.rs
 // # 📌 Amac: Desktop Writer requestlerini canonical Writer command, storage ve recovery servislerine cevirir
 // # 📌 Modul - FileType: Service - Rust
-// # Version: 0.2.3
+// # Version: 0.2.4
 // # Aciklama: Edit, local TKO Open/Save ve autosave recovery akislarini domain Controller uzerinden koordine eder
 // Bagimli Oldugu Katman: Service -> Controller -> Service -> Repo -> Tool
 
@@ -54,6 +54,7 @@ pub struct WriterDesktopService {
     startup_file_service: StartupFileService,
     recovery_journal_enabled: bool,
     persistent_journal_root: Option<PathBuf>,
+    managed_journal_parent: Option<PathBuf>,
     live_recovery_journal: Option<LiveWriterJournal>,
 }
 
@@ -116,6 +117,7 @@ impl WriterDesktopService {
             startup_file_service,
             recovery_journal_enabled: false,
             persistent_journal_root: None,
+            managed_journal_parent: None,
             live_recovery_journal: None,
         }
     }
@@ -133,6 +135,15 @@ impl WriterDesktopService {
     pub fn with_persistent_recovery_journal(mut self, root: PathBuf) -> Self {
         self.recovery_journal_enabled = true;
         self.persistent_journal_root = Some(root);
+        self.managed_journal_parent = None;
+        self
+    }
+
+    // Acceptance-only managed rotation, retaining every previous segment.
+    pub fn with_managed_recovery_journal(mut self, parent: PathBuf) -> Self {
+        self.recovery_journal_enabled = true;
+        self.persistent_journal_root = None;
+        self.managed_journal_parent = Some(parent);
         self
     }
 
@@ -168,17 +179,23 @@ impl WriterDesktopService {
         self.live_recovery_journal = self
             .live_recovery_journal
             .take()
-            .or_else(|| match &self.persistent_journal_root {
-                Some(root) => LiveWriterJournal::begin_persistent(&before, root).ok(),
-                None => LiveWriterJournal::begin(&before).ok(),
+            .or_else(|| {
+                if let Some(parent) = &self.managed_journal_parent {
+                    LiveWriterJournal::begin_managed(&before, parent).ok()
+                } else if let Some(root) = &self.persistent_journal_root {
+                    LiveWriterJournal::begin_persistent(&before, root).ok()
+                } else {
+                    LiveWriterJournal::begin(&before).ok()
+                }
             })
             .and_then(|mut journal| {
                 journal.record(&before, &after).ok()?;
                 Some(journal)
             });
         // Unsupported or failed recording leaves the acknowledged edit intact.
-        // Memory-only mode may reseed; persistent mode never reuses an
-        // existing directory. Autosave retains the canonical fallback.
+        // Managed mode starts a fresh segment on the next successful edit.
+        // Explicit single-segment mode never reuses an existing directory.
+        // Autosave retains the canonical fallback.
         Ok(view)
     }
 
