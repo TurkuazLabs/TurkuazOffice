@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/services/writer_recovery_journal_service.rs
 // # 📌 Amac: Writer canonical revizyonlarini recovery journal ile deterministik yeniden yukler
 // # 📌 Modul - FileType: Service - Rust
-// # Version: 0.1.1
+// # Version: 0.1.2
 // # Aciklama: Sinirli TKO postimage replay; canli editor entegrasyonu henuz yoktur
 // Bagimli Oldugu Katman: Service -> Tool -> Config
 
@@ -12,8 +12,11 @@ use turkuaz_office_writer::{Block, Paragraph, TkoPackageService, WriterDocument}
 
 use crate::config::constants::{
     MAX_RECOVERY_JOURNAL_PAYLOAD_BYTES, RECOVERY_JOURNAL_PARAGRAPH_PREFIX,
+    RECOVERY_JOURNAL_RUN_TEXT_PREFIX,
 };
-use crate::tools::recovery_journal_tool::{JournalAnchor, JournalError, JournalHead, RecoveryJournal};
+use crate::tools::recovery_journal_tool::{
+    JournalAnchor, JournalError, JournalHead, RecoveryJournal,
+};
 use crate::tools::recovery_metadata_tool::RecoveryMetadataTool;
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -22,6 +25,19 @@ struct ParagraphDelta {
     section_index: usize,
     block_index: usize,
     paragraph: ParagraphDtoV1,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RunTextDelta {
+    section_index: usize,
+    block_index: usize,
+    run_index: usize,
+    paragraph_id: String,
+    run_id: String,
+    start_byte: usize,
+    end_byte: usize,
+    inserted: String,
 }
 
 pub struct WriterRecoveryJournalService;
@@ -56,15 +72,32 @@ impl WriterRecoveryJournalService {
     ) -> Result<JournalHead, JournalError> {
         Self::validate_transition(journal, checkpoint, before, after)?;
         if let Some(delta) = Self::paragraph_delta(before, after) {
+            if let Some(patch) = Self::run_text_delta(before, after, &delta) {
+                let bytes =
+                    TkoYamlTool::serialize(&patch).map_err(|_| JournalError::InvalidFormat)?;
+                let yaml = String::from_utf8(bytes).map_err(|_| JournalError::InvalidFormat)?;
+                let payload = format!("{RECOVERY_JOURNAL_RUN_TEXT_PREFIX}{yaml}");
+                if payload.len() <= MAX_RECOVERY_JOURNAL_PAYLOAD_BYTES {
+                    let decoded: RunTextDelta = TkoYamlTool::deserialize(yaml.as_bytes())
+                        .map_err(|_| JournalError::InvalidFormat)?;
+                    let reconstructed =
+                        Self::apply_run_text_delta(before, decoded, after.revision)?;
+                    if reconstructed != *after {
+                        return Err(JournalError::InvalidFormat);
+                    }
+                    Self::validate_package(&reconstructed)?;
+                    journal.append_checked(before.revision, payload)?;
+                    return Ok(journal.head());
+                }
+            }
             let bytes = TkoYamlTool::serialize(&delta).map_err(|_| JournalError::InvalidFormat)?;
             let yaml = String::from_utf8(bytes).map_err(|_| JournalError::InvalidFormat)?;
             let payload = format!("{RECOVERY_JOURNAL_PARAGRAPH_PREFIX}{yaml}");
             if payload.len() <= MAX_RECOVERY_JOURNAL_PAYLOAD_BYTES {
                 // Validate the reconstructed document with the existing TKO
                 // limits before publishing any new revision.
-                let decoded: ParagraphDelta =
-                    TkoYamlTool::deserialize(yaml.as_bytes())
-                        .map_err(|_| JournalError::InvalidFormat)?;
+                let decoded: ParagraphDelta = TkoYamlTool::deserialize(yaml.as_bytes())
+                    .map_err(|_| JournalError::InvalidFormat)?;
                 let reconstructed = Self::apply_paragraph_delta(before, decoded, after.revision)?;
                 if reconstructed != *after {
                     return Err(JournalError::InvalidFormat);
@@ -126,10 +159,15 @@ impl WriterRecoveryJournalService {
             return Err(JournalError::InvalidAnchor);
         }
         for (revision, payload) in journal.verified_payloads(expected_head)? {
-            let next = if let Some(yaml) = payload.strip_prefix(RECOVERY_JOURNAL_PARAGRAPH_PREFIX) {
-                let delta: ParagraphDelta =
-                    TkoYamlTool::deserialize(yaml.as_bytes())
-                        .map_err(|_| JournalError::InvalidFormat)?;
+            let next = if let Some(yaml) = payload.strip_prefix(RECOVERY_JOURNAL_RUN_TEXT_PREFIX) {
+                let patch: RunTextDelta = TkoYamlTool::deserialize(yaml.as_bytes())
+                    .map_err(|_| JournalError::InvalidFormat)?;
+                let candidate = Self::apply_run_text_delta(&current, patch, revision)?;
+                Self::validate_package(&candidate)?;
+                candidate
+            } else if let Some(yaml) = payload.strip_prefix(RECOVERY_JOURNAL_PARAGRAPH_PREFIX) {
+                let delta: ParagraphDelta = TkoYamlTool::deserialize(yaml.as_bytes())
+                    .map_err(|_| JournalError::InvalidFormat)?;
                 let candidate = Self::apply_paragraph_delta(&current, delta, revision)?;
                 Self::validate_package(&candidate)?;
                 candidate
@@ -188,6 +226,96 @@ impl WriterRecoveryJournalService {
         let reconstructed =
             Self::apply_paragraph_delta(before, delta.clone(), after.revision).ok()?;
         (reconstructed == *after).then_some(delta)
+    }
+
+    fn run_text_delta(
+        before: &WriterDocument,
+        after: &WriterDocument,
+        delta: &ParagraphDelta,
+    ) -> Option<RunTextDelta> {
+        let Block::Paragraph(old) = &before.sections[delta.section_index].blocks[delta.block_index]
+        else {
+            return None;
+        };
+        let Block::Paragraph(new) = &after.sections[delta.section_index].blocks[delta.block_index]
+        else {
+            return None;
+        };
+        if old.style != new.style || old.runs.len() != new.runs.len() {
+            return None;
+        }
+        let mut patch = None;
+        for (run_index, (old_run, new_run)) in old.runs.iter().zip(&new.runs).enumerate() {
+            if old_run == new_run {
+                continue;
+            }
+            if patch.is_some() || old_run.id != new_run.id || old_run.style != new_run.style {
+                return None;
+            }
+            // Compare Unicode scalar values, recording UTF-8 byte boundaries.
+            // Prefix and suffix cannot overlap, even for repeated characters.
+            let prefix: usize = old_run
+                .text
+                .chars()
+                .zip(new_run.text.chars())
+                .take_while(|(left, right)| left == right)
+                .map(|(character, _)| character.len_utf8())
+                .sum();
+            let suffix: usize = old_run.text[prefix..]
+                .chars()
+                .rev()
+                .zip(new_run.text[prefix..].chars().rev())
+                .take_while(|(left, right)| left == right)
+                .map(|(character, _)| character.len_utf8())
+                .sum();
+            patch = Some(RunTextDelta {
+                section_index: delta.section_index,
+                block_index: delta.block_index,
+                run_index,
+                paragraph_id: old.id.as_str().to_owned(),
+                run_id: old_run.id.as_str().to_owned(),
+                start_byte: prefix,
+                end_byte: old_run.text.len() - suffix,
+                inserted: new_run.text[prefix..new_run.text.len() - suffix].to_owned(),
+            });
+        }
+        let patch = patch?;
+        let reconstructed = Self::apply_run_text_delta(before, patch.clone(), after.revision).ok()?;
+        (reconstructed == *after).then_some(patch)
+    }
+
+    fn apply_run_text_delta(
+        before: &WriterDocument,
+        patch: RunTextDelta,
+        revision: u64,
+    ) -> Result<WriterDocument, JournalError> {
+        let mut candidate = before.clone();
+        let block = candidate
+            .sections
+            .get_mut(patch.section_index)
+            .and_then(|section| section.blocks.get_mut(patch.block_index))
+            .ok_or(JournalError::InvalidFormat)?;
+        let Block::Paragraph(paragraph) = block else {
+            return Err(JournalError::InvalidFormat);
+        };
+        if paragraph.id.as_str() != patch.paragraph_id {
+            return Err(JournalError::InvalidFormat);
+        }
+        let run = paragraph
+            .runs
+            .get_mut(patch.run_index)
+            .ok_or(JournalError::InvalidFormat)?;
+        if run.id.as_str() != patch.run_id
+            || patch.start_byte > patch.end_byte
+            || !run.text.is_char_boundary(patch.start_byte)
+            || !run.text.is_char_boundary(patch.end_byte)
+        {
+            return Err(JournalError::InvalidFormat);
+        }
+        run.text
+            .replace_range(patch.start_byte..patch.end_byte, &patch.inserted);
+        candidate.revision = revision;
+        Ok(candidate)
     }
 
     fn apply_paragraph_delta(
@@ -305,9 +433,13 @@ mod tests {
         WriterRecoveryJournalService::append_revision(&mut journal, &checkpoint, &edited, &split)
             .expect("record split");
         let undone = editor.undo(&split.id).expect("undo");
-        let head =
-            WriterRecoveryJournalService::append_revision(&mut journal, &checkpoint, &split, &undone)
-                .expect("record undo");
+        let head = WriterRecoveryJournalService::append_revision(
+            &mut journal,
+            &checkpoint,
+            &split,
+            &undone,
+        )
+        .expect("record undo");
         assert_eq!(
             WriterRecoveryJournalService::replay(&journal, &checkpoint, &head),
             Ok(undone.clone())
@@ -392,11 +524,18 @@ mod tests {
             ),
             Err(JournalError::LimitExceeded)
         );
-        let head =
-            WriterRecoveryJournalService::append_revision(&mut journal, &checkpoint, &before, &after)
-                .expect("delta");
+        let head = WriterRecoveryJournalService::append_revision(
+            &mut journal,
+            &checkpoint,
+            &before,
+            &after,
+        )
+        .expect("delta");
         let payloads = journal.verified_payloads(&head).expect("payloads");
-        assert!(payloads[0].1.starts_with(RECOVERY_JOURNAL_PARAGRAPH_PREFIX));
+        assert!(
+            payloads[0].1.starts_with(RECOVERY_JOURNAL_RUN_TEXT_PREFIX)
+                || payloads[0].1.starts_with(RECOVERY_JOURNAL_PARAGRAPH_PREFIX)
+        );
         assert!(payloads[0].1.len() < 2048);
         assert_eq!(
             WriterRecoveryJournalService::replay(&journal, &checkpoint, &head),
@@ -416,6 +555,105 @@ mod tests {
             Err(JournalError::LimitExceeded)
         );
         assert_eq!(journal, original);
+    }
+
+    #[test]
+    fn run_text_delta_round_trips_large_unicode_run_and_rejects_invalid_boundaries() {
+        let mut editor = WriterEditorService::new(
+            InMemoryWriterDocumentRepository::new(),
+            SequentialWriterIdTool::new(),
+        );
+        let initial = editor.create_document("Large run");
+        let Block::Paragraph(paragraph) = &initial.sections[0].blocks[0] else {
+            panic!("paragraph expected");
+        };
+        let before = editor
+            .execute(
+                &initial.id,
+                WriterCommand::InsertText {
+                    position: TextPosition {
+                        paragraph_id: paragraph.id.clone(),
+                        run_id: paragraph.runs[0].id.clone(),
+                        offset: 0,
+                    },
+                    text: format!("🙂{}ç", "a".repeat(70_000)),
+                },
+            )
+            .expect("large text");
+        let checkpoint = TkoPackageService::serialize(&before, "test").expect("checkpoint");
+        let mut journal =
+            WriterRecoveryJournalService::from_checkpoint(&checkpoint).expect("journal");
+        let mut after = before.clone();
+        let Block::Paragraph(paragraph) = &mut after.sections[0].blocks[0] else {
+            panic!("paragraph expected");
+        };
+        paragraph.runs[0].text.replace_range(4..5, "é👩‍💻");
+        after.revision += 1;
+        let head = WriterRecoveryJournalService::append_revision(
+            &mut journal,
+            &checkpoint,
+            &before,
+            &after,
+        )
+        .expect("run delta");
+        let records = journal.verified_payloads(&head).expect("records");
+        let yaml = records[0]
+            .1
+            .strip_prefix(RECOVERY_JOURNAL_RUN_TEXT_PREFIX)
+            .expect("run payload");
+        assert!(records[0].1.len() < 2048);
+        let patch: RunTextDelta = TkoYamlTool::deserialize(yaml.as_bytes()).expect("decode patch");
+        assert_eq!(patch.start_byte, 4);
+        assert_eq!(patch.end_byte, 5);
+        assert_eq!(patch.inserted, "é👩‍💻");
+        assert_eq!(
+            WriterRecoveryJournalService::replay(&journal, &checkpoint, &head),
+            Ok(after.clone())
+        );
+        let mut invalid = patch.clone();
+        invalid.start_byte = 1;
+        assert_eq!(
+            WriterRecoveryJournalService::apply_run_text_delta(&before, invalid, after.revision),
+            Err(JournalError::InvalidFormat)
+        );
+        let mut invalid = patch;
+        invalid.run_id = "wrong".to_owned();
+        assert_eq!(
+            WriterRecoveryJournalService::apply_run_text_delta(&before, invalid, after.revision),
+            Err(JournalError::InvalidFormat)
+        );
+
+        // Reverse replacement must also replay exactly.
+        let mut restored = before.clone();
+        restored.revision = after.revision + 1;
+        let head = WriterRecoveryJournalService::append_revision(
+            &mut journal,
+            &checkpoint,
+            &after,
+            &restored,
+        )
+        .expect("reverse replacement");
+        assert_eq!(
+            WriterRecoveryJournalService::replay(&journal, &checkpoint, &head),
+            Ok(restored.clone())
+        );
+        let mut deleted = restored.clone();
+        let Block::Paragraph(paragraph) = &mut deleted.sections[0].blocks[0] else {
+            panic!("paragraph expected");
+        };
+        paragraph.runs[0].text.replace_range(0..4, "");
+        deleted.revision += 1;
+        let head = WriterRecoveryJournalService::append_revision(
+            &mut journal,
+            &checkpoint,
+            &restored,
+            &deleted,
+        )
+        .expect("delete emoji");
+        assert_eq!(
+            WriterRecoveryJournalService::replay(&journal, &checkpoint, &head),
+            Ok(deleted)
+        );
     }
 
     #[test]
@@ -459,15 +697,19 @@ mod tests {
         );
         next.revision = initial.revision + 1;
         next.title = "x".repeat(MAX_RECOVERY_JOURNAL_PAYLOAD_BYTES);
-        assert!(WriterRecoveryJournalService::append_postimage(
-            &mut journal,
-            &checkpoint,
-            &initial,
-            &next,
-        )
-        .is_err());
+        assert!(
+            WriterRecoveryJournalService::append_postimage(
+                &mut journal,
+                &checkpoint,
+                &initial,
+                &next,
+            )
+            .is_err()
+        );
         assert_eq!(journal, before);
-        journal.append("not a package".to_owned()).expect("opaque record");
+        journal
+            .append("not a package".to_owned())
+            .expect("opaque record");
         assert_eq!(
             WriterRecoveryJournalService::replay(&journal, &checkpoint, &journal.head()),
             Err(JournalError::InvalidFormat)

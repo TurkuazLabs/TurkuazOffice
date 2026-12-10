@@ -2,7 +2,7 @@
 📄 Dosya Yolu: REPO_ROOT/docs/02-architecture/autosave-recovery.md
 📌 Amac: Autosave, crash recovery ve session restore davranislarini tanimlar
 📌 Modul - FileType: Docs - Markdown
-Version: 0.2.10
+Version: 0.2.11
 Aciklama: Kayip veri riskini azaltan recovery state machine ve retention sinirini tanimlar
 
 Bagimli Oldugu Katman: Documentation
@@ -86,3 +86,8 @@ Session restore, acik tab listesi ve unsaved state referanslarini tutabilir; bel
 - `append_revision` prefers one changed top-level paragraph's existing TKO DTO (paragraph-v1 payload) if exact reconstructed canonical document equals the new state. Title, page settings, assets, other blocks and IDs cannot be silently omitted. Structural/multiple changes fall back to full postimage. Payload and journal limits remain in effect; unsupported large changes return an error without mutation.
 - Replay supports mixed legacy hex TKO and paragraph delta records; validates paragraph location/ID and existing TKO package constraints. Full package validation is still CPU/memory work; delta reduces journal payload size, not all serialization cost.
 - No live editor integration or new durability claim. Large individual paragraphs and structural changes need further delta/checkpoint policy.
+
+## Run text delta (P0.31)
+
+- `run-text-v1` stores one same-ID same-style run's changed UTF-8 span, using nonoverlapping Unicode scalar prefix/suffix and explicit byte boundaries. Existing paragraph/full-package payloads remain supported. Exact reconstruction and TKO validation precede append; replay validates location, paragraph/run ID and UTF-8 range before replacement.
+- The journal still validates full canonical state; only payload size is reduced. Structural changes and multiple changed runs use existing fallbacks. Live editor integration remains disabled.

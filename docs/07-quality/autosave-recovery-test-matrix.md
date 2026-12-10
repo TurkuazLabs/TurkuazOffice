@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.10
+Version: 0.2.11
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -68,3 +68,7 @@ Bagimli Oldugu Katman: Test
 ## Paragraph delta (not runtime-enabled)
 
 - A 40000-character unchanged paragraph plus small Unicode edit exceeds full-postimage limit but fits bounded paragraph delta; replay equals canonical after state. Unsupported oversized title-only change is rejected without mutation. Mixed paragraph delta and full postimage split/undo replay retained.
+
+## Run text delta (not runtime-enabled)
+
+- 70000-character run with emoji prefix and Turkish suffix: small Unicode replacement and reverse replacement replay exactly, payload below 2048 bytes; reject invalid UTF-8 boundary or wrong run identity. Existing mixed format replay remains covered.
