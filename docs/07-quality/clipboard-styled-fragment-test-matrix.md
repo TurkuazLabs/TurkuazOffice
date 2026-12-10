@@ -1,10 +1,12 @@
-# 📄 Dosya Yolu: REPO_ROOT/docs/07-quality/clipboard-styled-fragment-test-matrix.md
-# 📌 Amac: Clipboard styled-fragment canonical mutation acceptance senaryolarini tanimlar
-# 📌 Modul - FileType: Docs - Markdown
-# Version: 0.2.0
-# Aciklama: Styled paste, cut, style preservation, undo ve sinir hata senaryolarini listeler
+<!--
+📄 Dosya Yolu: REPO_ROOT/docs/07-quality/clipboard-styled-fragment-test-matrix.md
+📌 Amac: Clipboard styled-fragment canonical mutation acceptance senaryolarini tanimlar
+📌 Modul - FileType: Docs - Markdown
+Version: 0.2.1
+Aciklama: Styled paste, cut, style preservation, undo ve sinir hata senaryolarini listeler
 
 Bagimli Oldugu Katman: Documentation
+-->
 
 # Clipboard Styled Fragment Test Matrix
 
@@ -68,7 +70,8 @@ Bu matrix atomic canonical mutation dilimini kapsar. OS clipboard event, sanitiz
 | Dikey secim sinirlari | Non-text block gecilmez; hit-test grapheme sinirina snap edilir; bos hedef paragraph offset 0 fallback |
 | Ctrl+Shift+Left/Right | Paragraph sinirinda yeni range; cross-range icinde Unicode word segmentation ile kelime baslangicina veya paragraph kenarina hareket; anchor korunur |
 | Ctrl+Shift sinirlari | Tek paragraph icindeki kelime secimi browser'a birakilir; paragraph ayraci ayri adimdir; AltGr/Meta ve Ctrl+Shift+Up/Down ele alinmaz |
-| Acik | Surekli tercih edilen X koordinati, degisken satir yuksekligi, RTL visual navigation, image replacement, noncancelable IME, pending range typing sirasinda Enter/delete/clipboard/focus degisimi ve gercek WebView2 kabul testi henuz tamamlanmadi |
+| Dikey secim X koordinati | Uzun-kisa-uzun satirda page-relative X korunur; yatay scroll hesaba katilir; anchor/focus degisimi veya yatay secim yeni koordinat baslatir |
+| Acik | Degisken satir yuksekligi, native tek-paragraph hareketiyle tam X surekliligi, RTL visual navigation, image replacement, noncancelable IME, pending range typing sirasinda Enter/delete/clipboard/focus degisimi ve gercek WebView2 kabul testi henuz tamamlanmadi |
 
 | Asiri derin veya cok node'lu HTML | HTML representation reddedilir, plain text varsa fallback edilir |
 | Font family icinde HTML entity/metacharacter | Copy HTML serializer CSS ve HTML baglaminda escape eder |

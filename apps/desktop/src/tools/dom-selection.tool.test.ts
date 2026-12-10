@@ -250,6 +250,72 @@ describe("DomSelectionTool selection direction", () => {
 });
 
 describe("DomSelectionTool vertical range selection", () => {
+  it("retains the desired page-relative column across a short line and horizontal scroll", () => {
+    const page = document.createElement("section");
+    const editors = ["abcdefgh", "x", "abcdefgh"].map((text, index) => {
+      const editor = document.createElement("div");
+      editor.tabIndex = 0;
+      editor.dataset.writerParagraph = WRITER_PARAGRAPH_MARKER_VALUE;
+      editor.dataset.writerParagraphId = "p" + (index + 1);
+      editor.textContent = text;
+      editor.style.lineHeight = "20px";
+      page.append(editor);
+      return editor;
+    });
+    document.body.append(page);
+    const rect = (left: number, top: number, width: number, height: number) => ({
+      left, top, width, height, right: left + width, bottom: top + height,
+      x: left, y: top, toJSON: () => ({}),
+    });
+    let pageLeft = 100;
+    vi.spyOn(page, "getBoundingClientRect").mockImplementation(() => rect(pageLeft, 100, 200, 100));
+    editors.forEach((editor, index) => {
+      vi.spyOn(editor, "getBoundingClientRect").mockImplementation(() =>
+        rect(pageLeft, 100 + index * 40, 200, 20));
+    });
+    const createRange = document.createRange.bind(document);
+    vi.spyOn(document, "createRange").mockImplementation(() => {
+      const range = createRange();
+      Object.defineProperty(range, "getBoundingClientRect", {
+        value: () => {
+          const index = editors.findIndex((editor) => editor.contains(range.startContainer));
+          return rect(pageLeft + range.startOffset * 10, 100 + index * 40, 0, 20);
+        },
+      });
+      return range;
+    });
+    const hit = vi.fn((x: number, y: number) => {
+      const index = Math.round((y - 110) / 40);
+      const editor = editors[index]!;
+      const offset = Math.min(editor.textContent!.length, Math.round((x - pageLeft) / 10));
+      const range = createRange();
+      range.setStart(editor.firstChild!, offset);
+      range.collapse(true);
+      return range;
+    });
+    Object.defineProperty(document, "caretRangeFromPoint", { configurable: true, writable: true, value: hit });
+    editors[0]!.focus();
+    const selection = window.getSelection()!;
+    selection.collapse(editors[0]!.firstChild!, 6);
+    const tool = new DomSelectionTool(new TextOffsetTool());
+    const ids = ["p1", "p2", "p3"];
+    expect(tool.extendVerticalSelection(ids, "down")).toBe(true);
+    expect(selection.focusOffset).toBe(1);
+    pageLeft = 70;
+    expect(tool.extendVerticalSelection(ids, "down")).toBe(true);
+    expect(selection.focusNode).toBe(editors[2]!.firstChild);
+    expect(selection.focusOffset).toBe(6);
+    expect(hit.mock.calls.map(([x]) => x)).toEqual([160, 130]);
+    expect(tool.extendVerticalSelection(ids, "up")).toBe(true);
+    expect(tool.extendVerticalSelection(ids, "up")).toBe(true);
+    expect(selection.isCollapsed).toBe(true);
+    expect(selection.anchorOffset).toBe(6);
+    // An external selection change must seed a new desired column.
+    selection.collapse(editors[0]!.firstChild!, 2);
+    expect(tool.extendVerticalSelection(ids, "down")).toBe(true);
+    expect(hit.mock.calls.at(-1)?.[0]).toBe(90);
+  });
+
   it("projects the focus column across adjacent paragraphs and preserves the original anchor", () => {
     const page = document.createElement("section");
     const source = document.createElement("div");

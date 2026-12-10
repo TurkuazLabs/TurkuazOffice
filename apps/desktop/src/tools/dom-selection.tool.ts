@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/tools/dom-selection.tool.ts
 // # 📌 Amac: Contenteditable DOM selection noktalarini Writer paragraph logical offsetlerine map eder
 // # 📌 Modul - FileType: Tool - TypeScript
-// # Version: 0.2.2
+// # Version: 0.2.3
 // # Aciklama: Browser Range/Selection ve UTF-16 detaylarini Service katmanindan izole eder; selection restore destegi saglar
 // Bagimli Oldugu Katman: Tool
 
@@ -12,7 +12,19 @@ import {
 import type { WriterClipboardSelectionSlice, WriterSelectionView } from "../views/writer-types";
 import type { TextOffsetTool } from "./text-offset.tool";
 
+interface VerticalSelectionColumn {
+  readonly parent: HTMLElement;
+  readonly width: number;
+  readonly relativeX: number;
+  readonly anchorNode: Node;
+  readonly anchorOffset: number;
+  readonly focusNode: Node;
+  readonly focusOffset: number;
+}
+
 export class DomSelectionTool {
+  private verticalSelectionColumn: VerticalSelectionColumn | null = null;
+
   public constructor(private readonly textOffsetTool: TextOffsetTool) {}
 
   public readParagraphSelection(
@@ -49,6 +61,7 @@ export class DomSelectionTool {
   }
 
   public selectDocumentText(paragraphIds: readonly string[]): boolean {
+    this.verticalSelectionColumn = null;
     const active = this.activeWriterParagraph();
     const parent = active?.parentElement;
     if (active === null || parent == null || paragraphIds.length === 0) {
@@ -82,6 +95,7 @@ export class DomSelectionTool {
     direction: "left" | "right",
     byWord = false,
   ): boolean {
+    this.verticalSelectionColumn = null;
     return this.extendKeyboardSelection(paragraphIds, direction, byWord);
   }
 
@@ -147,8 +161,20 @@ export class DomSelectionTool {
       const boundary = forward ? rect.bottom >= bounds.bottom - tolerance
         : rect.top <= bounds.top + tolerance;
       if (!boundary && !cross) {
+        this.verticalSelectionColumn = null;
         return false;
       }
+      // Keep the desired column relative to the page, not the short line
+      // where the previous key press happened to land. DOM identity and
+      // endpoint checks prevent reusing it after an unrelated selection.
+      const pageRect = parent.getBoundingClientRect();
+      const previous = this.verticalSelectionColumn;
+      const relativeX = previous !== null && previous.parent === parent &&
+        previous.width === pageRect.width &&
+        previous.anchorNode === anchorNode && previous.anchorOffset === anchorOffset &&
+        previous.focusNode === focusNode && previous.focusOffset === selection.focusOffset
+        ? previous.relativeX : rect.left - pageRect.left;
+      const preferredX = pageRect.left + relativeX;
       let target = focus;
       let projected: number | null;
       if (boundary) {
@@ -157,9 +183,9 @@ export class DomSelectionTool {
           return cross || neighbor !== undefined;
         }
         target = neighbor;
-        projected = this.projectBoundaryOffset(target, rect, direction);
+        projected = this.projectBoundaryOffset(target, rect, direction, preferredX);
       } else {
-        const point = this.caretPointFromViewport(rect.left,
+        const point = this.caretPointFromViewport(this.clampViewportX(preferredX, bounds),
           (rect.top + rect.bottom) / 2 + (forward ? lineHeight : -lineHeight));
         projected = point !== null && this.containsPoint(target, point.node)
           ? this.logicalOffsetFromPoint(target, point.node, point.offset) : null;
@@ -176,6 +202,10 @@ export class DomSelectionTool {
       const point = this.domPointFromLogicalOffset(target, projected);
       if (point !== null) {
         selection.setBaseAndExtent(anchorNode, anchorOffset, point.node, point.utf16Offset);
+        this.verticalSelectionColumn = {
+          parent, width: pageRect.width, relativeX,
+          anchorNode, anchorOffset, focusNode: point.node, focusOffset: point.utf16Offset,
+        };
         target.scrollIntoView?.({ block: "nearest" });
       }
       return true;
@@ -270,6 +300,7 @@ export class DomSelectionTool {
     root: HTMLElement,
     selectionView: WriterSelectionView,
   ): boolean {
+    this.verticalSelectionColumn = null;
     if (
       selectionView.paragraphId !== root.dataset.writerParagraphId ||
       !Number.isInteger(selectionView.startOffset) ||
@@ -411,17 +442,19 @@ export class DomSelectionTool {
     return Number.isFinite(computed) && computed > 0 ? computed : Math.max(caretHeight, 16);
   }
 
+  private clampViewportX(x: number, bounds: DOMRect): number {
+    return Math.min(Math.max(x, bounds.left + 1), Math.max(bounds.left + 1, bounds.right - 1));
+  }
+
   private projectBoundaryOffset(
     targetRoot: HTMLElement,
     sourceCaretRect: DOMRect,
     direction: "up" | "down",
+    preferredX = sourceCaretRect.left,
   ): number | null {
     const targetRect = targetRoot.getBoundingClientRect();
     const lineHeight = this.visualLineHeight(targetRoot, sourceCaretRect.height);
-    const targetX = Math.min(
-      Math.max(sourceCaretRect.left, targetRect.left + 1),
-      Math.max(targetRect.left + 1, targetRect.right - 1),
-    );
+    const targetX = this.clampViewportX(preferredX, targetRect);
     const halfLine = Math.max(lineHeight / 2, 1);
     const targetY =
       direction === "down"
