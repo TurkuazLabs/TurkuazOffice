@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/06-adr/0022-parallel-module-development.md
 Amac: Monorepo icindeki paralel modul dallari ve entegrasyon sorumlulugunu tanimlar
 Modul - FileType: Architecture - Markdown
-Version: 0.1.0
+Version: 0.2.0
 Aciklama: Mevcut adaylari korur; bagimsiz gelistirme, ortak kontrat ve kabul kapilarini sabitler
 Bagimli Oldugu Katman: Documentation -> CI -> Core
 -->
@@ -10,7 +10,8 @@ Bagimli Oldugu Katman: Documentation -> CI -> Core
 # ADR 0022 - Parallel module development
 
 Durum: Onerilen; kullanici paralel gelistirme yonunu onayladi. Bu PR
-kaynak kodu veya CI davranisini degistirmez.
+mevcut workspace-ci icine odakli Rust modul kontrolu ekler. Runtime
+ve mevcut tam CI kapilari degismez.
 
 ## GOAL
 
@@ -77,8 +78,13 @@ Mevcut workspace-ci, community-preview, code-reachability-audit
 required gate'leri kaldirilmaz. Mevcut workflow'lar PR bazinda
 calisir; modules/* push tek basina yeni CI sozlesmesi degildir.
 
-Onerilen odakli gate: etkilenen crate icin cargo fmt/check/clippy/test,
-ilgili frontend testleri, format ve guvenlik negatif testleri. Yeni
+Ilk odakli gate: workspace-ci Module Rust quality isi, modules/*
+PR'larinda tam eslesmeli branch-to-crate secimi, cargo fmt/check/clippy/test
+ve en az bir kesfedilen test kontrolu. Yalniz Linux hizli domain kanitidir;
+Windows, frontend ve tam workspace/paketleme mevcut islerde kalir.
+Ilk dogrulama modules/core PR'indadir. Diger dallar bu CI degisikligini
+entegrasyonla aldiktan sonra ayni kapiya girer. Ilgili frontend odakli
+secimi sonraki pakettir. Yeni
 crate'in test sayisi sifirsa FAIL/NOT RUN; yok olan crate PASS degildir.
 Paylasilan kontrat, lockfile, IPC veya installer degisirse tam workspace
 ve gercek platform matrix gerekir. Son aday SHA icin required gate
@@ -104,7 +110,8 @@ referanslarinin migration'i ayri kontrollu pakettir.
 
 ## BLOCKERS
 
-Kaynak ayrimi ve modul odakli CI henuz uygulanmadi. Writer/Sheet
+Kaynak ayrimi tamamlanmadi. Ilk Rust modul CI isi eklendi; exact SHA
+sonucu bekleniyor. Diger modul dallarina henuz entegre edilmedi. Writer/Sheet
 adaylarinin ortak version verifier/Cargo/desktop sinirlari develop
 entegrasyonunda uzlastirilmalidir. PDF ve Presentation dependency
 secimi, lisans ve guvenlik incelemesi aciktir.

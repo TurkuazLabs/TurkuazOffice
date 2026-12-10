@@ -11,7 +11,8 @@ Bagimli Oldugu Katman: Documentation
 
 ## Paralel modul gelistirme gecisi
 
-Durum: Dallar olusturuldu; kaynak ayrimi, CI ve entegrasyon tamamlanmadi.
+Durum: Dallar olusturuldu; ilk odakli Rust CI isi Core PR'inda.
+Kaynak ayrimi ve entegrasyon tamamlanmadi.
 
 Kanonik karar: [ADR 0022 - Parallel module development](../06-adr/0022-parallel-module-development.md).
 Milestone numaralari geriye donuk degistirilmez. M6 Slides/Presentation
@@ -25,7 +26,7 @@ urun, desteklenen format veya yeni release vaadi degildir.
 | Sheet | P1.11 reddedilen hucre/formul taslagi; kurulum/kaldirma | PR #84 CI PASS; P1.11 NOT RUN |
 | Presentation | Slide scene modeli, typed mutation, kayipsiz serializasyon | NOT STARTED |
 | PDF | Salt-okunur yerel PDF acma, limitler, sayfa metadata/render | NOT STARTED |
-| Core | Ortak kontrat ve entegrasyon kapisi; paket/tema/locale | Gecis kurallari taslagi |
+| Core | Ortak kontrat ve entegrasyon kapisi; paket/tema/locale | Odakli Rust CI adayi; test bekleniyor |
 
 Bir modulun test basarisi diger modullerin veya suite entegrasyonunun
 basarisi degildir. Mevcut Start Center, dosya API ve installer kanonik
