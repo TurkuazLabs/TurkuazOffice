@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/tests/writer_desktop_service_tests.rs
 // # 📌 Amac: Desktop Writer Service input-to-domain command koprusunu regression testleriyle dogrular
 // # 📌 Modul - FileType: Test - Rust
-// # Version: 0.2.11
+// # Version: 0.2.12
 // # Aciklama: Editor commandlari ile local TKO save/open ve error contractlarini Tauri runtime olmadan test eder
 // Bagimli Oldugu Katman: Service
 
@@ -338,6 +338,72 @@ fn managed_journal_rotates_after_save_and_preserves_previous_segments() {
             .head,
         second_head
     );
+    std::fs::remove_dir_all(root).expect("cleanup");
+}
+
+#[test]
+fn managed_journal_retires_only_verified_obsolete_generations() {
+    use turkuaz_office_desktop_lib::config::constants::{
+        RECOVERY_JOURNAL_GENERATION_PREFIX, RECOVERY_JOURNAL_RECEIPT_SUFFIX,
+    };
+    use turkuaz_office_desktop_lib::services::writer_recovery_journal_service::LiveWriterJournal;
+    use turkuaz_office_desktop_lib::tools::recovery_journal_tool::JournalError;
+
+    let root = temp_file_stem("journal-managed-retention");
+    let parent = root.join("journals");
+    std::fs::create_dir_all(&parent).expect("parent");
+    let mut service =
+        WriterDesktopService::with_state_roots(root.join("snapshots"), root.join("recent.yml"))
+            .with_managed_recovery_journal(parent.clone());
+    let initial = service.create_document();
+    let paragraph = initial.paragraphs[0].id.clone();
+    let mut heads = Vec::new();
+    for text in ["One", "Two", "Three"] {
+        let edited = service
+            .replace_paragraph_text(&initial.id, &paragraph, text)
+            .expect("edit");
+        let head = service.recovery_journal_head().expect("published head");
+        assert_eq!(head.revision, edited.revision);
+        heads.push(head);
+    }
+    let entries = LiveWriterJournal::discover_segments(&parent).expect("scan");
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].result, Err(JournalError::Locked));
+    let segment = &entries[0].root;
+    assert_eq!(
+        LiveWriterJournal::reopen_generation(segment, &heads[0]),
+        Err(JournalError::ReadFailed)
+    );
+    for head in &heads[1..] {
+        assert_eq!(
+            LiveWriterJournal::reopen_generation(segment, head)
+                .expect("retained generation")
+                .revision,
+            head.revision
+        );
+    }
+    let damaged = segment.join(format!(
+        "{RECOVERY_JOURNAL_GENERATION_PREFIX}{}{RECOVERY_JOURNAL_RECEIPT_SUFFIX}",
+        heads[1].revision
+    ));
+    std::fs::write(&damaged, b"damaged").expect("corrupt obsolete receipt");
+    let unrelated = segment.join("unrelated.txt");
+    std::fs::write(&unrelated, b"keep").expect("unrelated");
+    let edited = service
+        .replace_paragraph_text(&initial.id, &paragraph, "Four")
+        .expect("edit despite cleanup failure");
+    let newest = service.recovery_journal_head().expect("newest head");
+    assert_eq!(newest.revision, edited.revision);
+    assert_eq!(std::fs::read(&damaged).expect("retained"), b"damaged");
+    assert_eq!(std::fs::read(&unrelated).expect("retained"), b"keep");
+    drop(service);
+    let fallback =
+        LiveWriterJournal::reopen_generation(segment, &heads[2]).expect("previous verified head");
+    assert_eq!(fallback.revision, heads[2].revision);
+    let recovered = LiveWriterJournal::reopen_generation(segment, &newest).expect("newest");
+    let view = turkuaz_office_writer::WriterDocumentView::from(recovered);
+    assert_eq!(view.paragraphs, edited.paragraphs);
+    assert_eq!(view.revision, edited.revision);
     std::fs::remove_dir_all(root).expect("cleanup");
 }
 

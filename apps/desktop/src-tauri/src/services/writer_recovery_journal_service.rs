@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/services/writer_recovery_journal_service.rs
 // # 📌 Amac: Writer canonical revizyonlarini recovery journal ile deterministik yeniden yukler
 // # 📌 Modul - FileType: Service - Rust
-// # Version: 0.1.9
+// # Version: 0.1.10
 // # Aciklama: Sinirli TKO replay ve opt-in kalici journal segmenti
 // Bagimli Oldugu Katman: Service -> Tool -> Config
 
@@ -89,6 +89,7 @@ pub struct LiveWriterJournal {
     journal: RecoveryJournal,
     persistent_root: Option<PathBuf>,
     _session_lock: Option<File>,
+    managed_recent_revisions: Option<[Option<u64>; 2]>,
 }
 
 impl LiveWriterJournal {
@@ -101,6 +102,7 @@ impl LiveWriterJournal {
             journal,
             persistent_root: None,
             _session_lock: None,
+            managed_recent_revisions: None,
         })
     }
 
@@ -160,7 +162,9 @@ impl LiveWriterJournal {
             "{RECOVERY_JOURNAL_SEGMENT_PREFIX}{}-{timestamp}-{sequence}",
             std::process::id()
         ));
-        Self::begin_persistent(document, &root)
+        let mut live = Self::begin_persistent(document, &root)?;
+        live.managed_recent_revisions = Some([None, None]);
+        Ok(live)
     }
 
     fn read_checkpoint(root: &Path) -> Result<Vec<u8>, JournalError> {
@@ -379,6 +383,21 @@ impl LiveWriterJournal {
             candidate.publish_generation(root)?;
             if Self::reopen_generation(root, &head)? != *after {
                 return Err(JournalError::InvalidFormat);
+            }
+            // BURAK-RECOVERY-001: retire only a revision verified during this
+            // managed session, after two verified descendants are durable.
+            // A failed cleanup must never invalidate an acknowledged edit.
+            if let Some(recent) = &mut self.managed_recent_revisions {
+                if let [Some(obsolete), Some(fallback)] = *recent {
+                    let _ = RecoveryJournal::retire_generation(
+                        root,
+                        candidate.anchor(),
+                        obsolete,
+                        fallback,
+                        &head,
+                    );
+                }
+                *recent = [recent[1], Some(head.revision)];
             }
         }
         self.journal = candidate;

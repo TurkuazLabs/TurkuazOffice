@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.22
+Version: 0.2.23
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -119,3 +119,7 @@ Bagimli Oldugu Katman: Test
 ## Managed capacity rollover (P0.42)
 
 - Alternate bounded 48,000-character paragraph replacements until the encoded journal capacity is reached. Every acknowledged edit must publish its own revision, including the rollover edit, with no ordinary snapshot created. After releasing the service, discover and replay both the retained old head and the new head; the latter must match the edited paragraphs. Existing capacity and fixed-path fallback tests remain applicable. Native test does not establish UI latency, concurrent quota enforcement or automatic cleanup safety.
+
+## Managed generation retention (P0.43)
+
+- Three successive managed edits retire only the oldest tracked generation, leaving both newer generations independently replayable. Corrupt the next obsolete receipt, add an unrelated file and perform another edit: retirement must refuse the corrupt generation without discarding the new acknowledged edit or the unrelated file. After service drop, replay both retained verified heads and compare the newest paragraphs and revision. Capacity rollover and fixed-path tests remain applicable. Real filesystem power-loss durability and whole-segment cleanup are not established.

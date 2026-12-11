@@ -2,7 +2,7 @@
 📄 Dosya Yolu: REPO_ROOT/docs/02-architecture/autosave-recovery.md
 📌 Amac: Autosave, crash recovery ve session restore davranislarini tanimlar
 📌 Modul - FileType: Docs - Markdown
-Version: 0.2.22
+Version: 0.2.23
 Aciklama: Kayip veri riskini azaltan recovery state machine ve retention sinirini tanimlar
 
 Bagimli Oldugu Katman: Documentation
@@ -147,3 +147,7 @@ Session restore, acik tab listesi ve unsaved state referanslarini tutabilir; bel
 ## Managed capacity rollover (P0.42)
 
 - When an existing managed journal returns LimitExceeded, retry the same acknowledged edit once in a fresh segment anchored to its pre-edit document. The previous segment remains locked until the attempt finishes and is never deleted. Single-path and in-memory acceptance modes do not rotate. Other errors, an oversized individual edit or a full managed parent retain the existing ordinary autosave fallback. No automatic pruning, cap increase, default activation or new entry point.
+
+## Managed generation retention (P0.43)
+
+- Only a live managed preview session tracks its two most recent successfully published and replay-verified edit revisions. After the next generation is published and replayed, attempt to retire the oldest tracked revision through the existing locked, verified descendant-chain contract. The checkpoint and initial generation, two newest edit generations, uncertain or unrelated files and all segment directories remain untouched by this policy. Fixed-path and in-memory acceptance modes are unchanged. Failed retirement does not roll back the edit and is not retried by this session; partially unpublished files may remain. No cross-session segment cleanup or guarantee of total storage quota; journal remains opt-in.
