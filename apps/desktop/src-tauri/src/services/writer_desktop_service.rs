@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/services/writer_desktop_service.rs
 // # 📌 Amac: Desktop Writer requestlerini canonical Writer command, storage ve recovery servislerine cevirir
 // # 📌 Modul - FileType: Service - Rust
-// # Version: 0.2.6
+// # Version: 0.2.7
 // # Aciklama: Edit, local TKO Open/Save ve autosave recovery akislarini domain Controller uzerinden koordine eder
 // Bagimli Oldugu Katman: Service -> Controller -> Service -> Repo -> Tool
 
@@ -206,24 +206,31 @@ impl WriterDesktopService {
         if before == after {
             return Ok(view);
         }
-        self.live_recovery_journal = self
-            .live_recovery_journal
-            .take()
-            .or_else(|| {
-                if let Some(parent) = &self.managed_journal_parent {
-                    LiveWriterJournal::begin_managed(&before, parent).ok()
-                } else if let Some(root) = &self.persistent_journal_root {
-                    LiveWriterJournal::begin_persistent(&before, root).ok()
-                } else {
-                    LiveWriterJournal::begin(&before).ok()
+        let continuing = self.live_recovery_journal.is_some();
+        let journal = self.live_recovery_journal.take().or_else(|| {
+            if let Some(parent) = &self.managed_journal_parent {
+                LiveWriterJournal::begin_managed(&before, parent).ok()
+            } else if let Some(root) = &self.persistent_journal_root {
+                LiveWriterJournal::begin_persistent(&before, root).ok()
+            } else {
+                LiveWriterJournal::begin(&before).ok()
+            }
+        });
+        self.live_recovery_journal =
+            journal.and_then(|mut journal| match journal.record(&before, &after) {
+                Ok(()) => Some(journal),
+                Err(JournalError::LimitExceeded) if continuing => {
+                    // Keep the old segment locked and intact until the same edit
+                    // has been attempted in one fresh managed segment.
+                    let parent = self.managed_journal_parent.as_ref()?;
+                    let mut replacement = LiveWriterJournal::begin_managed(&before, parent).ok()?;
+                    replacement.record(&before, &after).ok()?;
+                    Some(replacement)
                 }
-            })
-            .and_then(|mut journal| {
-                journal.record(&before, &after).ok()?;
-                Some(journal)
+                Err(_) => None,
             });
         // Unsupported or failed recording leaves the acknowledged edit intact.
-        // Managed mode starts a fresh segment on the next successful edit.
+        // Managed mode retries a capacity failure once, then falls back.
         // Explicit single-segment mode never reuses an existing directory.
         // Autosave retains the canonical fallback.
         Ok(view)

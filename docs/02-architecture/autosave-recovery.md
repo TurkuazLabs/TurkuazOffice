@@ -2,7 +2,7 @@
 📄 Dosya Yolu: REPO_ROOT/docs/02-architecture/autosave-recovery.md
 📌 Amac: Autosave, crash recovery ve session restore davranislarini tanimlar
 📌 Modul - FileType: Docs - Markdown
-Version: 0.2.21
+Version: 0.2.22
 Aciklama: Kayip veri riskini azaltan recovery state machine ve retention sinirini tanimlar
 
 Bagimli Oldugu Katman: Documentation
@@ -143,3 +143,7 @@ Session restore, acik tab listesi ve unsaved state referanslarini tutabilir; bel
 
 - The existing desktop constructor reads `TURKUAZ_OFFICE_RECOVERY_JOURNAL` once; only exact value `1` enables managed journal publication. The existing OS state root contains a separate `writer-journal-preview` directory, not the normal recovery snapshot directory. Relative roots and non-directory final paths are rejected. Normal startup without opt-in does not create this directory. Setup failure is exposed through journal list IPC; ordinary edit and snapshot fallback remain available.
 - Restart with the same opt-in to discover preview journals. No automatic deletion, migration, default enablement or new user-facing CLI. The existing Writer startup picker remains the entry point. Native child-process termination test covers published Unicode edit/split recovery with no autosave; does not prove WebView2, unacknowledged edits, power loss, capacity lifecycle or performance. Journal content is local plaintext; use disposable test documents only. Existing state-root trust and filesystem race limitations apply.
+
+## Managed capacity rollover (P0.42)
+
+- When an existing managed journal returns LimitExceeded, retry the same acknowledged edit once in a fresh segment anchored to its pre-edit document. The previous segment remains locked until the attempt finishes and is never deleted. Single-path and in-memory acceptance modes do not rotate. Other errors, an oversized individual edit or a full managed parent retain the existing ordinary autosave fallback. No automatic pruning, cap increase, default activation or new entry point.

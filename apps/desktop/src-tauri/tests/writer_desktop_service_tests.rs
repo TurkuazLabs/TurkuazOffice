@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/tests/writer_desktop_service_tests.rs
 // # 📌 Amac: Desktop Writer Service input-to-domain command koprusunu regression testleriyle dogrular
 // # 📌 Modul - FileType: Test - Rust
-// # Version: 0.2.10
+// # Version: 0.2.11
 // # Aciklama: Editor commandlari ile local TKO save/open ve error contractlarini Tauri runtime olmadan test eder
 // Bagimli Oldugu Katman: Service
 
@@ -338,6 +338,66 @@ fn managed_journal_rotates_after_save_and_preserves_previous_segments() {
             .head,
         second_head
     );
+    std::fs::remove_dir_all(root).expect("cleanup");
+}
+
+#[test]
+fn managed_journal_rolls_over_on_the_edit_that_exceeds_segment_capacity() {
+    use turkuaz_office_desktop_lib::services::writer_recovery_journal_service::LiveWriterJournal;
+
+    let root = temp_file_stem("journal-managed-rollover");
+    let parent = root.join("journals");
+    let snapshots = root.join("snapshots");
+    std::fs::create_dir_all(&parent).expect("parent");
+    let mut service =
+        WriterDesktopService::with_state_roots(snapshots.clone(), root.join("recent.yml"))
+            .with_managed_recovery_journal(parent.clone());
+    let initial = service.create_document();
+    let paragraph = initial.paragraphs[0].id.clone();
+    // Each replacement fits the individual payload limit, but the cumulative
+    // journal exceeds its encoded byte limit within this bounded loop.
+    let texts = ["a".repeat(48_000), "b".repeat(48_000)];
+    let mut previous_head = None;
+    let mut rollover = None;
+    for index in 0..32 {
+        let edited = service
+            .replace_paragraph_text(&initial.id, &paragraph, &texts[index % 2])
+            .expect("canonical edit");
+        let head = service.recovery_journal_head().expect("same edit published");
+        assert_eq!(head.revision, edited.revision);
+        if std::fs::read_dir(&parent).expect("segments").count() == 2 {
+            rollover = Some((edited, head));
+            break;
+        }
+        previous_head = Some(head);
+    }
+    let (edited, head) = rollover.expect("bounded capacity rollover");
+    let previous_head = previous_head.expect("previous segment head");
+    assert!(!snapshots.exists());
+    drop(service);
+
+    let entries = LiveWriterJournal::discover_segments(&parent).expect("discover");
+    assert_eq!(entries.len(), 2);
+    for expected in [&previous_head, &head] {
+        let entry = entries
+            .iter()
+            .find(|entry| {
+                entry
+                    .result
+                    .as_ref()
+                    .ok()
+                    .and_then(Option::as_ref)
+                    .is_some_and(|candidate| &candidate.head == expected)
+            })
+            .expect("verified segment retained");
+        let recovered = LiveWriterJournal::reopen_generation(&entry.root, expected)
+            .expect("replay generation");
+        let view = turkuaz_office_writer::WriterDocumentView::from(recovered);
+        assert_eq!(view.revision, expected.revision);
+        if expected == &head {
+            assert_eq!(view.paragraphs, edited.paragraphs);
+        }
+    }
     std::fs::remove_dir_all(root).expect("cleanup");
 }
 

@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.21
+Version: 0.2.22
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -115,3 +115,7 @@ Bagimli Oldugu Katman: Test
 
 - Exact opt-in only; disabled/invalid values do not create preview storage. Existing file at preview root rejects setup, reports discovery failure and preserves canonical edit and TKO fallback. No overwrite of existing file.
 - Native process test: start the integration test binary as a child with isolated state root, publish Unicode insertion and split, signal readiness, kill and reap child before autosave. Restart service with same opt-in; OS lock released, discover and explicitly prepare/restore expected two paragraphs. Test is bounded and not a real Tauri/WebView2 process or electrical power-cut test.
+
+## Managed capacity rollover (P0.42)
+
+- Alternate bounded 48,000-character paragraph replacements until the encoded journal capacity is reached. Every acknowledged edit must publish its own revision, including the rollover edit, with no ordinary snapshot created. After releasing the service, discover and replay both the retained old head and the new head; the latter must match the edited paragraphs. Existing capacity and fixed-path fallback tests remain applicable. Native test does not establish UI latency, concurrent quota enforcement or automatic cleanup safety.
