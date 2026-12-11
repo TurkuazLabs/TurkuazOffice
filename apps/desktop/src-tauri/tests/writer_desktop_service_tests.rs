@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/tests/writer_desktop_service_tests.rs
 // # 📌 Amac: Desktop Writer Service input-to-domain command koprusunu regression testleriyle dogrular
 // # 📌 Modul - FileType: Test - Rust
-// # Version: 0.2.9
+// # Version: 0.2.10
 // # Aciklama: Editor commandlari ile local TKO save/open ve error contractlarini Tauri runtime olmadan test eder
 // Bagimli Oldugu Katman: Service
 
@@ -477,6 +477,152 @@ fn selected_managed_journal_prepares_verified_snapshot_without_loading_editor() 
             .len(),
         1
     );
+    drop(restarted);
+    std::fs::remove_dir_all(root).expect("cleanup");
+}
+
+#[test]
+fn runtime_journal_preview_is_opt_in_and_reports_unavailable_storage() {
+    use std::ffi::OsStr;
+    use turkuaz_office_desktop_lib::config::constants::RECOVERY_JOURNAL_DIRECTORY_NAME;
+
+    let root = temp_file_stem("journal-runtime-preview");
+    let parent = root.join(RECOVERY_JOURNAL_DIRECTORY_NAME);
+    for value in [None, Some(OsStr::new("0")), Some(OsStr::new("true"))] {
+        let mut service =
+            WriterDesktopService::with_state_roots(root.join("snapshots"), root.join("recent.yml"))
+                .with_runtime_recovery_journal(&root, value);
+        let initial = service.create_document();
+        service
+            .replace_paragraph_text(&initial.id, &initial.paragraphs[0].id, "Normal")
+            .expect("normal edit");
+        assert!(service.recovery_journal_head().is_none());
+        assert!(
+            service
+                .list_managed_journal_segments()
+                .expect("disabled")
+                .is_empty()
+        );
+        assert!(!parent.exists());
+    }
+    std::fs::create_dir_all(&root).expect("root");
+    std::fs::write(&parent, b"existing file").expect("blocked path");
+    let mut service =
+        WriterDesktopService::with_state_roots(root.join("snapshots"), root.join("recent.yml"))
+            .with_runtime_recovery_journal(&root, Some(OsStr::new("1")));
+    assert!(service.list_managed_journal_segments().is_err());
+    let initial = service.create_document();
+    let edited = service
+        .replace_paragraph_text(&initial.id, &initial.paragraphs[0].id, "Fallback")
+        .expect("normal edit");
+    assert!(service.recovery_journal_head().is_none());
+    service
+        .create_recovery_snapshot(&edited.id, None, 0)
+        .expect("fallback");
+    assert_eq!(
+        std::fs::read(&parent).expect("existing file"),
+        b"existing file"
+    );
+    drop(service);
+    std::fs::remove_dir_all(root).expect("cleanup");
+}
+
+const JOURNAL_CRASH_TEST_ROOT_ENV: &str = "TURKUAZ_TEST_JOURNAL_CRASH_ROOT";
+
+// A test-only child runs the actual native service. The parent kills it
+// after two verified edits, before autosave or normal destructor execution.
+#[test]
+fn runtime_journal_crash_child() {
+    use std::ffi::OsStr;
+
+    let Some(root) = std::env::var_os(JOURNAL_CRASH_TEST_ROOT_ENV) else {
+        return;
+    };
+    let root = std::path::PathBuf::from(root);
+    let mut service =
+        WriterDesktopService::with_state_roots(root.join("snapshots"), root.join("recent.yml"))
+            .with_runtime_recovery_journal(&root, Some(OsStr::new("1")));
+    let initial = service.create_document();
+    let paragraph = initial.paragraphs[0].id.clone();
+    let edited = service
+        .replace_paragraph_text(&initial.id, &paragraph, "A🙂çB")
+        .expect("edit");
+    let split = service
+        .split_paragraph(&edited.id, &paragraph, 2)
+        .expect("split");
+    assert_eq!(
+        service
+            .recovery_journal_head()
+            .expect("published")
+            .revision,
+        split.revision
+    );
+    std::fs::write(root.join("ready"), b"ready").expect("ready");
+    // Bounded fallback if the parent disappears; no unbounded child wait.
+    std::thread::sleep(std::time::Duration::from_secs(60));
+    drop(service);
+    panic!("parent did not terminate child");
+}
+
+#[test]
+fn runtime_journal_recovers_after_abrupt_native_process_termination() {
+    use std::ffi::OsStr;
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    let root = temp_file_stem("journal-crash-process");
+    std::fs::create_dir_all(&root).expect("root");
+    let mut child = Command::new(std::env::current_exe().expect("test executable"))
+        .args(["--exact", "runtime_journal_crash_child", "--nocapture"])
+        .env(JOURNAL_CRASH_TEST_ROOT_ENV, &root)
+        .stdout(Stdio::null())
+        .spawn()
+        .expect("start native child");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let ready = loop {
+        if root.join("ready").is_file() {
+            break true;
+        }
+        if child.try_wait().expect("child status").is_some() || Instant::now() >= deadline {
+            break false;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let kill_result = child.kill();
+    let status = child.wait().expect("child reaped");
+    assert!(ready, "child failed to publish before timeout");
+    kill_result.expect("terminate native process");
+    assert!(!status.success());
+    assert!(!root.join("snapshots").exists());
+
+    let mut restarted =
+        WriterDesktopService::with_state_roots(root.join("snapshots"), root.join("recent.yml"))
+            .with_runtime_recovery_journal(&root, Some(OsStr::new("1")));
+    let entries = restarted.list_managed_journal_segments().expect("discover");
+    assert_eq!(entries.len(), 1);
+    let entry = &entries[0];
+    let id = entry
+        .root
+        .file_name()
+        .and_then(|name| name.to_str())
+        .expect("segment ID");
+    let candidate = entry
+        .result
+        .as_ref()
+        .expect("lock released by OS")
+        .as_ref()
+        .expect("candidate");
+    assert_eq!(candidate.head.revision, candidate.highest_seen_revision);
+    let snapshot = restarted
+        .prepare_journal_recovery(id, candidate)
+        .expect("prepare");
+    let (restored, _) = restarted
+        .restore_recovery_snapshot(&snapshot.snapshot_id)
+        .expect("restore");
+    assert_eq!(restored.paragraphs.len(), 2);
+    assert_eq!(restored.paragraphs[0].plain_text, "A🙂");
+    assert_eq!(restored.paragraphs[1].plain_text, "çB");
+    assert_eq!(restored.revision, snapshot.recovery_revision);
     drop(restarted);
     std::fs::remove_dir_all(root).expect("cleanup");
 }

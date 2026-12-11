@@ -2,7 +2,7 @@
 📄 Dosya Yolu: REPO_ROOT/docs/02-architecture/autosave-recovery.md
 📌 Amac: Autosave, crash recovery ve session restore davranislarini tanimlar
 📌 Modul - FileType: Docs - Markdown
-Version: 0.2.20
+Version: 0.2.21
 Aciklama: Kayip veri riskini azaltan recovery state machine ve retention sinirini tanimlar
 
 Bagimli Oldugu Katman: Documentation
@@ -138,3 +138,8 @@ Session restore, acik tab listesi ve unsaved state referanslarini tutabilir; bel
 ## Startup recovery picker (P0.40)
 
 - Query both ordinary TKO snapshots and managed journal segments; show recoverable candidates and per-segment errors, including a newer incomplete revision. Explicit Prepare revalidates the selected journal through IPC and adds a normal recovery copy without opening it. Existing Recover/Compare/Discard apply to that copy, not the journal. Defer continues startup without deleting files; refresh rechecks the managed list. Default native journal mode remains disabled.
+
+## Runtime journal preview (P0.41)
+
+- The existing desktop constructor reads `TURKUAZ_OFFICE_RECOVERY_JOURNAL` once; only exact value `1` enables managed journal publication. The existing OS state root contains a separate `writer-journal-preview` directory, not the normal recovery snapshot directory. Relative roots and non-directory final paths are rejected. Normal startup without opt-in does not create this directory. Setup failure is exposed through journal list IPC; ordinary edit and snapshot fallback remain available.
+- Restart with the same opt-in to discover preview journals. No automatic deletion, migration, default enablement or new user-facing CLI. The existing Writer startup picker remains the entry point. Native child-process termination test covers published Unicode edit/split recovery with no autosave; does not prove WebView2, unacknowledged edits, power loss, capacity lifecycle or performance. Journal content is local plaintext; use disposable test documents only. Existing state-root trust and filesystem race limitations apply.

@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/config/constants.rs
 // # 📌 Amac: Desktop Rust shell error code ve state sabitlerini merkezi tutar
 // # 📌 Modul - FileType: Config - Rust
-// # Version: 0.8.11
+// # Version: 0.8.12
 // # Aciklama: Writer, Sheet, storage, recovery ve Service katmanlarinda magic string kullanilmasini engeller
 // Bagimli Oldugu Katman: Config
 
@@ -78,6 +78,8 @@ pub const APP_DIRECTORY_NAME: &str = "TurkuazOffice";
 pub const LINUX_APP_DIRECTORY_NAME: &str = "turkuaz-office";
 pub const TURKUAZLABS_DIRECTORY_NAME: &str = "TurkuazLabs";
 pub const RECOVERY_DIRECTORY_NAME: &str = "recovery";
+pub const RECOVERY_JOURNAL_DIRECTORY_NAME: &str = "writer-journal-preview";
+pub const RECOVERY_JOURNAL_PREVIEW_ENV: &str = "TURKUAZ_OFFICE_RECOVERY_JOURNAL";
 pub const RECENT_FILES_METADATA_NAME: &str = "recent-files.yml";
 pub const RECENT_FILES_MAX_ENTRIES: usize = 12;
 pub const MAX_RECENT_FILES_METADATA_BYTES: u64 = 65_536;

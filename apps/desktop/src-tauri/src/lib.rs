@@ -2,7 +2,7 @@
 // # 📌 Amac: Turkuaz Office Desktop Tauri runtime composition rootunu kurar
 // # 📌 Modul - FileType: Desktop - Rust
 // # Version: 0.11.0
-// Writer recovery revision: P0.40 (shared module contract unchanged)
+// Writer recovery revision: P0.41 (shared module contract unchanged)
 // # Aciklama: Suite launch hedefi, Writer/Sheet state, chart dahil IPC controller ve Tauri Builder kaydini merkezi baslatir
 // Bagimli Oldugu Katman: Controller -> Service
 
@@ -27,11 +27,10 @@ use controllers::writer_desktop_controller::{
     writer_export_pdf, writer_get_asset, writer_get_file_session, writer_import_docx,
     writer_insert_image_data, writer_list_journal_segments, writer_list_recent_files,
     writer_list_recovery_snapshots, writer_list_templates, writer_merge_with_previous,
-    writer_open_document,
-    writer_prepare_journal_recovery, writer_record_recent_file, writer_redo, writer_reload_from_disk,
-    writer_replace_all_ranges, writer_replace_paragraph_text, writer_replace_range_with_styled_runs,
-    writer_restore_recovery_snapshot, writer_save_document, writer_split_paragraph,
-    writer_take_startup_file, writer_undo,
+    writer_open_document, writer_prepare_journal_recovery, writer_record_recent_file, writer_redo,
+    writer_reload_from_disk, writer_replace_all_ranges, writer_replace_paragraph_text,
+    writer_replace_range_with_styled_runs, writer_restore_recovery_snapshot, writer_save_document,
+    writer_split_paragraph, writer_take_startup_file, writer_undo,
 };
 use services::sheet_desktop_service::SheetDesktopService;
 use services::writer_desktop_service::WriterDesktopService;

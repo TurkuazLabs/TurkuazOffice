@@ -1,13 +1,15 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/views/recovery_dto.rs
 // # 📌 Amac: Recovery Service sonuclarini frontend icin read-only serializable DTO kontratina cevirir
 // # 📌 Modul - FileType: View - Rust
-// # Version: 0.2.1
+// # Version: 0.2.2
 // # Aciklama: Snapshot listesi, restore sonucu ve compare verisini implementation detayindan ayirir
 // Bagimli Oldugu Katman: View
 
 use serde::{Deserialize, Serialize};
 
-use crate::services::writer_recovery_journal_service::{DiscoveredJournal, JournalSegmentDiscovery};
+use crate::services::writer_recovery_journal_service::{
+    DiscoveredJournal, JournalSegmentDiscovery,
+};
 use crate::services::writer_recovery_service::{RecoveryComparison, RecoverySnapshot};
 use crate::tools::recovery_journal_tool::{JournalError, JournalHead};
 use crate::views::error_dto::DesktopErrorDto;
@@ -125,7 +127,9 @@ impl TryFrom<JournalCandidateDto> for DiscoveredJournal {
 }
 
 fn parse_revision(value: &str) -> Result<u64, JournalError> {
-    let revision = value.parse::<u64>().map_err(|_| JournalError::InvalidFormat)?;
+    let revision = value
+        .parse::<u64>()
+        .map_err(|_| JournalError::InvalidFormat)?;
     if revision.to_string() != value {
         return Err(JournalError::InvalidFormat);
     }

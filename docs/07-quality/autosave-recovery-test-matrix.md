@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.20
+Version: 0.2.21
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -110,3 +110,8 @@ Bagimli Oldugu Katman: Test
 ## Startup recovery picker
 
 - Journal-only startup blocks ordinary document creation; selecting Prepare creates an ordinary recovery copy without opening the editor. Duplicate clicks are guarded; failed preparation preserves the candidate and reports an error. Deferred startup does not discard snapshots or journals. Actual WebView2 acceptance and runtime opt-in remain open.
+
+## Runtime journal preview
+
+- Exact opt-in only; disabled/invalid values do not create preview storage. Existing file at preview root rejects setup, reports discovery failure and preserves canonical edit and TKO fallback. No overwrite of existing file.
+- Native process test: start the integration test binary as a child with isolated state root, publish Unicode insertion and split, signal readiness, kill and reap child before autosave. Restart service with same opt-in; OS lock released, discover and explicitly prepare/restore expected two paragraphs. Test is bounded and not a real Tauri/WebView2 process or electrical power-cut test.

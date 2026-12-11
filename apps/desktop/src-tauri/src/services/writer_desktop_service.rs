@@ -1,11 +1,12 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/services/writer_desktop_service.rs
 // # 📌 Amac: Desktop Writer requestlerini canonical Writer command, storage ve recovery servislerine cevirir
 // # 📌 Modul - FileType: Service - Rust
-// # Version: 0.2.5
+// # Version: 0.2.6
 // # Aciklama: Edit, local TKO Open/Save ve autosave recovery akislarini domain Controller uzerinden koordine eder
 // Bagimli Oldugu Katman: Service -> Controller -> Service -> Repo -> Tool
 
-use std::path::PathBuf;
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
 
 use turkuaz_office_format_adapters::DocxCompatibilityReport;
 use turkuaz_office_writer::{
@@ -15,7 +16,7 @@ use turkuaz_office_writer::{
     WriterTemplateSummary,
 };
 
-use crate::config::constants::RECENT_FILES_METADATA_NAME;
+use crate::config::constants::{RECENT_FILES_METADATA_NAME, RECOVERY_JOURNAL_PREVIEW_ENV};
 use crate::config::constants::{
     ERROR_ASSET_NOT_FOUND, ERROR_DOCUMENT_REVISION_CONFLICT, ERROR_INVALID_OFFSET,
     ERROR_INVALID_REPLACE_BATCH, ERROR_PARAGRAPH_NOT_FOUND, MAX_WRITER_PASTE_PARAGRAPHS,
@@ -57,6 +58,7 @@ pub struct WriterDesktopService {
     recovery_journal_enabled: bool,
     persistent_journal_root: Option<PathBuf>,
     managed_journal_parent: Option<PathBuf>,
+    journal_startup_error: Option<JournalError>,
     live_recovery_journal: Option<LiveWriterJournal>,
 }
 
@@ -67,6 +69,10 @@ impl WriterDesktopService {
             RecoveryPathTool::recovery_directory(),
             state_root.join(RECENT_FILES_METADATA_NAME),
             StartupFileService::from_arguments(StartupArgumentsTool::arguments()),
+        )
+        .with_runtime_recovery_journal(
+            &state_root,
+            std::env::var_os(RECOVERY_JOURNAL_PREVIEW_ENV).as_deref(),
         )
     }
 
@@ -120,7 +126,29 @@ impl WriterDesktopService {
             recovery_journal_enabled: false,
             persistent_journal_root: None,
             managed_journal_parent: None,
+            journal_startup_error: None,
             live_recovery_journal: None,
+        }
+    }
+
+    // Runtime preview follows the same native editing and recovery picker
+    // as normal Writer. Only an exact opt-in enables journal publication.
+    pub fn with_runtime_recovery_journal(
+        mut self,
+        state_root: &Path,
+        value: Option<&OsStr>,
+    ) -> Self {
+        if !RecoveryPathTool::journal_preview_enabled(value) {
+            return self;
+        }
+        match RecoveryPathTool::prepare_journal_preview_root(state_root) {
+            Ok(parent) => self.with_managed_recovery_journal(parent),
+            Err(error) => {
+                // Preserve normal editing and TKO autosave. Expose the
+                // startup failure through the existing journal list IPC.
+                self.journal_startup_error = Some(error);
+                self
+            }
         }
     }
 
@@ -386,6 +414,9 @@ impl WriterDesktopService {
     pub fn list_managed_journal_segments(
         &self,
     ) -> Result<Vec<JournalSegmentDiscovery>, DesktopErrorDto> {
+        if let Some(error) = self.journal_startup_error {
+            return Err(DesktopErrorDto::from(error));
+        }
         let Some(parent) = &self.managed_journal_parent else {
             return Ok(Vec::new());
         };
