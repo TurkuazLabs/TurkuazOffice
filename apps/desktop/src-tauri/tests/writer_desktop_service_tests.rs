@@ -429,7 +429,9 @@ fn managed_journal_rolls_over_on_the_edit_that_exceeds_segment_capacity() {
         let edited = service
             .replace_paragraph_text(&initial.id, &paragraph, &texts[index % 2])
             .expect("canonical edit");
-        let head = service.recovery_journal_head().expect("same edit published");
+        let head = service
+            .recovery_journal_head()
+            .expect("same edit published");
         assert_eq!(head.revision, edited.revision);
         if std::fs::read_dir(&parent).expect("segments").count() == 2 {
             rollover = Some((edited, head));
@@ -456,8 +458,8 @@ fn managed_journal_rolls_over_on_the_edit_that_exceeds_segment_capacity() {
                     .is_some_and(|candidate| &candidate.head == expected)
             })
             .expect("verified segment retained");
-        let recovered = LiveWriterJournal::reopen_generation(&entry.root, expected)
-            .expect("replay generation");
+        let recovered =
+            LiveWriterJournal::reopen_generation(&entry.root, expected).expect("replay generation");
         let view = turkuaz_office_writer::WriterDocumentView::from(recovered);
         assert_eq!(view.revision, expected.revision);
         if expected == &head {
