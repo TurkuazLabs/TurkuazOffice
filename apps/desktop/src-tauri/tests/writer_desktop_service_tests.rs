@@ -551,10 +551,7 @@ fn runtime_journal_crash_child() {
         .split_paragraph(&edited.id, &paragraph, 2)
         .expect("split");
     assert_eq!(
-        service
-            .recovery_journal_head()
-            .expect("published")
-            .revision,
+        service.recovery_journal_head().expect("published").revision,
         split.revision
     );
     std::fs::write(root.join("ready"), b"ready").expect("ready");
