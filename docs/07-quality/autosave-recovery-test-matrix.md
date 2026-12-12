@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.23
+Version: 0.2.24
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -123,3 +123,7 @@ Bagimli Oldugu Katman: Test
 ## Managed generation retention (P0.43)
 
 - Three successive managed edits retire only the oldest tracked generation, leaving both newer generations independently replayable. Corrupt the next obsolete receipt, add an unrelated file and perform another edit: retirement must refuse the corrupt generation without discarding the new acknowledged edit or the unrelated file. After service drop, replay both retained verified heads and compare the newest paragraphs and revision. Capacity rollover and fixed-path tests remain applicable. Real filesystem power-loss durability and whole-segment cleanup are not established.
+
+## Publication verification cost (P0.44)
+
+- Publish an edit, independently replay it, then compare a different valid journal sharing the same anchor and revision: exact publication verification must reject the alternate chain. Replace the checkpoint with a different valid TKO and attempt a subsequent edit: reject it without advancing the in-memory head; restore the checkpoint and replay the previous verified generation. Existing Unicode, crash, rollover and retention regressions remain mandatory. This is an operation-count optimization, not a measured latency benchmark.

@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/services/writer_recovery_journal_service.rs
 // # 📌 Amac: Writer canonical revizyonlarini recovery journal ile deterministik yeniden yukler
 // # 📌 Modul - FileType: Service - Rust
-// # Version: 0.1.10
+// # Version: 0.1.11
 // # Aciklama: Sinirli TKO replay ve opt-in kalici journal segmenti
 // Bagimli Oldugu Katman: Service -> Tool -> Config
 
@@ -381,9 +381,7 @@ impl LiveWriterJournal {
         )?;
         if let Some(root) = &self.persistent_root {
             candidate.publish_generation(root)?;
-            if Self::reopen_generation(root, &head)? != *after {
-                return Err(JournalError::InvalidFormat);
-            }
+            Self::verify_published_generation(root, &self.checkpoint, &candidate)?;
             // BURAK-RECOVERY-001: retire only a revision verified during this
             // managed session, after two verified descendants are durable.
             // A failed cleanup must never invalidate an acknowledged edit.
@@ -401,6 +399,27 @@ impl LiveWriterJournal {
             }
         }
         self.journal = candidate;
+        Ok(())
+    }
+
+    // append_revision already replays the old chain and validates the exact
+    // new document. Re-read the checkpoint and complete published journal
+    // instead of serializing and replaying every historical document again.
+    // BURAK-RECOVERY-002: byte-identical anchor and structurally identical
+    // verified journal are required; revision equality alone is insufficient.
+    fn verify_published_generation(
+        root: &Path,
+        checkpoint: &[u8],
+        candidate: &RecoveryJournal,
+    ) -> Result<(), JournalError> {
+        if Self::read_checkpoint(root)? != checkpoint {
+            return Err(JournalError::InvalidAnchor);
+        }
+        let loaded =
+            RecoveryJournal::load_generation(root, candidate.anchor(), candidate.head_revision())?;
+        if &loaded != candidate {
+            return Err(JournalError::InvalidFormat);
+        }
         Ok(())
     }
 
@@ -950,6 +969,71 @@ mod tests {
             WriterRecoveryJournalService::replay(&loaded, &checkpoint, &head),
             Ok(undone)
         );
+        std::fs::remove_dir_all(root).expect("cleanup");
+    }
+
+    #[test]
+    fn publication_verification_rejects_different_checkpoint_and_valid_alternate_chain() {
+        let mut editor = WriterEditorService::new(
+            InMemoryWriterDocumentRepository::new(),
+            SequentialWriterIdTool::new(),
+        );
+        let initial = editor.create_document("Publication test");
+        let root = std::env::temp_dir().join(format!(
+            "turkuaz-writer-publication-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        let mut live = LiveWriterJournal::begin_persistent(&initial, &root).expect("begin");
+        let mut edited = initial.clone();
+        edited.title = "First edit".to_owned();
+        edited.revision += 1;
+        live.record(&initial, &edited).expect("publish");
+        let head = live.head();
+        assert_eq!(
+            LiveWriterJournal::reopen_generation(&root, &head),
+            Ok(edited.clone())
+        );
+
+        let mut alternate = edited.clone();
+        alternate.title = "Different edit".to_owned();
+        let mut other =
+            WriterRecoveryJournalService::from_checkpoint(&live.checkpoint).expect("anchor");
+        WriterRecoveryJournalService::append_revision(
+            &mut other,
+            &live.checkpoint,
+            &initial,
+            &alternate,
+        )
+        .expect("alternate chain");
+        assert_eq!(other.head_revision(), head.revision);
+        assert_eq!(
+            LiveWriterJournal::verify_published_generation(&root, &live.checkpoint, &other),
+            Err(JournalError::InvalidFormat)
+        );
+
+        let mut wrong = initial.clone();
+        wrong.title = "Wrong checkpoint".to_owned();
+        let bytes = TkoPackageService::serialize(&wrong, "test").expect("wrong checkpoint");
+        let path = root.join(RECOVERY_JOURNAL_CHECKPOINT_FILE);
+        std::fs::write(&path, bytes).expect("replace checkpoint");
+        let mut next = edited.clone();
+        next.title = "Second edit".to_owned();
+        next.revision += 1;
+        assert_eq!(
+            live.record(&edited, &next),
+            Err(JournalError::InvalidAnchor)
+        );
+        assert_eq!(live.head(), head);
+        std::fs::write(path, &live.checkpoint).expect("restore checkpoint");
+        assert_eq!(
+            LiveWriterJournal::reopen_generation(&root, &head),
+            Ok(edited)
+        );
+        drop(live);
         std::fs::remove_dir_all(root).expect("cleanup");
     }
 

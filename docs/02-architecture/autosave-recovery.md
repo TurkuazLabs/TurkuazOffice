@@ -2,7 +2,7 @@
 📄 Dosya Yolu: REPO_ROOT/docs/02-architecture/autosave-recovery.md
 📌 Amac: Autosave, crash recovery ve session restore davranislarini tanimlar
 📌 Modul - FileType: Docs - Markdown
-Version: 0.2.23
+Version: 0.2.24
 Aciklama: Kayip veri riskini azaltan recovery state machine ve retention sinirini tanimlar
 
 Bagimli Oldugu Katman: Documentation
@@ -151,3 +151,7 @@ Session restore, acik tab listesi ve unsaved state referanslarini tutabilir; bel
 ## Managed generation retention (P0.43)
 
 - Only a live managed preview session tracks its two most recent successfully published and replay-verified edit revisions. After the next generation is published and replayed, attempt to retire the oldest tracked revision through the existing locked, verified descendant-chain contract. The checkpoint and initial generation, two newest edit generations, uncertain or unrelated files and all segment directories remain untouched by this policy. Fixed-path and in-memory acceptance modes are unchanged. Failed retirement does not roll back the edit and is not retried by this session; partially unpublished files may remain. No cross-session segment cleanup or guarantee of total storage quota; journal remains opt-in.
+
+## Publication verification cost (P0.44)
+
+- The native append still replays the previous chain, validates the transition and verifies the reconstructed new TKO document. After publication, read the checkpoint and require byte equality with the validated checkpoint; load the receipt and complete generation using the existing chain verification, then require exact journal equality with the in-memory candidate. This replaces the redundant second document replay, not the disk readback or hash-chain checks. Only advance the in-memory head after success. Startup discovery, explicit recovery, Save verification and retirement rules remain unchanged. No schema or quota changes. Historical replay work remains proportional to chain length; no measured UI latency claim.
