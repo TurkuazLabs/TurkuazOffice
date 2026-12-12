@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.27
+Version: 0.2.28
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -140,3 +140,8 @@ Bagimli Oldugu Katman: Test
 ## Windows WebView edit and journal recovery (P0.47)
 
 - The existing Windows preview job runs a Node 24 test against the staged EXE. No additional dependency or production IPC is introduced. WebView2 debugging is enabled only for the disposable child process on loopback with a separate profile for each launch; validate the target origin and endpoint before connecting. Use CDP browser input for Unicode text, Enter and recovery button clicks, not direct native commands or synthetic repository mutations. Verify paragraph text, acknowledged statusbar revision and published journal receipt, terminate the test process tree, restart using the same disposable state root, select Prepare and Recover in the existing startup UI, and verify exact paragraphs/revision. The prepared recovery copy is selected after any ordinary startup snapshots. Bounded timeouts fail CI; runner-owned test data is not recursively deleted. This is not IME, electrical power-loss, save-dialog, or journal-only timing proof; ordinary autosave may have run before termination. Actual runner execution is required for a PASS.
+
+## Windows standard-token UI acceptance (P0.48)
+
+- P0.47 workspace CI and native window smoke passed, but WebView target discovery failed with ECONNREFUSED. WebView2 150 elevated-host security hardening is a plausible cause (upstream wry issue 1782; MicrosoftEdge/WebView2Feedback issue 5645), not yet confirmed on this runner. Do not change WebView security policy, registry, production configuration or downgrade the runtime. A hosted-CI wrapper checks token elevation; if needed, use a uniquely named temporary interactive scheduled task with Limited run level under the existing runner identity. The worker rejects an elevated token, reports log/exit status and the parent unregisters its own task. If no limited interactive token is available, fail rather than report a false PASS. CDP stays loopback and child-only. Node syntax check precedes the test.
+- Extend the real edit scenario with Ctrl+Z and Ctrl+Y, requiring the second paragraph to become empty and then return exactly, with increasing acknowledged revisions before journal recovery. File dialog Save/Open and rapid input acceptance remain NOT RUN until separately implemented and executed.

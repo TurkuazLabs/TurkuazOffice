@@ -1,7 +1,7 @@
 // Dosya Yolu: REPO_ROOT/tools/writer-windows-ui-smoke.mjs
 // Amac: Staged Windows EXE uzerinde gercek WebView2 edit ve recovery akisini sinar.
 // Modul - FileType: Test - JavaScript
-// Version: 0.1.0
+// Version: 0.1.1
 // Aciklama: Yalniz izole CI surecinde loopback CDP ve mevcut Writer UI kullanir.
 // Bagimli Oldugu Katman: CI -> Desktop View
 
@@ -189,6 +189,16 @@ async function focusEnd(cdp, index) {
     "s.removeAllRanges(); s.addRange(range); return document.activeElement === e; })()"
   ), true);
 }
+async function historyShortcut(cdp, key, virtualKey) {
+  const code = "Key" + key.toUpperCase();
+  await cdp.call("Input.dispatchKeyEvent", {
+    type: "rawKeyDown", key, code, modifiers: 2, windowsVirtualKeyCode: virtualKey,
+  });
+  await cdp.call("Input.dispatchKeyEvent", {
+    type: "keyUp", key, code, modifiers: 2, windowsVirtualKeyCode: virtualKey,
+  });
+}
+
 async function clickButton(cdp, labels, last = false) {
   const expression = "(() => { const items = Array.from(document.querySelectorAll('.writer-recovery button'))" +
     ".filter(e => !e.disabled && " + JSON.stringify(labels) + ".includes(e.textContent.trim()));" +
@@ -225,11 +235,28 @@ async function main() {
       (await texts(cdp)).length === 2 && await revision(cdp) >= 2);
     await focusEnd(cdp, 1);
     await cdp.call("Input.insertText", { text: SECOND });
-    const finalRevision = await until("Acknowledged second paragraph", async () => {
+    const typedRevision = await until("Acknowledged second paragraph", async () => {
       const actual = await texts(cdp);
       const rev = await revision(cdp);
       return actual.length === 2 && actual[0] === FIRST && actual[1] === SECOND && rev >= 3 ? rev : false;
     });
+    await focusEnd(cdp, 1);
+    await historyShortcut(cdp, "z", 90);
+    const undoRevision = await until("Acknowledged undo", async () => {
+      const actual = await texts(cdp);
+      const rev = await revision(cdp);
+      return actual.length === 2 && actual[0] === FIRST && actual[1] === "" && rev > typedRevision
+        ? rev : false;
+    });
+    await focusEnd(cdp, 1);
+    await historyShortcut(cdp, "y", 89);
+    const finalRevision = await until("Acknowledged redo", async () => {
+      const actual = await texts(cdp);
+      const rev = await revision(cdp);
+      return actual.length === 2 && actual[0] === FIRST && actual[1] === SECOND && rev > undoRevision
+        ? rev : false;
+    });
+    console.log("PASS: WebView2 undo and redo acknowledged", undoRevision, finalRevision);
     const journal = join(root, "TurkuazLabs", "TurkuazOffice", "writer-journal-preview");
     await until("Published journal receipt", async () => {
       const segments = await readdir(journal, { withFileTypes: true });
