@@ -1,7 +1,7 @@
 ﻿# Dosya Yolu: REPO_ROOT/tools/run-writer-windows-ui-smoke.ps1
 # Amac: Staged Windows Writer EXE uzerinde native UI Automation kabul testi.
 # Modul - FileType: Test - PowerShell
-# Version: 0.2.0
+# Version: 0.2.1
 # Aciklama: Hosted CI, izole state, native UIA ve kullanici klavye girisi; debug portu yok.
 # Bagimli Oldugu Katman: CI -> Desktop View
 
@@ -14,7 +14,19 @@ Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.For
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
+using System.Collections.Generic;
 public static class WriterSmokeWindow {
+    private delegate bool EnumProc(IntPtr hwnd, IntPtr param);
+    [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr hwnd, EnumProc callback, IntPtr param);
+    public static IntPtr[] ChildHandles(IntPtr parent) {
+        var handles = new List<IntPtr>();
+        EnumChildWindows(parent, (hwnd, param) => {
+            if (handles.Count >= 64) return false;
+            handles.Add(hwnd);
+            return true;
+        }, IntPtr.Zero);
+        return handles.ToArray();
+    }
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
 }
@@ -78,8 +90,31 @@ function Get-Elements($Window, [string[]]$Names, $ControlType) {
     }
 }
 
+# A WebView2 provider can be attached to a native child HWND.
+# Search one scope at a time so duplicate paragraph providers cannot
+# inflate the document count.
+function Get-WriterScopes($Process) {
+    $main = Get-Window $Process
+    if ($null -eq $main) { return }
+    $main
+    foreach ($handle in [WriterSmokeWindow]::ChildHandles($Process.MainWindowHandle)) {
+        try {
+            $element = [Windows.Automation.AutomationElement]::FromHandle($handle)
+            if ($null -ne $element) { $element }
+        } catch [Windows.Automation.ElementNotAvailableException] {
+            # A transient child may disappear during startup.
+        }
+    }
+}
+
 function Get-Editors($Process) {
-    Get-Elements (Get-Window $Process) $editorNames ([Windows.Automation.ControlType]::Edit)
+    foreach ($scope in Get-WriterScopes $Process) {
+        $editors = @(Get-Elements $scope $editorNames ([Windows.Automation.ControlType]::Edit))
+        if ($editors.Count -gt 0) {
+            $editors
+            return
+        }
+    }
 }
 
 function Get-EditorText($Element) {
@@ -96,17 +131,68 @@ function Get-EditorText($Element) {
 }
 
 function Get-Revision($Process) {
-    $window = Get-Window $Process
-    if ($null -eq $window) { return -1 }
     $condition = [Windows.Automation.PropertyCondition]::new(
         [Windows.Automation.AutomationElement]::ControlTypeProperty,
         [Windows.Automation.ControlType]::Text)
-    foreach ($element in $window.FindAll([Windows.Automation.TreeScope]::Descendants, $condition)) {
-        if ($element.Current.Name -match '^(?:Revision|Revizyon):\s*(\d+)$') {
-            return [long]$Matches[1]
+    $walker = [Windows.Automation.TreeWalker]::RawViewWalker
+    foreach ($scope in Get-WriterScopes $Process) {
+        foreach ($element in $scope.FindAll([Windows.Automation.TreeScope]::Descendants, $condition)) {
+            $name = $element.Current.Name
+            if ($name -match '^(?:Revision|Revizyon):\s*(\d+)$') {
+                return [long]$Matches[1]
+            }
+            # Solid can expose the static label and numeric text as siblings.
+            if ($name -match '^(?:Revision|Revizyon):\s*$') {
+                $next = $walker.GetNextSibling($element)
+                if ($null -ne $next -and
+                    $next.Current.ControlType -eq [Windows.Automation.ControlType]::Text -and
+                    $next.Current.Name -match '^\s*(\d+)\s*$') {
+                    return [long]$Matches[1]
+                }
+            }
         }
     }
     return -1
+}
+
+function Write-WriterDiagnostics($Process) {
+    # Only inspect the disposable fixture's own native window and child scopes.
+    # Never dump the global desktop or clipboard.
+    if ($null -eq $Process) { return }
+    try {
+        $Process.Refresh()
+        Write-Host ("UIA diagnostic: pid={0}; exited={1}; title={2}; hwnd={3}" -f
+            $Process.Id, $Process.HasExited, $Process.MainWindowTitle, $Process.MainWindowHandle)
+        if ($Process.HasExited) { return }
+        $scopeIndex = 0
+        $total = 0
+        foreach ($scope in Get-WriterScopes $Process) {
+            if ($scopeIndex -ge 12 -or $total -ge 240) { break }
+            $scopeIndex++
+            Write-Host ("UIA scope {0}: class={1}; type={2}" -f
+                $scopeIndex, $scope.Current.ClassName, $scope.Current.ControlType.ProgrammaticName)
+            $nodes = $scope.FindAll([Windows.Automation.TreeScope]::Descendants,
+                [Windows.Automation.Condition]::TrueCondition)
+            Write-Host "UIA descendants: $($nodes.Count)"
+            foreach ($node in $nodes) {
+                if ($total -ge 240) { break }
+                $total++
+                $info = $node.Current
+                $name = ([string]$info.Name) -replace '[\r\n\t]', ' '
+                if ($name.Length -gt 160) { $name = $name.Substring(0, 160) }
+                Write-Host ("UIA node type={0}; class={1}; id={2}; name={3}; focus={4}" -f
+                    $info.ControlType.ProgrammaticName, $info.ClassName, $info.AutomationId, $name,
+                    $info.IsKeyboardFocusable)
+            }
+        }
+        $editors = @(Get-Editors $Process)
+        Write-Host ("UIA matched editors={0}; revision={1}" -f $editors.Count, (Get-Revision $Process))
+        foreach ($editor in $editors | Select-Object -First 8) {
+            try {
+                Write-Host ("UIA editor text length={0}" -f ([string](Get-EditorText $editor)).Length)
+            } catch { Write-Host "UIA editor read error: $($_.Exception.Message)" }
+        }
+    } catch { Write-Host "UIA diagnostics incomplete: $($_.Exception.Message)" }
 }
 
 function Wait-Document($Process, [string[]]$Expected, [long]$After, [string]$Label) {
@@ -114,7 +200,7 @@ function Wait-Document($Process, [string[]]$Expected, [long]$After, [string]$Lab
         $editors = @(Get-Editors $Process)
         if ($editors.Count -ne $Expected.Count) { return $false }
         for ($index = 0; $index -lt $Expected.Count; $index++) {
-            if ((Get-EditorText $editors[$index]) -cne $Expected[$index]) { return $false }
+            if (([string](Get-EditorText $editors[$index])) -cne $Expected[$index]) { return $false }
         }
         $revision = Get-Revision $Process
         if ($revision -le $After) { return $false }
@@ -148,9 +234,19 @@ function Paste-WriterText($Process, [string]$Text) {
     Send-WriterKeys $Process '^v'
 }
 
+function Get-RecoveryButtons($Process, [string[]]$Names) {
+    foreach ($scope in Get-WriterScopes $Process) {
+        $buttons = @(Get-Elements $scope $Names ([Windows.Automation.ControlType]::Button))
+        if ($buttons.Count -gt 0) {
+            $buttons
+            return
+        }
+    }
+}
+
 function Invoke-RecoveryButton($Process, [string[]]$Names, [switch]$Last) {
     $button = Wait-Condition "Recovery button $($Names[0])" {
-        $buttons = @(Get-Elements (Get-Window $Process) $Names ([Windows.Automation.ControlType]::Button) |
+        $buttons = @(Get-RecoveryButtons $Process $Names |
             Where-Object { $_.Current.IsEnabled })
         if ($buttons.Count -eq 0) { return $null }
         if ($Last) { return $buttons[-1] }
@@ -206,13 +302,16 @@ try {
     $process = Start-Writer 'webview-restart'
     Invoke-RecoveryButton $process $prepareNames
     $null = Wait-Condition 'Prepared journal copy' {
-        $buttons = @(Get-Elements (Get-Window $process) $prepareNames ([Windows.Automation.ControlType]::Button))
-        $buttons.Count -eq 0 -and @(Get-Elements (Get-Window $process) $recoverNames ([Windows.Automation.ControlType]::Button)).Count -gt 0
+        $buttons = @(Get-RecoveryButtons $process $prepareNames)
+        $buttons.Count -eq 0 -and @(Get-RecoveryButtons $process $recoverNames).Count -gt 0
     }
     Invoke-RecoveryButton $process $recoverNames -Last
     $restored = Wait-Document $process @($first, $second) ($final - 1) 'Recovered exact paragraphs'
     if ($restored -ne $final) { throw "Recovery revision mismatch: $restored != $final" }
     Write-Host 'PASS: Windows UIA edit, split, undo/redo and journal recovery.'
+} catch {
+    Write-WriterDiagnostics $process
+    throw
 } finally {
     try { Stop-Writer $process } finally {
         [Windows.Forms.Clipboard]::Clear()

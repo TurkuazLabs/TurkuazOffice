@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.29
+Version: 0.2.30
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -149,3 +149,7 @@ Bagimli Oldugu Katman: Test
 ## Native Windows UI Automation acceptance (P0.49)
 
 - P0.48 workspace CI and native launch passed. The limited scheduled task remained elevated and correctly failed closed. Supersede the P0.47/P0.48 CDP and task-wrapper approach with the existing smoke entrypoint rewritten to use Windows UI Automation (UIAutomationClient/Types) and Windows Forms input in STA. Remove the obsolete Node script; no scheduled tasks, new accounts, WebView debugging ports, security policy changes or production hooks. Run only on disposable hosted CI, isolate LOCALAPPDATA and browser profiles, require the exact launched window and foreground before keyboard input. Clipboard contains only test text and is cleared after the run. Force renderer accessibility for the child process only. Select localized paragraph controls via UIA, read Value/Text patterns, verify exact text and increasing revision after Unicode paste, Enter split, undo and redo. Require a journal receipt, terminate the launched process tree, restart and invoke the existing Prepare/Recover buttons; verify exact restored paragraphs and revision. UIA discovery/input/verification failures fail CI. No claimed PASS until runner evidence. Save/Open, physical keyboard IME and journal-only crash timing remain NOT RUN.
+
+## Windows UIA startup diagnostics (P0.50a)
+
+- P0.49 workspace CI and native launch/close passed, but Blank Writer UIA editor timed out before any edit. The log did not identify whether the editor, text or revision predicate failed. Search the outer window and up to 64 owned descendant HWND provider roots individually, not by merging duplicate editor/button results. Accept a complete localized revision string or an adjacent numeric Text sibling after the exact revision label. Preserve exact text, count and revision assertions; normalize an empty PowerShell output to an empty string only. On failure, log window identity, up to 12 scopes/240 nodes, matched editor count, revision and text lengths before cleanup. Diagnostics are restricted to disposable fixture windows, not the global desktop or clipboard. No production code or policy changes. The Save/New/Open candidate remains unpublished until this acceptance boundary is verified; rebase it onto the eventual verified head. Root cause is not yet proven; runner evidence is required.
