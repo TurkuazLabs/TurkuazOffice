@@ -1,8 +1,8 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/language/en.ts
 // # 📌 Amac: Turkuaz Office Desktop English UI metinlerini merkezi saglar
 // # 📌 Modul - FileType: Language - TypeScript
-// Version: 0.12.1
-// Writer recovery revision: P0.40 (shared module contract unchanged)
+// Version: 0.12.0
+// Writer recovery revision: P0.45 (shared module contract unchanged)
 // Aciklama: Writer and Sheet module, ribbon, grid, file/recovery, print and status labels for en-US
 // Bagimli Oldugu Katman: Language
 

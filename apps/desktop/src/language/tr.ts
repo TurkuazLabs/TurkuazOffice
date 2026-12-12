@@ -1,8 +1,8 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/language/tr.ts
 // # 📌 Amac: Turkuaz Office Desktop Turkce UI metinlerini merkezi saglar
 // # 📌 Modul - FileType: Language - TypeScript
-// # Version: 0.12.1
-// Writer recovery revision: P0.40 (shared module contract unchanged)
+// # Version: 0.12.0
+// Writer recovery revision: P0.45 (shared module contract unchanged)
 // # Aciklama: Writer ve Sheet modul, ribbon, grid, Functions/Charts ve status alanlari icin ASCII Turkce label kaynagidir
 // Bagimli Oldugu Katman: Language
 

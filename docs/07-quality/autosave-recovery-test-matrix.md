@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.25
+Version: 0.2.26
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -131,3 +131,8 @@ Bagimli Oldugu Katman: Test
 ## Recovery journal degradation status (P0.45)
 
 - A full managed directory permits an ordinary snapshot with degradation flag true; freeing a test-only slot and making another edit permits publication and a snapshot with flag false. Frontend autosave regression verifies a successful degraded snapshot does not set the ordinary snapshot error and a later successful snapshot clears the warning. Native WebView statusbar rendering remains manual acceptance.
+
+## Windows native preview acceptance (P0.46)
+
+- Existing community-preview Windows job launches its staged raw EXE with --module=writer, a disposable LOCALAPPDATA and WebView2 profile, and exact journal opt-in. Require a native window handle and Writer title within 60 seconds, the isolated journal root, and a graceful zero-code exit within 15 seconds. Failure is a CI failure; no installer or production release is implied. This checks native launch/close only, not WebView rendering or editing.
+- Manual Windows acceptance on the same candidate SHA: type Turkish/Unicode text; split at end and middle, repeat Enter, test rapid typing, selection, undo/redo, IME and paste. Save/reopen and compare paragraphs. With disposable preview state, terminate after acknowledged edits, restart with opt-in, prepare the candidate, recover and compare text/revision. Test full managed capacity warning on ordinary autosave, then a later successful journal snapshot clearing it. Verify keyboard menu exclusivity, Escape, outside click and statusbar localization. Record OS/WebView2 version, EXE SHA256, exact candidate, each outcome and evidence; unexecuted cases remain NOT RUN.
