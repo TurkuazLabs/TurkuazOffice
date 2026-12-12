@@ -1,18 +1,20 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/views/writer-paragraph.tsx
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/views/writer-paragraph.tsx
 // # 📌 Amac: Writer paragraph runlarini IME-aware contenteditable rich-text yuzeyinde render eder
 // # 📌 Modul - FileType: View - TSX
-// # Version: 0.2.4
+// # Version: 0.2.6
 // # Aciklama: Typography, paragraph alignment, clipboard, DOM input ve selection eventlerini Controller'a aktarir
 // Bagimli Oldugu Katman: View -> Controller -> Language
 
-import { createEffect, createSignal, Index, onCleanup, type Accessor } from "solid-js";
+import { createEffect, createSignal, Index, onCleanup, onMount, Show, type Accessor } from "solid-js";
 
 import { WRITER_PARAGRAPH_MARKER_VALUE } from "../config/dom-contract";
 import { CARET_NAVIGATION_KEYS, KEYBOARD_KEYS } from "../config/keyboard";
-import { WRITER_INPUT_DEBOUNCE_MS } from "../config/runtime-config";
+import { WRITER_INPUT_DEBOUNCE_MS, WRITER_TYPING_HISTORY_IDLE_MS } from "../config/runtime-config";
 import type { WriterController } from "../controllers/writer.controller";
 import type { LanguageService } from "../language/language-service";
-import type { WriterParagraphView, WriterResolvedFontView, WriterRunView } from "./writer-types";
+import type {
+  WriterParagraphView, WriterPendingSplitInput, WriterResolvedFontView, WriterRunView,
+} from "./writer-types";
 
 interface WriterParagraphProps {
   readonly paragraph: WriterParagraphView;
@@ -30,37 +32,67 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
     props.paragraph.runs,
   );
   let renderedParagraphId = props.paragraph.id;
+  let acknowledgedText = props.paragraph.plainText;
   let editor!: HTMLDivElement;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let typingGroup: string | undefined;
+  let lastTypingAt = 0;
   let suppressNextBlurCommit = false;
+  let splitPending = false;
+  let pendingInput: WriterPendingSplitInput[] = [];
+  const [unappliedInput, setUnappliedInput] = createSignal("");
+  const [hasUnappliedInput, setHasUnappliedInput] = createSignal(false);
+  let renderGeneration = 0;
+  let disposed = false;
 
   createEffect(() => {
     const nextParagraphId = props.paragraph.id;
     const nextRuns = props.paragraph.runs;
     const nextText = props.paragraph.plainText;
     props.paragraph.style.alignment;
+    const generation = ++renderGeneration;
+    const authoritativeSplit = splitPending;
 
     if (renderedParagraphId !== nextParagraphId) {
       renderedParagraphId = nextParagraphId;
-      setRenderedRuns(nextRuns);
+      acknowledgedText = nextText;
+      typingGroup = undefined;
+      clearPendingCommit();
+      setRenderedRuns([...nextRuns]);
       return;
     }
 
     queueMicrotask(() => {
+      if (disposed || generation !== renderGeneration) {
+        return;
+      }
       const editorIsActive = document.activeElement === editor;
       const liveText = editor.textContent ?? "";
+      const previousText = acknowledgedText;
+      acknowledgedText = nextText;
+      const canAccept = authoritativeSplit || (
+        !isComposing() &&
+        (!editorIsActive || liveText === nextText ||
+          (liveText === previousText && timer === undefined))
+      );
 
-      if (!editorIsActive || liveText === nextText) {
-        setRenderedRuns(nextRuns);
-      }
-
-      if (editorIsActive) {
-        props.controller.restoreSelection(props.paragraph.id, editor);
+      if (canAccept) {
+        // An unchanged active DOM is not a newer draft. Undo/redo and other
+        // authoritative updates must replace it, while newer typing survives.
+        if (authoritativeSplit || liveText !== nextText) {
+          typingGroup = undefined;
+          clearPendingCommit();
+        }
+        setRenderedRuns([...nextRuns]);
+        if (editorIsActive && !authoritativeSplit) {
+          props.controller.restoreSelection(props.paragraph.id, editor);
+        }
       }
     });
   });
 
   onCleanup(() => {
+    disposed = true;
     if (timer !== undefined) {
       clearTimeout(timer);
     }
@@ -77,17 +109,38 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
     props.controller.captureSelection(props.paragraph.id, editor);
   };
 
-  const scheduleCommit = () => {
-    clearPendingCommit();
-    timer = setTimeout(() => {
-      timer = undefined;
-      void props.controller.commitParagraphFromEditor(props.paragraph.id, editor);
-    }, WRITER_INPUT_DEBOUNCE_MS);
-  };
-
   const commitNow = () => {
     clearPendingCommit();
-    void props.controller.commitParagraphFromEditor(props.paragraph.id, editor);
+    if (typingGroup === undefined) {
+      void props.controller.commitParagraphFromEditor(props.paragraph.id, editor);
+    } else {
+      void props.controller.commitParagraphFromEditor(props.paragraph.id, editor, typingGroup);
+    }
+  };
+
+  onMount(() => {
+    const unregister = props.controller.registerRecoveryDraftFlusher(editor, () => {
+      if (disposed || props.readOnly || isComposing() || splitPending ||
+          timer === undefined || renderedParagraphId !== props.paragraph.id) {
+        return null;
+      }
+      const draft = { paragraphId: props.paragraph.id, text: editor.textContent ?? "" };
+      commitNow();
+      return draft;
+    });
+    onCleanup(unregister);
+  });
+
+  const scheduleCommit = () => {
+    clearPendingCommit();
+    timer = setTimeout(commitNow, WRITER_INPUT_DEBOUNCE_MS);
+  };
+
+  const closeTypingGroup = () => {
+    if (timer !== undefined && !splitPending && !isComposing()) {
+      commitNow();
+    }
+    typingGroup = undefined;
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
@@ -99,17 +152,37 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
     }
 
     if (CARET_NAVIGATION_KEYS.includes(event.key)) {
+      closeTypingGroup();
       props.controller.clearTypingStyle();
+    } else if (event.ctrlKey || event.metaKey || event.altKey) {
+      closeTypingGroup();
     }
 
     if (event.key === KEYBOARD_KEYS.enter) {
       event.preventDefault();
+      if (splitPending) {
+        pendingInput.push({ kind: "enter" });
+        return;
+      }
       clearPendingCommit();
+      typingGroup = undefined;
+      splitPending = true;
+      pendingInput = [];
+      const inputBatch = pendingInput;
       suppressNextBlurCommit = true;
       void props.controller
-        .splitParagraphFromEditor(props.paragraph.id, editor)
+        .splitParagraphFromEditor(props.paragraph.id, editor, inputBatch)
         .finally(() => {
           queueMicrotask(() => {
+            // Native acknowledgement removes entries. If replay stops early,
+            // expose remaining text for copying rather than silently dropping it.
+            if (!disposed && inputBatch.length > 0) {
+              const remaining = inputBatch.map((input) =>
+                input.kind === "text" ? input.text : input.kind === "enter" ? "\n" : "").join("");
+              setUnappliedInput((previous) => previous + remaining);
+              setHasUnappliedInput(true);
+            }
+            splitPending = false;
             suppressNextBlurCommit = false;
           });
         });
@@ -128,6 +201,16 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
         event.preventDefault();
         return;
       }
+    }
+
+    if (splitPending && (event.key === KEYBOARD_KEYS.backspace || event.key === KEYBOARD_KEYS.delete)) {
+      event.preventDefault();
+      if (!event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+        pendingInput.push({ kind: event.key === KEYBOARD_KEYS.backspace ? "backspace" : "delete" });
+      } else {
+        setHasUnappliedInput(true);
+      }
+      return;
     }
 
     if (
@@ -152,6 +235,7 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
   };
 
   return (
+    <>
     <div
       ref={editor}
       class="writer-paragraph"
@@ -165,55 +249,107 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
       data-writer-paragraph-id={props.paragraph.id}
       style={{ "text-align": props.paragraph.style.alignment }}
       onFocus={captureSelection}
-      onPointerDown={() => props.controller.clearTypingStyle()}
+      onPointerDown={() => {
+        closeTypingGroup();
+        props.controller.clearTypingStyle();
+      }}
       onMouseUp={captureSelection}
       onKeyUp={captureSelection}
-      onInput={() => {
-        if (props.readOnly) {
+      onBeforeInput={(event) => {
+        if (splitPending) {
+          if (event.cancelable && !event.isComposing && !isComposing()) {
+            if (event.inputType === "insertText" && event.data) {
+              pendingInput.push({ kind: "text", text: event.data });
+            } else if (event.inputType === "insertParagraph") {
+              pendingInput.push({ kind: "enter" });
+            } else if (event.inputType === "deleteContentBackward") {
+              pendingInput.push({ kind: "backspace" });
+            } else if (event.inputType === "deleteContentForward") {
+              pendingInput.push({ kind: "delete" });
+            }
+          }
+          event.preventDefault();
+        }
+      }}
+      onInput={(event) => {
+        if (props.readOnly || splitPending) {
           return;
         }
         captureSelection();
-        if (!isComposing()) {
-          scheduleCommit();
+        if (isComposing() || event.isComposing) {
+          return;
         }
+        if (event.inputType === "insertText" && event.data) {
+          const now = performance.now();
+          if (typingGroup === undefined || now - lastTypingAt >= WRITER_TYPING_HISTORY_IDLE_MS) {
+            typingGroup = globalThis.crypto?.randomUUID?.();
+          }
+          lastTypingAt = now;
+          if (/[\s\p{P}]/u.test(event.data)) {
+            // A word boundary closes the current history group, without
+            // postponing canonical document commits.
+            commitNow();
+            typingGroup = undefined;
+            return;
+          }
+        } else {
+          typingGroup = undefined;
+        }
+        scheduleCommit();
       }}
       onCopy={(event) => {
         props.controller.copySelection(props.paragraph.id, editor, event);
       }}
       onCut={(event) => {
+        if (splitPending) {
+          event.preventDefault();
+          return;
+        }
         if (props.readOnly) {
           return;
         }
-        clearPendingCommit();
+        closeTypingGroup();
+        typingGroup = undefined;
         void props.controller.cutSelection(props.paragraph.id, editor, event);
       }}
       onPaste={(event) => {
+        if (splitPending) {
+          event.preventDefault();
+          return;
+        }
         if (props.readOnly) {
           return;
         }
-        clearPendingCommit();
+        closeTypingGroup();
+        typingGroup = undefined;
         void props.controller.pasteSelection(props.paragraph.id, editor, event);
       }}
       onBlur={() => {
-        if (suppressNextBlurCommit) {
+        if (splitPending || suppressNextBlurCommit) {
           suppressNextBlurCommit = false;
           return;
         }
         commitNow();
+        typingGroup = undefined;
       }}
       onKeyDown={onKeyDown}
       onCompositionStart={() => {
+        closeTypingGroup();
         clearPendingCommit();
         setIsComposing(true);
       }}
       onCompositionEnd={() => {
         setIsComposing(false);
-        captureSelection();
-        queueMicrotask(commitNow);
+        if (!splitPending) {
+          captureSelection();
+          queueMicrotask(commitNow);
+        }
       }}
     >
-      <Index each={renderedRuns()}>
-        {(run: Accessor<WriterRunView>) => (
+      <Show when={renderedRuns()} keyed>
+        {(runs) => (
+          <Index each={runs}>
+            {(run: Accessor<WriterRunView>) => (
           <span
             data-writer-run-id={run().id}
             classList={{
@@ -225,8 +361,23 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
           >
             {run().text}
           </span>
+            )}
+          </Index>
         )}
-      </Index>
+      </Show>
     </div>
+    <Show when={hasUnappliedInput()}>
+      <div role="alert">
+        <span>{props.language.text("writerError")}</span>
+        <Show when={unappliedInput() !== ""}>
+          <textarea
+            readOnly
+            aria-label={props.language.text("writerError")}
+            value={unappliedInput()}
+          />
+        </Show>
+      </div>
+    </Show>
+    </>
   );
 }

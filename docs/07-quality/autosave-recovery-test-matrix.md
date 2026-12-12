@@ -1,10 +1,11 @@
-# 📄 Dosya Yolu: E:/Projects/TurkuazOffice/docs/07-quality/autosave-recovery-test-matrix.md
-# 📌 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
-# 📌 Modul - FileType: Docs - Markdown
-# Version: 0.2.0
-# Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
-
+<!--
+Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
+Amac: Writer autosave ve recovery regression senaryolarini tanimlar
+Modul - FileType: Docs - Markdown
+Version: 0.2.30
+Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
+-->
 
 # Autosave Recovery Test Matrix
 
@@ -18,6 +19,10 @@ Bagimli Oldugu Katman: Test
 - Explicit Save ayni document_id recovery snapshotlarini temizler.
 - Invalid snapshot id path traversal olarak kullanilamaz.
 - Retention document basina snapshot sayisini ve yas limitini uygular.
+- Yeni snapshot package + metadata restore dogrulamasi tamamlanmadan success donulmez ve eski valid checkpoint prune edilmez.
+- Yanlis isimli metadata ve persisted_revision > recovery_revision list/restore icin reddedilir; corrupt latest package onceki valid checkpoint'i gizlemez.
+- SHA-256: ayni document ID ve revision ile yeniden serialize edilmis farkli gecerli paket reddedilir; version 2 ID'de digest eksikligi reddedilir; eski ID formatinin digest olmadan restore'u korunur.
+- Ayni process icindeki farkli belge session'larinin ayni revision snapshot'lari ayri ID ile listelenir ve restore edilir.
 
 ## Frontend
 
@@ -27,6 +32,15 @@ Bagimli Oldugu Katman: Test
 - Discard son aday silinince yeni belge akisini baslatir.
 - Autosave yalniz dirty document icin ve ayni revision tekrar yazilmayacak sekilde calisir.
 - Autosave failure aktif belgeyi kapatmaz; recovery error status olarak kalir.
+- Ilk native edit beklerken tetiklenen autosave, mutation queue sonrasi dirty/revision kontrolu yapar.
+- Basarisiz ilk edit snapshot uretmez; ayni revision icin iki tick tek snapshot uretir.
+- Yavas snapshot sirasinda 20 ek tick ayni promise'i paylasir; basari/hata sonrasi yeni revision sonraki tick'te yazilir.
+- Belge degisirse onceki tick yeni belgeye uygulanmaz.
+- Aktif mounted editor pending debounce'u varsa autosave once ayni typing group ile normal commit kuyruguna alir; duplicate tick timer'i tekrar commit etmez.
+- Basarisiz draft commit recovery error olarak gorunur; varsa onceki dirty canonical revision snapshot'i korunur.
+- IME composition, pending split ve history sirasinda zorla DOM commit edilmez; unmount kayit temizligi test edilir.
+- Acik P0: IME tamamlanmamis metin, commit failure retry, interval oncesi process crash ve gercek Windows restart kabul testi.
+- 5 saniye interval buyuk belge CPU/IO/IPC gecikmesi ve retention tarihcesi icin gercek benchmark gerektirir; operation journal henuz yoktur.
 - Explicit New/Open discard karari sonrasi mevcut document recovery temizligi istenir.
 
 ## Runtime
@@ -35,3 +49,107 @@ Bagimli Oldugu Katman: Test
 - Linux XDG_STATE_HOME veya HOME fallback recovery rootu.
 - Crash sonrasi gercek process restart ile startup recovery paneli.
 - Recovery snapshot privacy ve filesystem permission smoke testi.
+
+## Journal foundation (not runtime-enabled)
+
+- Hash chain binds document ID, checkpoint digest, before/after revision, sequence and opaque payload.
+- Reject changed payload, changed checkpoint, reordered/deleted middle record, invalid revision, wrong sequence, oversized payload/file and unknown format version.
+- Independent expected head rejects a structurally valid truncated prefix, wrong revision or newer unexpected head. Checked append rejects stale revision without mutation.
+- Verified persist returns receipt after read-back; reload compares the supplied independent receipt.
+- Generation publication: missing receipt rejects data-only generation; exact retry completes; conflicting revision is rejected; rollback of data or corrupted receipt fails; previous generation remains readable.
+- OS lock rejects concurrent generation publication/retirement; closing the handle allows retry. Retirement rejects wrong expected head and preserves two verified newer descendants.
+- Live editing integration, automatic generation cleanup and process crash acceptance remain open.
+
+## Writer postimage integration (not runtime-enabled)
+
+- Actual Writer domain revisions round-trip from verified TKO checkpoint through journal, including split-generated IDs, Unicode and undo; exact canonical equality after generation reload.
+- Reject wrong checkpoint digest, stale before state, skipped revision, invalid TKO payload and oversized package without partial result.
+
+## Paragraph delta (not runtime-enabled)
+
+- A 40000-character unchanged paragraph plus small Unicode edit exceeds full-postimage limit but fits bounded paragraph delta; replay equals canonical after state. Unsupported oversized title-only change is rejected without mutation. Mixed paragraph delta and full postimage split/undo replay retained.
+
+## Run text delta (not runtime-enabled)
+
+- 70000-character run with emoji prefix and Turkish suffix: small Unicode replacement and reverse replacement replay exactly, payload below 2048 bytes; reject invalid UTF-8 boundary or wrong run identity. Existing mixed format replay remains covered.
+
+## Paragraph splice (not runtime-enabled)
+
+- Large unchanged paragraph plus real split/merge of short paragraph: journal stores only changed range, exact replay preserves generated IDs; incorrect removed ID rejected. Existing run text, paragraph and full package replay remain supported.
+
+## Live desktop bridge (explicit opt-in)
+
+- Native typing, invalid split, valid split, undo and existing snapshot restore; journal head matches successful revisions and stays unchanged on rejected command. New document resets journal; oversized insertion remains successful and falls back to canonical snapshot.
+- Default constructor unchanged; no runtime durability or crash recovery improvement until generation publication and lifecycle acceptance.
+
+## Persistent live segment (acceptance-only)
+
+- Explicit new segment, actual typing and split, drop desktop service without autosave, reopen both published revisions using expected heads. Verify paragraph equality and revision. Existing segment reuse fails closed without losing the new edit; ordinary snapshot fallback succeeds. No startup discovery or real process-kill/power-loss proof.
+
+## Segment discovery (acceptance-only)
+
+- Reopen typed/split document after service drop. Scan valid latest generation, data-only newer filename, then damaged latest receipt; return earlier verified revision and report highest observed revision. Corrupt checkpoint remains a per-segment error; unrelated snapshot directory ignored. No automatic selection, restore or deletion.
+
+## Session lifecycle (acceptance-only)
+
+- Discovering a live segment returns Locked; dropping the owning service releases lock and exposes the verified candidate. Failed Save leaves head and marker unchanged. Successful Save of exact journal state suppresses only that generation; corrupt marker or newer incomplete generation exposes the recovery candidate again. No automatic deletion or UI integration.
+
+## Managed rotation (acceptance-only)
+
+- Save failure uses a missing parent, not a non-TKO extension (Save normalizes extensions). Save success suppresses the old exact head; a subsequent real edit creates a distinct locked segment. After service drop the new unsaved revision is discoverable and replayed exactly; the old generation remains explicitly readable.
+- Full managed parent rejects allocation without deleting existing directories or failing the native edit; ordinary snapshot fallback remains available.
+
+## Journal selection bridge (acceptance-only)
+
+- Active candidate blocked; reject traversal ID, wrong head and stale selection after incomplete newer generation appears. Refreshed exact selection prepares an untracked verified recovery copy; compare/restore use existing APIs, current editor stays unchanged during preparation and journal remains readable. Normal snapshot retention applies. UI wiring and process crash proof remain open.
+
+## Journal IPC boundary
+
+- DTO conversion round-trips u64 max revision values without truncation; rejects leading zeros, negative/overflow/whitespace revisions, highest revision below candidate and invalid hash case. Segment DTO keeps only ID and error code for locked entries. Native command registration and frontend tool names are paired; actual WebView invocation and startup picker remain unverified.
+
+## Startup recovery picker
+
+- Journal-only startup blocks ordinary document creation; selecting Prepare creates an ordinary recovery copy without opening the editor. Duplicate clicks are guarded; failed preparation preserves the candidate and reports an error. Deferred startup does not discard snapshots or journals. Actual WebView2 acceptance and runtime opt-in remain open.
+
+## Runtime journal preview
+
+- Exact opt-in only; disabled/invalid values do not create preview storage. Existing file at preview root rejects setup, reports discovery failure and preserves canonical edit and TKO fallback. No overwrite of existing file.
+- Native process test: start the integration test binary as a child with isolated state root, publish Unicode insertion and split, signal readiness, kill and reap child before autosave. Restart service with same opt-in; OS lock released, discover and explicitly prepare/restore expected two paragraphs. Test is bounded and not a real Tauri/WebView2 process or electrical power-cut test.
+
+## Managed capacity rollover (P0.42)
+
+- Alternate bounded 48,000-character paragraph replacements until the encoded journal capacity is reached. Every acknowledged edit must publish its own revision, including the rollover edit, with no ordinary snapshot created. After releasing the service, discover and replay both the retained old head and the new head; the latter must match the edited paragraphs. Existing capacity and fixed-path fallback tests remain applicable. Native test does not establish UI latency, concurrent quota enforcement or automatic cleanup safety.
+
+## Managed generation retention (P0.43)
+
+- Three successive managed edits retire only the oldest tracked generation, leaving both newer generations independently replayable. Corrupt the next obsolete receipt, add an unrelated file and perform another edit: retirement must refuse the corrupt generation without discarding the new acknowledged edit or the unrelated file. After service drop, replay both retained verified heads and compare the newest paragraphs and revision. Capacity rollover and fixed-path tests remain applicable. Real filesystem power-loss durability and whole-segment cleanup are not established.
+
+## Publication verification cost (P0.44)
+
+- Publish an edit, independently replay it, then compare a different valid journal sharing the same anchor and revision: exact publication verification must reject the alternate chain. Replace the checkpoint with a different valid TKO and attempt a subsequent edit: reject it without advancing the in-memory head; restore the checkpoint and replay the previous verified generation. Existing Unicode, crash, rollover and retention regressions remain mandatory. This is an operation-count optimization, not a measured latency benchmark.
+
+## Recovery journal degradation status (P0.45)
+
+- A full managed directory permits an ordinary snapshot with degradation flag true; freeing a test-only slot and making another edit permits publication and a snapshot with flag false. Frontend autosave regression verifies a successful degraded snapshot does not set the ordinary snapshot error and a later successful snapshot clears the warning. Native WebView statusbar rendering remains manual acceptance.
+
+## Windows native preview acceptance (P0.46)
+
+- Existing community-preview Windows job launches its staged raw EXE with --module=writer, a disposable LOCALAPPDATA and WebView2 profile, and exact journal opt-in. Require a native window handle and Writer title within 60 seconds, the isolated journal root, and a graceful zero-code exit within 15 seconds. Failure is a CI failure; no installer or production release is implied. This checks native launch/close only, not WebView rendering or editing.
+- Manual Windows acceptance on the same candidate SHA: type Turkish/Unicode text; split at end and middle, repeat Enter, test rapid typing, selection, undo/redo, IME and paste. Save/reopen and compare paragraphs. With disposable preview state, terminate after acknowledged edits, restart with opt-in, prepare the candidate, recover and compare text/revision. Test full managed capacity warning on ordinary autosave, then a later successful journal snapshot clearing it. Verify keyboard menu exclusivity, Escape, outside click and statusbar localization. Record OS/WebView2 version, EXE SHA256, exact candidate, each outcome and evidence; unexecuted cases remain NOT RUN.
+
+## Windows WebView edit and journal recovery (P0.47)
+
+- The existing Windows preview job runs a Node 24 test against the staged EXE. No additional dependency or production IPC is introduced. WebView2 debugging is enabled only for the disposable child process on loopback with a separate profile for each launch; validate the target origin and endpoint before connecting. Use CDP browser input for Unicode text, Enter and recovery button clicks, not direct native commands or synthetic repository mutations. Verify paragraph text, acknowledged statusbar revision and published journal receipt, terminate the test process tree, restart using the same disposable state root, select Prepare and Recover in the existing startup UI, and verify exact paragraphs/revision. The prepared recovery copy is selected after any ordinary startup snapshots. Bounded timeouts fail CI; runner-owned test data is not recursively deleted. This is not IME, electrical power-loss, save-dialog, or journal-only timing proof; ordinary autosave may have run before termination. Actual runner execution is required for a PASS.
+
+## Windows standard-token UI acceptance (P0.48)
+
+- P0.47 workspace CI and native window smoke passed, but WebView target discovery failed with ECONNREFUSED. WebView2 150 elevated-host security hardening is a plausible cause (upstream wry issue 1782; MicrosoftEdge/WebView2Feedback issue 5645), not yet confirmed on this runner. Do not change WebView security policy, registry, production configuration or downgrade the runtime. A hosted-CI wrapper checks token elevation; if needed, use a uniquely named temporary interactive scheduled task with Limited run level under the existing runner identity. The worker rejects an elevated token, reports log/exit status and the parent unregisters its own task. If no limited interactive token is available, fail rather than report a false PASS. CDP stays loopback and child-only. Node syntax check precedes the test.
+- Extend the real edit scenario with Ctrl+Z and Ctrl+Y, requiring the second paragraph to become empty and then return exactly, with increasing acknowledged revisions before journal recovery. File dialog Save/Open and rapid input acceptance remain NOT RUN until separately implemented and executed.
+
+## Native Windows UI Automation acceptance (P0.49)
+
+- P0.48 workspace CI and native launch passed. The limited scheduled task remained elevated and correctly failed closed. Supersede the P0.47/P0.48 CDP and task-wrapper approach with the existing smoke entrypoint rewritten to use Windows UI Automation (UIAutomationClient/Types) and Windows Forms input in STA. Remove the obsolete Node script; no scheduled tasks, new accounts, WebView debugging ports, security policy changes or production hooks. Run only on disposable hosted CI, isolate LOCALAPPDATA and browser profiles, require the exact launched window and foreground before keyboard input. Clipboard contains only test text and is cleared after the run. Force renderer accessibility for the child process only. Select localized paragraph controls via UIA, read Value/Text patterns, verify exact text and increasing revision after Unicode paste, Enter split, undo and redo. Require a journal receipt, terminate the launched process tree, restart and invoke the existing Prepare/Recover buttons; verify exact restored paragraphs and revision. UIA discovery/input/verification failures fail CI. No claimed PASS until runner evidence. Save/Open, physical keyboard IME and journal-only crash timing remain NOT RUN.
+
+## Windows UIA startup diagnostics (P0.50a)
+
+- P0.49 workspace CI and native launch/close passed, but Blank Writer UIA editor timed out before any edit. The log did not identify whether the editor, text or revision predicate failed. Search the outer window and up to 64 owned descendant HWND provider roots individually, not by merging duplicate editor/button results. Accept a complete localized revision string or an adjacent numeric Text sibling after the exact revision label. Preserve exact text, count and revision assertions; normalize an empty PowerShell output to an empty string only. On failure, log window identity, up to 12 scopes/240 nodes, matched editor count, revision and text lengths before cleanup. Diagnostics are restricted to disposable fixture windows, not the global desktop or clipboard. No production code or policy changes. The Save/New/Open candidate remains unpublished until this acceptance boundary is verified; rebase it onto the eventual verified head. Root cause is not yet proven; runner evidence is required.

@@ -1,7 +1,7 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/views/writer-types.ts
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/views/writer-types.ts
 // # 📌 Amac: Tauri backend tarafindan gelen Writer read-only View DTO ve UI selection tiplerini tanimlar
 // # 📌 Modul - FileType: View - TypeScript
-// # Version: 0.2.1
+// # Version: 0.2.3
 // # Aciklama: Belge, recovery, typography, paragraph alignment, selection ve typing-style kontratlarini typed tutar
 // Bagimli Oldugu Katman: View
 
@@ -150,6 +150,20 @@ export interface RecentFileView {
   readonly lastAccessedUnixMs: number;
 }
 
+export interface JournalCandidateView {
+  readonly documentId: string;
+  readonly title: string;
+  readonly revision: string;
+  readonly sha256: string;
+  readonly highestSeenRevision: string;
+}
+
+export interface JournalSegmentView {
+  readonly segmentId: string;
+  readonly candidate: JournalCandidateView | null;
+  readonly errorCode: string | null;
+}
+
 export interface RecoverySnapshotView {
   readonly snapshotId: string;
   readonly documentId: string;
@@ -158,6 +172,7 @@ export interface RecoverySnapshotView {
   readonly persistedRevision: number;
   readonly recoveryRevision: number;
   readonly createdAtUnixMs: number;
+  readonly journalDegraded?: boolean;
 }
 
 export interface RecoveryRestoreView {
@@ -172,10 +187,35 @@ export interface RecoveryComparisonView {
   readonly sourceRevision: number | null;
 }
 
+// Ordered user input received while a native paragraph split is pending.
+export type WriterPendingSplitInput =
+  | { readonly kind: "text"; readonly text: string }
+  | { readonly kind: "enter" }
+  | { readonly kind: "backspace" }
+  | { readonly kind: "delete" };
+
+export interface WriterClipboardEditGuard {
+  readonly documentId: string;
+  readonly paragraphText: string;
+}
+
+export interface WriterRecoveryDraft {
+  readonly paragraphId: string;
+  readonly text: string;
+}
+
+export interface WriterClipboardSelectionSlice {
+  readonly paragraphId: string;
+  readonly startOffset: number;
+  readonly endOffset: number;
+  readonly liveText: string;
+}
+
 export interface WriterSelectionView {
   readonly paragraphId: string;
   readonly startOffset: number;
   readonly endOffset: number;
+  readonly direction?: "backward";
 }
 
 export interface WriterFormatStateView {

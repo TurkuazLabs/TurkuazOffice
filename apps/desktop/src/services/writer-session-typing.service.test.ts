@@ -1,8 +1,8 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/services/writer-session-typing.service.test.ts
-// # 📌 Amac: Writer canli yazim sirasinda gec gelen stale backend snapshot'inin UI modelini geri sarmasini engeller
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/services/writer-session-typing.service.test.ts
+// # 📌 Amac: Writer canli yazim sirasinda canonical revision ve dirty durumunu dogrular
 // # 📌 Modul - FileType: Test - TypeScript
-// Version: 0.2.5
-// Aciklama: Ardisik typing commitlerinde yalniz aktif DOM ile uyumlu son snapshot'in Repository'ye publish edilmesini dogrular
+// Version: 0.2.8
+// Aciklama: Her basarili native commit kaydedilir; sonraki hata dirty durumunu silmez
 // Bagimli Oldugu Katman: Service -> Repo -> Tool
 
 import { describe, expect, it, vi } from "vitest";
@@ -52,7 +52,7 @@ function document(revision: number, text: string): WriterDocumentView {
 }
 
 describe("WriterSessionService live typing synchronization", () => {
-  it("does not publish an older typing snapshot over newer active DOM text", async () => {
+  it.each([false, true])("keeps canonical typing revisions when next write fails=%s", async (failSecond) => {
     const repository = new WriterSessionRepository();
     const initial = document(0, "a");
     repository.setNewDocument(initial);
@@ -68,8 +68,10 @@ describe("WriterSessionService live typing synchronization", () => {
     });
 
     let resolveSecond!: (value: WriterDocumentView) => void;
-    const secondPromise = new Promise<WriterDocumentView>((resolve) => {
+    let rejectSecond!: (reason: Error) => void;
+    const secondPromise = new Promise<WriterDocumentView>((resolve, reject) => {
       resolveSecond = resolve;
+      rejectSecond = reject;
     });
 
     const replaceParagraphText = vi
@@ -120,12 +122,18 @@ describe("WriterSessionService live typing synchronization", () => {
     resolveFirst(document(1, "ab"));
     await firstCommit;
 
-    expect(repository.document()).toBe(initial);
+    expect(repository.document()?.revision).toBe(1);
+    expect(repository.document()?.paragraphs[0]?.plainText).toBe("ab");
+    expect(repository.dirty()).toBe(true);
 
     await vi.waitFor(() => {
       expect(replaceParagraphText).toHaveBeenCalledTimes(2);
     });
-    resolveSecond(document(2, "abc"));
+    if (failSecond) {
+      rejectSecond(new Error("write failed"));
+    } else {
+      resolveSecond(document(2, "abc"));
+    }
     await secondCommit;
 
     expect(replaceParagraphText).toHaveBeenNthCalledWith(
@@ -142,7 +150,514 @@ describe("WriterSessionService live typing synchronization", () => {
       "abc",
       null,
     );
-    expect(repository.document()?.revision).toBe(2);
-    expect(repository.document()?.paragraphs[0]?.plainText).toBe("abc");
+    expect(repository.document()?.revision).toBe(failSecond ? 1 : 2);
+    expect(repository.document()?.paragraphs[0]?.plainText).toBe(failSecond ? "ab" : "abc");
+    expect(repository.dirty()).toBe(true);
+  });
+
+  it.each([false, true])("flushes a focused draft before undo and aborts on failed write=%s", async (failWrite) => {
+    const repository = new WriterSessionRepository();
+    repository.setNewDocument(document(0, "a"));
+    let liveText = "ab";
+    const editor = { dataset: { writerParagraphId: "p1" } } as unknown as HTMLElement;
+    const replaceParagraphText = failWrite
+      ? vi.fn().mockRejectedValue(new Error("write failed"))
+      : vi.fn().mockResolvedValue(document(1, "ab"));
+    const undo = vi.fn().mockImplementation(async () => {
+      liveText = "a";
+      return document(2, "a");
+    });
+    const redo = vi.fn().mockImplementation(async () => {
+      liveText = "ab";
+      return document(3, "ab");
+    });
+    const service = new WriterSessionService(
+      repository, { replaceParagraphText, undo, redo } as never, new TextOffsetTool(),
+      {
+        plainText: vi.fn().mockImplementation(() => liveText),
+        readParagraphSelection: vi.fn().mockReturnValue(null),
+        activeWriterParagraph: vi.fn().mockReturnValue(editor),
+      } as never,
+      {} as never, {} as never, {} as never,
+      { pageLayout: vi.fn().mockReturnValue(null), resolveDocumentFonts: vi.fn().mockReturnValue([]) } as never,
+      {} as never,
+    );
+    const backward = service.undo();
+    const forward = service.redo();
+    await Promise.all([backward, forward]);
+
+    expect(replaceParagraphText).toHaveBeenCalledTimes(1);
+    if (failWrite) {
+      expect(undo).not.toHaveBeenCalled();
+      expect(redo).not.toHaveBeenCalled();
+      expect(repository.document()?.revision).toBe(0);
+      expect(repository.status()).toBe("error");
+      expect(liveText).toBe("ab");
+    } else {
+      expect(undo).toHaveBeenCalledWith("writer-typing-test");
+      expect(redo).toHaveBeenCalledWith("writer-typing-test");
+      expect(repository.document()?.revision).toBe(3);
+      expect(repository.document()?.plainText).toBe("ab");
+    }
+  });
+
+  it.each([true, false])("restores the split caret without stealing focus=%s", async (canFocus) => {
+    const repository = new WriterSessionRepository();
+    const before = {
+      ...document(1, "A🙂"),
+      plainText: "A🙂\nçZ",
+      paragraphs: [paragraph("A🙂"), { ...paragraph("çZ"), id: "p2" }],
+    };
+    repository.setNewDocument(before);
+    repository.setSelection({ paragraphId: "p2", startOffset: 0, endOffset: 0 });
+    const restored = document(2, "A🙂çZ");
+    const undo = vi.fn().mockResolvedValue(restored);
+    const focusAndRestoreParagraphSelection = vi.fn().mockReturnValue(true);
+    const service = new WriterSessionService(
+      repository, { undo } as never, new TextOffsetTool(),
+      {
+        activeWriterParagraph: vi.fn().mockReturnValue(null),
+        canRestoreHistoryFocus: vi.fn().mockReturnValue(canFocus),
+        focusAndRestoreParagraphSelection,
+      } as never,
+      {} as never, {} as never, {} as never,
+      { pageLayout: vi.fn().mockReturnValue(null), resolveDocumentFonts: vi.fn().mockReturnValue([]) } as never,
+      {} as never,
+    );
+    await service.undo(true);
+    expect(repository.document()).toBe(restored);
+    expect(repository.selection()).toEqual({ paragraphId: "p1", startOffset: 2, endOffset: 2 });
+    expect(focusAndRestoreParagraphSelection).toHaveBeenCalledTimes(canFocus ? 1 : 0);
+  });
+
+  it("clamps a backward selection on shorter history text", async () => {
+    const repository = new WriterSessionRepository();
+    repository.setNewDocument(document(1, "A🙂çZ"));
+    repository.setSelection({ paragraphId: "p1", startOffset: 1, endOffset: 4, direction: "backward" });
+    const undo = vi.fn().mockResolvedValue(document(2, "A🙂"));
+    const service = new WriterSessionService(
+      repository, { undo } as never, new TextOffsetTool(),
+      { activeWriterParagraph: vi.fn().mockReturnValue(null) } as never,
+      {} as never, {} as never, {} as never,
+      { pageLayout: vi.fn().mockReturnValue(null), resolveDocumentFonts: vi.fn().mockReturnValue([]) } as never,
+      {} as never,
+    );
+    await service.undo();
+    expect(repository.selection()).toEqual({ paragraphId: "p1", startOffset: 1, endOffset: 2, direction: "backward" });
+  });
+
+  it.each([false, true])("guards a clipboard edit behind a pending draft flush (write fails=%s)", async (failWrite) => {
+    const repository = new WriterSessionRepository();
+    repository.setNewDocument(document(0, "AB"));
+    const editor = { dataset: { writerParagraphId: "p1" } } as unknown as HTMLElement;
+    const replaceParagraphText = failWrite
+      ? vi.fn().mockRejectedValue(new Error("write failed"))
+      : vi.fn().mockResolvedValue(document(1, "A🙂çB"));
+    const replaceRangeWithStyledRuns = vi.fn().mockResolvedValue(document(2, "AB"));
+    const service = new WriterSessionService(
+      repository, { replaceParagraphText, replaceRangeWithStyledRuns } as never, new TextOffsetTool(),
+      { plainText: vi.fn().mockReturnValue("A🙂çB"), readParagraphSelection: vi.fn().mockReturnValue(null) } as never,
+      {} as never, {} as never, {} as never,
+      { pageLayout: vi.fn().mockReturnValue(null), resolveDocumentFonts: vi.fn().mockReturnValue([]) } as never,
+      {} as never,
+    );
+    const flush = service.commitParagraphFromEditor("p1", editor);
+    const cut = service.replaceSelectionWithStyledRuns("p1", 1, 3, [],
+      { documentId: "writer-typing-test", paragraphText: "A🙂çB" });
+    await Promise.all([flush, cut]);
+    if (failWrite) {
+      expect(replaceRangeWithStyledRuns).not.toHaveBeenCalled();
+      expect(repository.document()?.revision).toBe(0);
+      expect(repository.status()).toBe("error");
+    } else {
+      expect(replaceRangeWithStyledRuns).toHaveBeenCalledWith("writer-typing-test", "p1", 1, 3, [], 1);
+      expect(repository.document()?.revision).toBe(2);
+      expect(repository.selection()).toEqual({ paragraphId: "p1", startOffset: 1, endOffset: 1 });
+    }
+  });
+
+  it.each([false, true])("deletes a canonical multi-paragraph range and rejects stale text=%s", async (dirty) => {
+    const repository = new WriterSessionRepository();
+    repository.setNewDocument({
+      ...document(0, "A🙂"),
+      plainText: "A🙂\nçZ",
+      paragraphs: [paragraph("A🙂"), { ...paragraph("çZ"), id: "p2" }],
+    });
+    const deleteCrossParagraphRange = vi.fn().mockResolvedValue(document(1, "AZ"));
+    const service = new WriterSessionService(
+      repository, { deleteCrossParagraphRange } as never, new TextOffsetTool(),
+      { activeWriterParagraph: vi.fn().mockReturnValue(null) } as never,
+      {} as never, {} as never, {} as never,
+      { pageLayout: vi.fn().mockReturnValue(null), resolveDocumentFonts: vi.fn().mockReturnValue([]) } as never,
+      {} as never,
+    );
+    await service.deleteCrossParagraphSelection([
+      { paragraphId: "p1", liveText: "A🙂", startOffset: 1, endOffset: 2 },
+      { paragraphId: "p2", liveText: dirty ? "xZ" : "çZ", startOffset: 0, endOffset: 1 },
+    ]);
+    if (dirty) {
+      expect(deleteCrossParagraphRange).not.toHaveBeenCalled();
+      expect(repository.document()?.revision).toBe(0);
+      expect(repository.status()).toBe("error");
+    } else {
+      expect(deleteCrossParagraphRange).toHaveBeenCalledWith("writer-typing-test", "p1", 1, "p2", 1, 0);
+      expect(repository.document()?.plainText).toBe("AZ");
+      expect(repository.selection()).toEqual({ paragraphId: "p1", startOffset: 1, endOffset: 1 });
+    }
+  });
+
+  it.each(["success", "initial", "replay"] as const)("preserves buffered cross-range typing when outcome is %s", async (outcome) => {
+    const repository = new WriterSessionRepository();
+    const initial = {
+      ...document(0, "A🙂"),
+      plainText: "A🙂\nçZ",
+      paragraphs: [paragraph("A🙂"), { ...paragraph("çZ"), id: "p2" }],
+    };
+    repository.setNewDocument(initial);
+    const slices = [
+      { paragraphId: "p1", liveText: "A🙂", startOffset: 1, endOffset: 2 },
+      { paragraphId: "p2", liveText: "çZ", startOffset: 0, endOffset: 1 },
+    ];
+    let resolveFirst!: (value: WriterDocumentView) => void;
+    let rejectFirst!: (reason: Error) => void;
+    const first = new Promise<WriterDocumentView>((resolve, reject) => {
+      resolveFirst = resolve;
+      rejectFirst = reject;
+    });
+    let resolveReplay!: (value: WriterDocumentView) => void;
+    let rejectReplay!: (reason: Error) => void;
+    const replay = new Promise<WriterDocumentView>((resolve, reject) => {
+      resolveReplay = resolve;
+      rejectReplay = reject;
+    });
+    const replaceCrossParagraphRange = vi.fn().mockReturnValue(first);
+    const replaceRangeWithStyledRuns = vi.fn().mockReturnValueOnce(replay)
+      .mockResolvedValueOnce(document(3, "Aç🙂xyZ"));
+    const service = new WriterSessionService(
+      repository, { replaceCrossParagraphRange, replaceRangeWithStyledRuns } as never, new TextOffsetTool(),
+      {
+        activeWriterParagraph: vi.fn().mockReturnValue(null),
+        readCrossParagraphSelection: vi.fn().mockReturnValue(slices),
+      } as never,
+      {} as never, {} as never, {} as never,
+      { pageLayout: vi.fn().mockReturnValue(null), resolveDocumentFonts: vi.fn().mockReturnValue([]) } as never,
+      {} as never,
+    );
+    const pending = ["ç"];
+    const operation = service.typeOverCrossParagraphSelection(pending);
+    expect(operation).not.toBeNull();
+    await vi.waitFor(() => expect(replaceCrossParagraphRange).toHaveBeenCalledTimes(1));
+    pending.push("🙂", "x");
+    if (outcome === "initial") {
+      rejectFirst(new Error("initial write failed"));
+      await operation;
+      expect(pending).toEqual(["ç", "🙂", "x"]);
+      expect(repository.document()).toBe(initial);
+      expect(replaceRangeWithStyledRuns).not.toHaveBeenCalled();
+      return;
+    }
+    resolveFirst(document(1, "AçZ"));
+    await vi.waitFor(() => expect(replaceRangeWithStyledRuns).toHaveBeenCalledTimes(1));
+    expect(replaceRangeWithStyledRuns).toHaveBeenNthCalledWith(
+      1, "writer-typing-test", "p1", 2, 2, [{ text: "🙂x", style: STYLE }], 1,
+    );
+    pending.push("y");
+    if (outcome === "replay") {
+      rejectReplay(new Error("replay failed"));
+      await operation;
+      expect(pending).toEqual(["🙂", "x", "y"]);
+      expect(repository.document()?.plainText).toBe("AçZ");
+      expect(repository.status()).toBe("error");
+    } else {
+      resolveReplay(document(2, "Aç🙂xZ"));
+      await operation;
+      expect(replaceRangeWithStyledRuns).toHaveBeenNthCalledWith(
+        2, "writer-typing-test", "p1", 4, 4, [{ text: "y", style: STYLE }], 2,
+      );
+      expect(pending).toEqual([]);
+      expect(repository.document()?.plainText).toBe("Aç🙂xyZ");
+      expect(repository.selection()).toEqual({ paragraphId: "p1", startOffset: 5, endOffset: 5 });
+    }
+  });
+
+  it("replaces a cross-paragraph selection and positions the caret before the suffix", async () => {
+    const repository = new WriterSessionRepository();
+    repository.setNewDocument({
+      ...document(0, "A🙂"),
+      plainText: "A🙂\nçZ",
+      paragraphs: [paragraph("A🙂"), { ...paragraph("çZ"), id: "p2" }],
+    });
+    const result = {
+      ...document(1, "Ax"),
+      plainText: "Ax\n🙂Z",
+      paragraphs: [paragraph("Ax"), { ...paragraph("🙂Z"), id: "p3" }],
+    };
+    const replaceCrossParagraphRange = vi.fn().mockResolvedValue(result);
+    const service = new WriterSessionService(
+      repository, { replaceCrossParagraphRange } as never, new TextOffsetTool(),
+      { activeWriterParagraph: vi.fn().mockReturnValue(null) } as never,
+      {} as never, {} as never, {} as never,
+      { pageLayout: vi.fn().mockReturnValue(null), resolveDocumentFonts: vi.fn().mockReturnValue([]) } as never,
+      {} as never,
+    );
+    const runs = [{ text: "x\n🙂", style: STYLE }];
+    await service.replaceCrossParagraphSelection([
+      { paragraphId: "p1", liveText: "A🙂", startOffset: 1, endOffset: 2 },
+      { paragraphId: "p2", liveText: "çZ", startOffset: 0, endOffset: 1 },
+    ], runs);
+    expect(replaceCrossParagraphRange).toHaveBeenCalledWith("writer-typing-test", "p1", 1, "p2", 1, runs, 0);
+    expect(repository.document()).toBe(result);
+    expect(repository.selection()).toEqual({ paragraphId: "p3", startOffset: 1, endOffset: 1 });
+  });
+
+  it("restores the caret before the suffix of a multiline paste", async () => {
+    const repository = new WriterSessionRepository();
+    repository.setNewDocument(document(0, "AB"));
+    const pasted = {
+      ...document(1, "A🙂"),
+      plainText: "A🙂\n\nçB",
+      paragraphs: [
+        paragraph("A🙂"),
+        { ...paragraph(""), id: "p2" },
+        { ...paragraph("çB"), id: "p3" },
+      ],
+    };
+    const editor = { dataset: { writerParagraphId: "p1" } } as unknown as HTMLElement;
+    const replaceRangeWithStyledRuns = vi.fn().mockResolvedValue(pasted);
+    const focusAndRestoreParagraphSelection = vi.fn().mockReturnValue(true);
+    const service = new WriterSessionService(
+      repository, { replaceRangeWithStyledRuns } as never, new TextOffsetTool(),
+      { activeWriterParagraph: vi.fn().mockReturnValue(editor), focusAndRestoreParagraphSelection } as never,
+      {} as never, {} as never, {} as never,
+      { pageLayout: vi.fn().mockReturnValue(null), resolveDocumentFonts: vi.fn().mockReturnValue([]) } as never,
+      {} as never,
+    );
+    const runs = [{ text: "🙂\n\nç", style: STYLE }];
+    await service.replaceSelectionWithStyledRuns("p1", 1, 1, runs,
+      { documentId: "writer-typing-test", paragraphText: "AB" });
+    expect(replaceRangeWithStyledRuns).toHaveBeenCalledWith("writer-typing-test", "p1", 1, 1, runs, 0, true);
+    expect(repository.selection()).toEqual({ paragraphId: "p3", startOffset: 1, endOffset: 1 });
+    expect(focusAndRestoreParagraphSelection).toHaveBeenCalledWith({ paragraphId: "p3", startOffset: 1, endOffset: 1 });
+  });
+
+  it("does not apply clipboard edits to another document with the same paragraph ID", async () => {
+    const repository = new WriterSessionRepository();
+    repository.setNewDocument(document(0, "AB"));
+    const replaceRangeWithStyledRuns = vi.fn();
+    const insertImageData = vi.fn();
+    const service = new WriterSessionService(
+      repository, { replaceRangeWithStyledRuns, insertImageData } as never, new TextOffsetTool(),
+      {} as never, {} as never, {} as never, {} as never, {} as never, {} as never,
+    );
+    const guard = { documentId: "writer-typing-test", paragraphText: "AB" };
+    const cut = service.replaceSelectionWithStyledRuns("p1", 0, 1, [], guard);
+    const image = service.insertImageData("p1", "image/png", [1], "", guard);
+    repository.setNewDocument({ ...document(0, "AB"), id: "other-document" });
+    await Promise.all([cut, image]);
+    expect(replaceRangeWithStyledRuns).not.toHaveBeenCalled();
+    expect(insertImageData).not.toHaveBeenCalled();
+  });
+
+  it("does not apply queued history to a different document", async () => {
+    const repository = new WriterSessionRepository();
+    repository.setNewDocument(document(0, "a"));
+    const undo = vi.fn();
+    const redo = vi.fn();
+    const service = new WriterSessionService(
+      repository, { undo, redo } as never, new TextOffsetTool(),
+      { activeWriterParagraph: vi.fn().mockReturnValue(null) } as never,
+      {} as never, {} as never, {} as never, {} as never, {} as never,
+    );
+    const pendingUndo = service.undo();
+    const pendingRedo = service.redo();
+    repository.setNewDocument({ ...document(0, "different"), id: "other-document" });
+    await Promise.all([pendingUndo, pendingRedo]);
+    expect(undo).not.toHaveBeenCalled();
+    expect(redo).not.toHaveBeenCalled();
+    expect(repository.document()?.plainText).toBe("different");
+  });
+
+  it.each([false, true])("flushes the mounted debounce before recovery and reports a failed draft=%s", async (failWrite) => {
+    const repository = new WriterSessionRepository();
+    repository.setNewDocument(document(0, "a"));
+    const editor = { dataset: { writerParagraphId: "p1" } } as unknown as HTMLElement;
+    const replaceParagraphText = failWrite
+      ? vi.fn().mockRejectedValue(new Error("write failed"))
+      : vi.fn().mockResolvedValue(document(1, "aç🙂"));
+    const createRecoverySnapshot = vi.fn().mockResolvedValue({
+      snapshotId: "snapshot-1", documentId: "writer-typing-test", title: "Typing",
+      sourcePath: null, persistedRevision: 0, recoveryRevision: 1, createdAtUnixMs: 1,
+    });
+    const service = new WriterSessionService(
+      repository, { replaceParagraphText, createRecoverySnapshot } as never, new TextOffsetTool(),
+      { activeWriterParagraph: vi.fn().mockReturnValue(editor),
+        plainText: vi.fn().mockReturnValue("aç🙂"), readParagraphSelection: vi.fn().mockReturnValue(null) } as never,
+      {} as never, {} as never, {} as never,
+      { pageLayout: vi.fn().mockReturnValue(null), resolveDocumentFonts: vi.fn().mockReturnValue([]) } as never,
+      {} as never,
+    );
+    const flush = vi.fn().mockImplementationOnce(() => {
+      void service.commitParagraphFromEditor("p1", editor, "word-group");
+      return { paragraphId: "p1", text: "aç🙂" };
+    }).mockReturnValue(null);
+    const unregister = service.registerRecoveryDraftFlusher(editor, flush);
+    const firstTick = service.autosaveRecovery();
+    const secondTick = service.autosaveRecovery();
+    expect(secondTick).toBe(firstTick);
+    await Promise.all([firstTick, secondTick]);
+    expect(replaceParagraphText).toHaveBeenCalledExactlyOnceWith("writer-typing-test", "p1", "aç🙂", null, "word-group");
+    if (failWrite) {
+      expect(createRecoverySnapshot).not.toHaveBeenCalled();
+      expect(repository.recoveryRevision()).toBeNull();
+      expect(repository.recoveryErrorCode()).not.toBeNull();
+    } else {
+      expect(createRecoverySnapshot).toHaveBeenCalledExactlyOnceWith("writer-typing-test", null, 0);
+      expect(repository.recoveryRevision()).toBe(1);
+      expect(repository.recoveryErrorCode()).toBeNull();
+    }
+    expect(flush).toHaveBeenCalledTimes(1);
+    await service.autosaveRecovery();
+    expect(flush).toHaveBeenCalledTimes(2);
+    unregister();
+    await service.autosaveRecovery();
+    expect(flush).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps journal degradation separate from ordinary recovery and clears it on success", async () => {
+    const repository = new WriterSessionRepository();
+    repository.setNewDocument(document(0, "a"));
+    repository.setDocument(document(1, "ab"));
+    const snapshot = (revision: number, journalDegraded: boolean) => ({
+      snapshotId: "snapshot-" + revision, documentId: "writer-typing-test", title: "Typing",
+      sourcePath: null, persistedRevision: 0, recoveryRevision: revision, createdAtUnixMs: 1,
+      journalDegraded,
+    });
+    const createRecoverySnapshot = vi.fn()
+      .mockResolvedValueOnce(snapshot(1, true))
+      .mockResolvedValueOnce(snapshot(2, false));
+    const service = new WriterSessionService(
+      repository, { createRecoverySnapshot } as never, new TextOffsetTool(),
+      {} as never, {} as never, {} as never, {} as never, {} as never, {} as never,
+    );
+    await service.autosaveRecovery();
+    expect(repository.recoveryRevision()).toBe(1);
+    expect(repository.recoveryErrorCode()).toBeNull();
+    expect(repository.journalDegraded()).toBe(true);
+    repository.setDocument(document(2, "abc"));
+    await service.autosaveRecovery();
+    expect(repository.recoveryRevision()).toBe(2);
+    expect(repository.journalDegraded()).toBe(false);
+  });
+
+  it.each([false, true])("coalesces slow recovery ticks and permits the next revision after failure=%s", async (failSnapshot) => {
+    const repository = new WriterSessionRepository();
+    repository.setNewDocument(document(0, "a"));
+    repository.setDocument(document(1, "ab"));
+    const snapshot = (revision: number) => ({
+      snapshotId: "snapshot-" + revision, documentId: "writer-typing-test", title: "Typing",
+      sourcePath: null, persistedRevision: 0, recoveryRevision: revision, createdAtUnixMs: 1,
+    });
+    let resolveFirst!: (value: ReturnType<typeof snapshot>) => void;
+    let rejectFirst!: (reason: Error) => void;
+    const pending = new Promise<ReturnType<typeof snapshot>>((resolve, reject) => {
+      resolveFirst = resolve;
+      rejectFirst = reject;
+    });
+    const createRecoverySnapshot = vi.fn().mockReturnValueOnce(pending).mockResolvedValueOnce(snapshot(2));
+    const service = new WriterSessionService(
+      repository, { createRecoverySnapshot } as never, new TextOffsetTool(),
+      {} as never, {} as never, {} as never, {} as never, {} as never, {} as never,
+    );
+    const first = service.autosaveRecovery();
+    await vi.waitFor(() => expect(createRecoverySnapshot).toHaveBeenCalledTimes(1));
+    for (let index = 0; index < 20; index += 1) {
+      expect(service.autosaveRecovery()).toBe(first);
+    }
+    if (failSnapshot) {
+      rejectFirst(new Error("snapshot failed"));
+    } else {
+      resolveFirst(snapshot(1));
+    }
+    await first;
+    expect(createRecoverySnapshot).toHaveBeenCalledTimes(1);
+    expect(repository.recoveryRevision()).toBe(failSnapshot ? null : 1);
+    repository.setDocument(document(2, "abc"));
+    await service.autosaveRecovery();
+    expect(createRecoverySnapshot).toHaveBeenCalledTimes(2);
+    expect(repository.recoveryRevision()).toBe(2);
+    expect(repository.recoveryErrorCode()).toBeNull();
+  });
+
+  it.each([false, true])("checks autosave after the first queued edit (write fails=%s)", async (failWrite) => {
+    const repository = new WriterSessionRepository();
+    repository.setNewDocument(document(0, "a"));
+    const editor = { dataset: { writerParagraphId: "p1" } } as unknown as HTMLElement;
+    let resolveWrite!: (value: WriterDocumentView) => void;
+    let rejectWrite!: (reason: Error) => void;
+    const write = new Promise<WriterDocumentView>((resolve, reject) => {
+      resolveWrite = resolve;
+      rejectWrite = reject;
+    });
+    const replaceParagraphText = vi.fn().mockReturnValue(write);
+    const createRecoverySnapshot = vi.fn().mockResolvedValue({
+      snapshotId: "snapshot-1",
+      documentId: "writer-typing-test",
+      title: "Typing",
+      sourcePath: null,
+      persistedRevision: 0,
+      recoveryRevision: 1,
+      createdAtUnixMs: 1,
+    });
+    const service = new WriterSessionService(
+      repository,
+      { replaceParagraphText, createRecoverySnapshot } as never,
+      new TextOffsetTool(),
+      {
+        plainText: vi.fn().mockReturnValue("ab"),
+        readParagraphSelection: vi.fn().mockReturnValue(null),
+      } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {
+        pageLayout: vi.fn().mockReturnValue({
+          pageWidthPx: 794,
+          pageHeightPx: 1123,
+          marginTopPx: 96,
+          marginRightPx: 96,
+          marginBottomPx: 96,
+          marginLeftPx: 96,
+          scale: 1,
+          zoomPercent: 100,
+        }),
+        resolveDocumentFonts: vi.fn().mockReturnValue([]),
+      } as never,
+      {} as never,
+    );
+
+    await service.autosaveRecovery();
+    expect(createRecoverySnapshot).not.toHaveBeenCalled();
+    const edit = service.commitParagraphFromEditor("p1", editor);
+    await vi.waitFor(() => expect(replaceParagraphText).toHaveBeenCalledTimes(1));
+    expect(repository.dirty()).toBe(false);
+
+    const autosave = service.autosaveRecovery();
+    const duplicateTick = service.autosaveRecovery();
+    expect(createRecoverySnapshot).not.toHaveBeenCalled();
+    if (failWrite) {
+      rejectWrite(new Error("write failed"));
+    } else {
+      resolveWrite(document(1, "ab"));
+    }
+    await Promise.all([edit, autosave, duplicateTick]);
+
+    if (failWrite) {
+      expect(createRecoverySnapshot).not.toHaveBeenCalled();
+      expect(repository.recoveryRevision()).toBeNull();
+    } else {
+      expect(createRecoverySnapshot).toHaveBeenCalledTimes(1);
+      expect(createRecoverySnapshot).toHaveBeenCalledWith("writer-typing-test", null, 0);
+      expect(repository.recoveryRevision()).toBe(1);
+    }
   });
 });

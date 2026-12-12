@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/services/clipboard.service.test.ts
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/services/clipboard.service.test.ts
 // # 📌 Amac: ClipboardService representation priority ve atomic cut/paste kurallarini regression testleriyle dogrular
 // # 📌 Modul - FileType: Test - TypeScript
 // # Version: 0.2.0
@@ -66,7 +66,7 @@ function internalFragment(text: string): string {
 function repository(document: WriterDocumentView | null = null): WriterSessionRepository {
   return {
     fileSession: () => null,
-    document: () => document,
+    document: () => document ?? paragraphDocument(),
   } as unknown as WriterSessionRepository;
 }
 
@@ -82,6 +82,7 @@ function session(
       endOffset,
     })),
     insertionStyle: vi.fn(() => BASE_STYLE),
+    commitParagraphFromEditor: vi.fn(async () => undefined),
     replaceSelectionWithStyledRuns,
   } as unknown as WriterSessionService;
 }
@@ -132,6 +133,101 @@ function paragraphDocument(): WriterDocumentView {
 }
 
 describe("ClipboardService", () => {
+  it.each([false, true])("copies across paragraphs with safe live-draft fallback=%s", (dirty) => {
+    const base = paragraphDocument();
+    const first = { ...base.paragraphs[0]!, plainText: "A🙂", runs: [
+      { id: "r1", text: "A🙂", style: INTERNAL_STYLE },
+    ] };
+    const middle = { ...first, id: "p2", plainText: "", runs: [
+      { id: "r2", text: "", style: BASE_STYLE },
+    ] };
+    const last = { ...first, id: "p3", plainText: "çZ", runs: [
+      { id: "r3", text: "çZ", style: BASE_STYLE },
+    ] };
+    const replace = vi.fn();
+    const writerSession = {
+      ...session(0, 0, replace),
+      readCrossParagraphSelection: vi.fn(() => [
+        { paragraphId: first.id, liveText: first.plainText, startOffset: 1, endOffset: 2 },
+        { paragraphId: middle.id, liveText: "", startOffset: 0, endOffset: 0 },
+        { paragraphId: last.id, liveText: dirty ? "xZ" : "çZ", startOffset: 0, endOffset: 1 },
+      ]),
+    };
+    const clipboardMock = clipboard(transfer());
+    const service = new ClipboardService(
+      repository({ ...base, paragraphs: [first, middle, last] }),
+      writerSession as unknown as WriterSessionService,
+      clipboardMock as unknown as ClipboardTool, {} as ClipboardDomTool,
+    );
+    expect(service.copyCrossParagraphSelection({} as ClipboardEvent)).toBe(true);
+    const payload = clipboardMock.write.mock.calls[0]?.[1];
+    expect(payload?.plainText).toBe(dirty ? "🙂\n\nx" : "🙂\n\nç");
+    if (dirty) {
+      expect(payload?.html).toBe("");
+      expect(payload?.internalFragment).toBe("");
+    } else {
+      expect(payload?.html).toContain("<br><br>");
+      expect(JSON.parse(payload?.internalFragment ?? "{}").runs[0]).toEqual({
+        text: "🙂", style: INTERNAL_STYLE,
+      });
+    }
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])("cuts a cross-paragraph selection only after clipboard success=%s", (writeResult) => {
+    const base = paragraphDocument();
+    const first = base.paragraphs[0]!;
+    const last = { ...first, id: "p2", plainText: "çZ", runs: [
+      { id: "r2", text: "çZ", style: BASE_STYLE },
+    ] };
+    const slices = [
+      { paragraphId: first.id, liveText: "AB", startOffset: 1, endOffset: 2 },
+      { paragraphId: last.id, liveText: "çZ", startOffset: 0, endOffset: 1 },
+    ];
+    const deleteCrossParagraphSelection = vi.fn(async () => undefined);
+    const clipboardMock = clipboard(transfer(), writeResult);
+    const service = new ClipboardService(
+      repository({ ...base, paragraphs: [first, last] }),
+      {
+        ...session(0, 0, vi.fn()),
+        readCrossParagraphSelection: vi.fn(() => slices),
+        deleteCrossParagraphSelection,
+      } as unknown as WriterSessionService,
+      clipboardMock as unknown as ClipboardTool, {} as ClipboardDomTool,
+    );
+    expect(service.cutCrossParagraphSelection({} as ClipboardEvent)).toBe(true);
+    expect(clipboardMock.consume).toHaveBeenCalledOnce();
+    expect(clipboardMock.write.mock.calls[0]?.[1].plainText).toBe("B\nç");
+    if (writeResult) {
+      expect(deleteCrossParagraphSelection).toHaveBeenCalledWith(slices);
+    } else {
+      expect(deleteCrossParagraphSelection).not.toHaveBeenCalled();
+    }
+  });
+
+  it("routes rich paste over a cross-paragraph selection", () => {
+    const slices = [
+      { paragraphId: PARAGRAPH_ID, liveText: "AB", startOffset: 1, endOffset: 2 },
+      { paragraphId: "p2", liveText: "çZ", startOffset: 0, endOffset: 1 },
+    ];
+    const replaceCrossParagraphSelection = vi.fn(async () => undefined);
+    const clipboardMock = clipboard(transfer({ internalFragment: internalFragment("x\n🙂") }));
+    const service = new ClipboardService(
+      repository(),
+      {
+        ...session(0, 0, vi.fn()),
+        readCrossParagraphSelection: vi.fn(() => slices),
+        replaceCrossParagraphSelection,
+      } as unknown as WriterSessionService,
+      clipboardMock as unknown as ClipboardTool, {} as ClipboardDomTool,
+    );
+    expect(service.pasteCrossParagraphSelection({} as ClipboardEvent)).toBe(true);
+    expect(clipboardMock.consume).toHaveBeenCalledOnce();
+    expect(replaceCrossParagraphSelection).toHaveBeenCalledWith(slices, [
+      { text: "x\n🙂", style: INTERNAL_STYLE },
+    ]);
+  });
+
   it("internal MIME has paste priority", async () => {
     const replace = vi.fn(async () => undefined);
     const clipboardMock = clipboard(
@@ -153,7 +249,7 @@ describe("ClipboardService", () => {
 
     await service.pasteSelection(
       PARAGRAPH_ID,
-      {} as HTMLElement,
+      { textContent: "AB" } as HTMLElement,
       {} as ClipboardEvent,
     );
 
@@ -161,7 +257,7 @@ describe("ClipboardService", () => {
     expect(clipboardMock.consume).toHaveBeenCalledOnce();
     expect(replace).toHaveBeenCalledWith(PARAGRAPH_ID, 1, 1, [
       { text: "Internal", style: INTERNAL_STYLE },
-    ]);
+    ], { documentId: "document-1", paragraphText: "AB" });
   });
 
   it("invalid internal payload falls back to sanitized HTML", async () => {
@@ -196,7 +292,7 @@ describe("ClipboardService", () => {
 
     await service.pasteSelection(
       PARAGRAPH_ID,
-      {} as HTMLElement,
+      { textContent: "AB" } as HTMLElement,
       {} as ClipboardEvent,
     );
 
@@ -205,7 +301,51 @@ describe("ClipboardService", () => {
         text: "Rich",
         style: { ...BASE_STYLE, bold: true },
       },
-    ]);
+    ], { documentId: "document-1", paragraphText: "AB" });
+  });
+
+  it("preserves internal multiline styled fragments", async () => {
+    const replace = vi.fn(async () => undefined);
+    const clipboardMock = clipboard(transfer({ internalFragment: internalFragment("A🙂\r\n\r\nç\n") }));
+    const service = new ClipboardService(
+      repository(), session(1, 1, replace),
+      clipboardMock as unknown as ClipboardTool, {} as ClipboardDomTool,
+    );
+    await service.pasteSelection(PARAGRAPH_ID, { textContent: "AB" } as HTMLElement, {} as ClipboardEvent);
+    expect(replace).toHaveBeenCalledWith(PARAGRAPH_ID, 1, 1,
+      [{ text: "A🙂\n\nç\n", style: INTERNAL_STYLE }],
+      { documentId: "document-1", paragraphText: "AB" });
+  });
+
+  it("preserves nested HTML blocks, empty paragraphs and explicit style resets", async () => {
+    const style = { fontFamily: "", fontSize: "", fontWeight: "", fontStyle: "", textDecoration: "" };
+    const text = (value: string): ClipboardDomNodeModel => ({ kind: "text", text: value });
+    const element = (tagName: string, children: readonly ClipboardDomNodeModel[],
+      overrides: Partial<typeof style> = {}): ClipboardDomNodeModel => ({
+      kind: "element", tagName, style: { ...style, ...overrides }, children,
+    });
+    const nodes = [element("div", [
+      element("p", [element("strong", [text("A🙂")])]),
+      text("\n  "),
+      element("p", [element("br", [])]),
+      element("p", [element("strong", [
+        element("span", [text("ç")], { fontWeight: "400" }),
+        text("B"),
+      ]), element("br", []), text("C")]),
+    ])];
+    const replace = vi.fn(async () => undefined);
+    const service = new ClipboardService(
+      repository(), session(1, 1, replace),
+      clipboard(transfer({ html: "<div>rich</div>" })) as unknown as ClipboardTool,
+      { parse: vi.fn(() => nodes) } as unknown as ClipboardDomTool,
+    );
+    await service.pasteSelection(PARAGRAPH_ID, { textContent: "AB" } as HTMLElement, {} as ClipboardEvent);
+    expect(replace).toHaveBeenCalledWith(PARAGRAPH_ID, 1, 1, [
+      { text: "A🙂", style: { ...BASE_STYLE, bold: true } },
+      { text: "\n\nç", style: BASE_STYLE },
+      { text: "B", style: { ...BASE_STYLE, bold: true } },
+      { text: "\nC", style: BASE_STYLE },
+    ], { documentId: "document-1", paragraphText: "AB" });
   });
 
   it("invalid rich payload falls back to plain text", async () => {
@@ -226,13 +366,27 @@ describe("ClipboardService", () => {
 
     await service.pasteSelection(
       PARAGRAPH_ID,
-      {} as HTMLElement,
+      { textContent: "AB" } as HTMLElement,
       {} as ClipboardEvent,
     );
 
     expect(replace).toHaveBeenCalledWith(PARAGRAPH_ID, 2, 2, [
-      { text: "Line A Line B", style: BASE_STYLE },
-    ]);
+      { text: "Line A\nLine B", style: BASE_STYLE },
+    ], { documentId: "document-1", paragraphText: "AB" });
+  });
+
+  it("preserves CRLF, blank lines, and trailing newline in plain paste", async () => {
+    const replace = vi.fn(async () => undefined);
+    const clipboardMock = clipboard(transfer({ plainText: "A🙂\r\n\r\nç\r" }));
+    const service = new ClipboardService(
+      repository(), session(1, 1, replace),
+      clipboardMock as unknown as ClipboardTool,
+      { parse: vi.fn(() => null) } as unknown as ClipboardDomTool,
+    );
+    await service.pasteSelection(PARAGRAPH_ID, { textContent: "AB" } as HTMLElement, {} as ClipboardEvent);
+    expect(replace).toHaveBeenCalledWith(PARAGRAPH_ID, 1, 1,
+      [{ text: "A🙂\n\nç\n", style: BASE_STYLE }],
+      { documentId: "document-1", paragraphText: "AB" });
   });
 
   it("copy writes internal HTML and plain-text representations", () => {
@@ -247,7 +401,7 @@ describe("ClipboardService", () => {
 
     service.copySelection(
       PARAGRAPH_ID,
-      {} as HTMLElement,
+      { textContent: "AB" } as HTMLElement,
       {} as ClipboardEvent,
     );
 
@@ -282,12 +436,51 @@ describe("ClipboardService", () => {
 
     await service.cutSelection(
       PARAGRAPH_ID,
-      {} as HTMLElement,
+      { textContent: "AB" } as HTMLElement,
       {} as ClipboardEvent,
     );
 
     expect(order).toEqual(["write", "replace"]);
-    expect(replace).toHaveBeenCalledWith(PARAGRAPH_ID, 0, 2, []);
+    expect(replace).toHaveBeenCalledWith(PARAGRAPH_ID, 0, 2, [],
+      { documentId: "document-1", paragraphText: "AB" });
+  });
+
+  it("copies the exact visible Unicode draft rather than stale styled runs", () => {
+    const clipboardMock = clipboard(transfer());
+    const replace = vi.fn();
+    const service = new ClipboardService(
+      repository(paragraphDocument()),
+      session(1, 3, replace),
+      clipboardMock as unknown as ClipboardTool,
+      {} as ClipboardDomTool,
+    );
+    service.copySelection(PARAGRAPH_ID, { textContent: "A🙂çB" } as HTMLElement, {} as ClipboardEvent);
+    expect(clipboardMock.write.mock.calls[0]?.[1]).toEqual({
+      plainText: "🙂ç", html: "", internalFragment: "",
+    });
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])("cuts a live draft only after clipboard write succeeds=%s", async (writeResult) => {
+    const replace = vi.fn();
+    const clipboardMock = clipboard(transfer(), writeResult);
+    const writerSession = session(1, 3, replace);
+    const service = new ClipboardService(
+      repository(paragraphDocument()), writerSession,
+      clipboardMock as unknown as ClipboardTool, {} as ClipboardDomTool,
+    );
+    const editor = { textContent: "A🙂çB" } as HTMLElement;
+    await service.cutSelection(PARAGRAPH_ID, editor, {} as ClipboardEvent);
+    expect(clipboardMock.consume).toHaveBeenCalledOnce();
+    expect(clipboardMock.write.mock.calls[0]?.[1].plainText).toBe("🙂ç");
+    if (writeResult) {
+      expect(writerSession.commitParagraphFromEditor).toHaveBeenCalledWith(PARAGRAPH_ID, editor);
+      expect(replace).toHaveBeenCalledWith(PARAGRAPH_ID, 1, 3, [],
+        { documentId: "document-1", paragraphText: "A🙂çB" });
+    } else {
+      expect(writerSession.commitParagraphFromEditor).not.toHaveBeenCalled();
+      expect(replace).not.toHaveBeenCalled();
+    }
   });
 
   it("image-only paste consumes default DOM paste and inserts canonical asset", async () => {
@@ -313,7 +506,7 @@ describe("ClipboardService", () => {
 
     await service.pasteSelection(
       PARAGRAPH_ID,
-      {} as HTMLElement,
+      { textContent: "AB" } as HTMLElement,
       {} as ClipboardEvent,
     );
 
@@ -322,6 +515,8 @@ describe("ClipboardService", () => {
       PARAGRAPH_ID,
       "image/png",
       [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+      "",
+      { documentId: "document-1", paragraphText: "AB" },
     );
     expect(replace).not.toHaveBeenCalled();
   });

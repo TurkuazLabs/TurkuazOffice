@@ -1,7 +1,8 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/language/tr.ts
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/language/tr.ts
 // # 📌 Amac: Turkuaz Office Desktop Turkce UI metinlerini merkezi saglar
 // # 📌 Modul - FileType: Language - TypeScript
 // # Version: 0.12.0
+// Writer recovery revision: P0.45 (shared module contract unchanged)
 // # Aciklama: Writer ve Sheet modul, ribbon, grid, Functions/Charts ve status alanlari icin ASCII Turkce label kaynagidir
 // Bagimli Oldugu Katman: Language
 
@@ -238,6 +239,12 @@ export const TR_LABELS: Readonly<Record<DesktopLabelKey, string>> = {
   unsavedState: "Kaydedilmedi",
   savedState: "Kaydedildi",
   untitledDocument: "Adsiz Belge",
+  journalRecovery: "İşlem günlüğü",
+  journalUnavailable: "Kurtarma günlüğüne erişilemiyor",
+  journalNewerIncomplete: "Daha yeni revizyon eksik veya geçersiz",
+  journalPrepare: "Kurtarma kopyasını hazırla",
+  journalRefresh: "Günlükleri yenile",
+  journalDefer: "Kurtarmadan devam et",
   recoveryTitle: "Kurtarilabilir Belgeler",
   recoveryDescription: "Onceki oturumdan kurtarma snapshotlari bulundu.",
   recover: "Kurtar",
@@ -252,6 +259,7 @@ export const TR_LABELS: Readonly<Record<DesktopLabelKey, string>> = {
   diskCopy: "Diskteki Kopya",
   autosaveRecovery: "Kurtarma snapshoti hazir",
   autosaveRecoveryFailed: "Kurtarma snapshoti yazilamadi",
+  journalRecoveryDegraded: "Son kurtarma kopyası için işlem günlüğü kullanılamadı; normal kurtarma kopyası kaydedildi",
   fileLocked: "Dosya kilitli",
   fileLockedDescription: "Bu belge baska bir Turkuaz Office sureci tarafindan kullaniliyor. Salt okunur acildi.",
   externalChangeTitle: "Diskte degisiklik algilandi",

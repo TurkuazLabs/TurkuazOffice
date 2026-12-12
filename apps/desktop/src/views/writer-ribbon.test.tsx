@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/views/writer-ribbon.test.tsx
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/views/writer-ribbon.test.tsx
 // # 📌 Amac: Writer klasik menu format komutlarinda editor selection ve focus geri yuklemesini sabitler
 // # 📌 Modul - FileType: Test - TSX
-// Version: 0.12.0
+// Version: 0.12.1
 // Aciklama: Bicim menusunden inline format uygulandiktan sonra kayitli Writer selection'inin yeniden aktive edildigini dogrular
 // Bagimli Oldugu Katman: View -> Controller -> Language
 
@@ -163,6 +163,36 @@ describe("WriterRibbon classic format menu", () => {
 
     expect(printDocument).toHaveBeenCalledTimes(1);
     expect(openPrintPreview).not.toHaveBeenCalled();
+
+    const summaries = root.querySelectorAll<HTMLElement>(".writer-menu summary");
+    const openMenus = () => root.querySelectorAll<HTMLDetailsElement>(".writer-menu[open]");
+    summaries[0]!.click();
+    expect(openMenus()).toHaveLength(1);
+    expect(openMenus()[0]).toBe(summaries[0]!.parentElement);
+    summaries[2]!.click();
+    expect(openMenus()).toHaveLength(1);
+    expect(openMenus()[0]).toBe(summaries[2]!.parentElement);
+    summaries[2]!.click();
+    expect(openMenus()).toHaveLength(0);
+
+    summaries[0]!.click();
+    printButton?.click();
+    expect(openMenus()).toHaveLength(0);
+    expect(printDocument).toHaveBeenCalledTimes(2);
+
+    summaries[0]!.click();
+    document.body.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    expect(openMenus()).toHaveLength(0);
+
+    summaries[1]!.click();
+    summaries[1]!.focus();
+    const escape = new KeyboardEvent("keydown", {
+      key: "Escape", bubbles: true, cancelable: true,
+    });
+    summaries[1]!.dispatchEvent(escape);
+    expect(openMenus()).toHaveLength(0);
+    expect(escape.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(summaries[1]);
   });
 
 });

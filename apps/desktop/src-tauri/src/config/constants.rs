@@ -1,7 +1,7 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src-tauri/src/config/constants.rs
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/config/constants.rs
 // # 📌 Amac: Desktop Rust shell error code ve state sabitlerini merkezi tutar
 // # 📌 Modul - FileType: Config - Rust
-// # Version: 0.8.0
+// # Version: 0.8.12
 // # Aciklama: Writer, Sheet, storage, recovery ve Service katmanlarinda magic string kullanilmasini engeller
 // Bagimli Oldugu Katman: Config
 
@@ -14,6 +14,7 @@ pub const ERROR_NOTHING_TO_UNDO: &str = "writer.nothing_to_undo";
 pub const ERROR_NOTHING_TO_REDO: &str = "writer.nothing_to_redo";
 pub const ERROR_COMMAND_FAILED: &str = "writer.command_failed";
 pub const ERROR_DOCUMENT_REVISION_CONFLICT: &str = "writer.document_revision_conflict";
+pub const MAX_WRITER_PASTE_PARAGRAPHS: usize = 1024;
 pub const ERROR_INVALID_REPLACE_BATCH: &str = "writer.invalid_replace_batch";
 pub const ERROR_TEMPLATE_INVALID: &str = "writer.template_invalid";
 pub const ERROR_TEMPLATE_NOT_FOUND: &str = "writer.template_not_found";
@@ -77,15 +78,38 @@ pub const APP_DIRECTORY_NAME: &str = "TurkuazOffice";
 pub const LINUX_APP_DIRECTORY_NAME: &str = "turkuaz-office";
 pub const TURKUAZLABS_DIRECTORY_NAME: &str = "TurkuazLabs";
 pub const RECOVERY_DIRECTORY_NAME: &str = "recovery";
+pub const RECOVERY_JOURNAL_DIRECTORY_NAME: &str = "writer-journal-preview";
+pub const RECOVERY_JOURNAL_PREVIEW_ENV: &str = "TURKUAZ_OFFICE_RECOVERY_JOURNAL";
 pub const RECENT_FILES_METADATA_NAME: &str = "recent-files.yml";
 pub const RECENT_FILES_MAX_ENTRIES: usize = 12;
 pub const MAX_RECENT_FILES_METADATA_BYTES: u64 = 65_536;
 pub const RECOVERY_SNAPSHOT_PREFIX: &str = "snapshot-";
+pub const RECOVERY_SNAPSHOT_HASH_VERSION: &str = "2";
 pub const RECOVERY_SNAPSHOT_EXTENSION: &str = "tko";
 pub const RECOVERY_METADATA_EXTENSION: &str = "yml";
 pub const RECOVERY_MAX_SNAPSHOTS_PER_DOCUMENT: usize = 5;
 pub const RECOVERY_MAX_AGE_SECONDS: u64 = 604_800;
 pub const MAX_RECOVERY_METADATA_BYTES: u64 = 65_536;
+pub const RECOVERY_JOURNAL_VERSION: u32 = 1;
+pub const MAX_RECOVERY_JOURNAL_RECORDS: usize = 256;
+pub const MAX_RECOVERY_JOURNAL_PAYLOAD_BYTES: usize = 65_536;
+pub const MAX_RECOVERY_JOURNAL_BYTES: u64 = 1_048_576;
+pub const MAX_RECOVERY_JOURNAL_DOCUMENT_ID_BYTES: usize = 128;
+pub const MAX_RECOVERY_JOURNAL_RECEIPT_BYTES: u64 = 4096;
+pub const RECOVERY_JOURNAL_GENERATION_PREFIX: &str = "journal-";
+pub const RECOVERY_JOURNAL_DATA_SUFFIX: &str = ".data.yml";
+pub const RECOVERY_JOURNAL_RECEIPT_SUFFIX: &str = ".head.yml";
+pub const RECOVERY_JOURNAL_LOCK_FILE: &str = "journal.lock";
+pub const RECOVERY_JOURNAL_SESSION_LOCK_FILE: &str = "session.lock";
+pub const RECOVERY_JOURNAL_SAVED_FILE: &str = "saved.head.yml";
+pub const RECOVERY_JOURNAL_CHECKPOINT_FILE: &str = "checkpoint.tko";
+pub const RECOVERY_JOURNAL_SEGMENT_PREFIX: &str = "segment-";
+pub const MAX_RECOVERY_JOURNAL_SCAN_ENTRIES: usize = 1024;
+pub const MAX_RECOVERY_JOURNAL_DISCOVERY_ATTEMPTS: usize = 8;
+pub const MAX_RECOVERY_JOURNAL_SEGMENTS: usize = 16;
+pub const RECOVERY_JOURNAL_PARAGRAPH_PREFIX: &str = "paragraph-v1\n";
+pub const RECOVERY_JOURNAL_RUN_TEXT_PREFIX: &str = "run-text-v1\n";
+pub const RECOVERY_JOURNAL_BLOCK_PREFIX: &str = "paragraph-splice-v1\n";
 pub const WINDOWS_LOCAL_APP_DATA_ENV: &str = "LOCALAPPDATA";
 pub const XDG_STATE_HOME_ENV: &str = "XDG_STATE_HOME";
 pub const HOME_DIRECTORY_ENV: &str = "HOME";

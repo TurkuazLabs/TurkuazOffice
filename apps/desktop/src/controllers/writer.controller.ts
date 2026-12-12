@@ -1,7 +1,7 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/controllers/writer.controller.ts
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/controllers/writer.controller.ts
 // # 📌 Amac: Writer View requestlerini alip yalnizca WriterSessionService cagirir
 // # 📌 Modul - FileType: Controller - TypeScript
-// # Version: 0.2.1
+// # Version: 0.2.3
 // # Aciklama: File, recovery, DOCX, print, IME, clipboard, selection, typography, paragraph ve history requestleri icin ince Controller siniridir
 // Bagimli Oldugu Katman: Controller -> Service
 
@@ -17,10 +17,13 @@ import type { DesktopLocale } from "../config/localization";
 import type { DesktopLocaleOption } from "../language/language-packs";
 import type { WriterShortcutAction } from "../config/keyboard";
 import type {
+  JournalCandidateView,
   RecentFileView,
   WriterFormatStateView,
   WriterSelectionView,
   WriterStyledRunInputView,
+  WriterPendingSplitInput,
+  WriterRecoveryDraft,
   WriterTextAlignmentView,
   WriterTemplateView,
 } from "../views/writer-types";
@@ -55,8 +58,27 @@ export class WriterController {
     return this.service.initializeSession();
   }
 
+  public registerRecoveryDraftFlusher(
+    editor: HTMLElement,
+    flush: () => WriterRecoveryDraft | null,
+  ): () => void {
+    return this.service.registerRecoveryDraftFlusher(editor, flush);
+  }
+
   public autosaveRecovery(): Promise<void> {
     return this.service.autosaveRecovery();
+  }
+
+  public refreshJournalSegments(): Promise<void> {
+    return this.service.refreshJournalSegments();
+  }
+
+  public prepareJournalRecovery(segmentId: string, expected: JournalCandidateView): Promise<void> {
+    return this.service.prepareJournalRecovery(segmentId, expected);
+  }
+
+  public continueWithoutRecovery(): Promise<void> {
+    return this.service.continueWithoutRecovery();
   }
 
   public recoverSnapshot(snapshotId: string): Promise<void> {
@@ -217,8 +239,12 @@ export class WriterController {
     return this.service.moveCaretVerticallyFromEditor(paragraphId, editor, direction);
   }
 
-  public commitParagraphFromEditor(paragraphId: string, editor: HTMLElement): Promise<void> {
-    return this.service.commitParagraphFromEditor(paragraphId, editor);
+  public commitParagraphFromEditor(
+    paragraphId: string,
+    editor: HTMLElement,
+    typingGroup?: string,
+  ): Promise<void> {
+    return this.service.commitParagraphFromEditor(paragraphId, editor, typingGroup);
   }
 
   public loadImageAssetUrl(documentId: string, assetId: string): Promise<string> {
@@ -238,8 +264,12 @@ export class WriterController {
     return this.service.insertImageData(afterParagraphId, mediaType, data, altText);
   }
 
-  public splitParagraphFromEditor(paragraphId: string, editor: HTMLElement): Promise<void> {
-    return this.service.splitParagraphFromEditor(paragraphId, editor);
+  public splitParagraphFromEditor(
+    paragraphId: string,
+    editor: HTMLElement,
+    pendingInput: WriterPendingSplitInput[] = [],
+  ): Promise<void> {
+    return this.service.splitParagraphFromEditor(paragraphId, editor, pendingInput);
   }
 
   public mergeWithPreviousFromEditor(paragraphId: string, editor: HTMLElement): Promise<void> {
@@ -258,6 +288,47 @@ export class WriterController {
       endOffset,
       runs,
     );
+  }
+
+  public typeOverCrossParagraphSelection(pendingText: string[]): Promise<void> | null {
+    return this.service.typeOverCrossParagraphSelection(pendingText);
+  }
+
+  public hasCrossParagraphSelection(): boolean {
+    return this.service.readCrossParagraphSelection() !== null;
+  }
+
+  public extendHorizontalSelection(direction: "left" | "right", byWord = false): boolean {
+    return this.service.extendHorizontalSelection(direction, byWord);
+  }
+
+  public extendVerticalSelection(direction: "up" | "down"): boolean {
+    return this.service.extendVerticalSelection(direction);
+  }
+
+  public selectDocumentText(): boolean {
+    return this.service.selectDocumentText();
+  }
+
+  public deleteCrossParagraphSelection(): boolean {
+    const slices = this.service.readCrossParagraphSelection();
+    if (slices === null) {
+      return false;
+    }
+    void this.service.deleteCrossParagraphSelection(slices);
+    return true;
+  }
+
+  public pasteCrossParagraphSelection(event: ClipboardEvent): boolean {
+    return this.clipboardService.pasteCrossParagraphSelection(event);
+  }
+
+  public cutCrossParagraphSelection(event: ClipboardEvent): boolean {
+    return this.clipboardService.cutCrossParagraphSelection(event);
+  }
+
+  public copyCrossParagraphSelection(event: ClipboardEvent): boolean {
+    return this.clipboardService.copyCrossParagraphSelection(event);
   }
 
   public copySelection(
@@ -320,11 +391,11 @@ export class WriterController {
     return this.service.formatState();
   }
 
-  public undo(): Promise<void> {
-    return this.service.undo();
+  public undo(restoreEditorFocus = false): Promise<void> {
+    return this.service.undo(restoreEditorFocus);
   }
 
-  public redo(): Promise<void> {
-    return this.service.redo();
+  public redo(restoreEditorFocus = false): Promise<void> {
+    return this.service.redo(restoreEditorFocus);
   }
 }

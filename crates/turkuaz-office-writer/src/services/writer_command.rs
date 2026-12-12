@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/crates/turkuaz-office-writer/src/services/writer_command.rs
+// # 📄 Dosya Yolu: REPO_ROOT/crates/turkuaz-office-writer/src/services/writer_command.rs
 // # 📌 Amac: Writer mutation komutlarini typed contract olarak tanimlar
 // # 📌 Modul - FileType: Writer - Rust
 // # Version: 0.2.0
@@ -31,6 +31,10 @@ pub enum WriterCommand {
     },
     SplitParagraph {
         position: TextPosition,
+    },
+    SplitParagraphAtOffset {
+        paragraph_id: NodeId,
+        offset: usize,
     },
     MergeParagraph {
         first_paragraph_id: NodeId,

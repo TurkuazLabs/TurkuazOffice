@@ -1,7 +1,7 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/tools/tauri-writer.tool.ts
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/tools/tauri-writer.tool.ts
 // # 📌 Amac: Desktop frontend ile Tauri Rust backend arasindaki Writer IPC adaptasyonunu yapar
 // # 📌 Modul - FileType: Tool - TypeScript
-// # Version: 0.2.0
+// # Version: 0.2.1
 // # Aciklama: Text, typing-style, character style ve paragraph alignment commandlarini typed tasir
 // Bagimli Oldugu Katman: Tool
 
@@ -9,6 +9,8 @@ import { invoke } from "@tauri-apps/api/core";
 
 import { IPC_COMMANDS } from "../config/ipc-commands";
 import type {
+  JournalCandidateView,
+  JournalSegmentView,
   RecentFileView,
   RecoveryComparisonView,
   RecoveryRestoreView,
@@ -68,6 +70,17 @@ export class TauriWriterTool {
 
   public exportPdf(documentId: string, path: string): Promise<string> {
     return invoke<string>(IPC_COMMANDS.writerExportPdf, { documentId, path });
+  }
+
+  public listJournalSegments(): Promise<readonly JournalSegmentView[]> {
+    return invoke<readonly JournalSegmentView[]>(IPC_COMMANDS.writerListJournalSegments);
+  }
+
+  public prepareJournalRecovery(
+    segmentId: string,
+    expected: JournalCandidateView,
+  ): Promise<RecoverySnapshotView> {
+    return invoke<RecoverySnapshotView>(IPC_COMMANDS.writerPrepareJournalRecovery, { segmentId, expected });
   }
 
   public listRecoverySnapshots(): Promise<readonly RecoverySnapshotView[]> {
@@ -153,12 +166,14 @@ export class TauriWriterTool {
     paragraphId: string,
     text: string,
     typingStyle: WriterCharacterStyleView | null,
+    typingGroup?: string,
   ): Promise<WriterDocumentView> {
     return invoke<WriterDocumentView>(IPC_COMMANDS.writerReplaceParagraphText, {
       documentId,
       paragraphId,
       text,
       typingStyle,
+      ...(typingGroup === undefined ? {} : { typingGroup }),
     });
   }
 
@@ -169,11 +184,52 @@ export class TauriWriterTool {
     endOffset: number,
     runs: readonly WriterStyledRunInputView[],
     expectedRevision?: number,
+    multiline = false,
   ): Promise<WriterDocumentView> {
     return invoke<WriterDocumentView>(IPC_COMMANDS.writerReplaceRangeWithStyledRuns, {
       documentId,
       paragraphId,
       startOffset,
+      endOffset,
+      runs,
+      expectedRevision,
+      ...(multiline ? { multiline: true } : {}),
+    });
+  }
+
+  public deleteCrossParagraphRange(
+    documentId: string,
+    startParagraphId: string,
+    startOffset: number,
+    endParagraphId: string,
+    endOffset: number,
+    expectedRevision: number,
+  ): Promise<WriterDocumentView> {
+    return invoke<WriterDocumentView>(IPC_COMMANDS.writerReplaceRangeWithStyledRuns, {
+      documentId,
+      paragraphId: startParagraphId,
+      startOffset,
+      endParagraphId,
+      endOffset,
+      runs: [],
+      expectedRevision,
+    });
+  }
+
+  public replaceCrossParagraphRange(
+    documentId: string,
+    startParagraphId: string,
+    startOffset: number,
+    endParagraphId: string,
+    endOffset: number,
+    runs: readonly WriterStyledRunInputView[],
+    expectedRevision: number,
+  ): Promise<WriterDocumentView> {
+    return invoke<WriterDocumentView>(IPC_COMMANDS.writerReplaceRangeWithStyledRuns, {
+      documentId,
+      paragraphId: startParagraphId,
+      startOffset,
+      endParagraphId,
       endOffset,
       runs,
       expectedRevision,
@@ -228,11 +284,15 @@ export class TauriWriterTool {
     documentId: string,
     paragraphId: string,
     offset: number,
+    text?: string,
+    typingStyle?: WriterCharacterStyleView | null,
   ): Promise<WriterDocumentView> {
     return invoke<WriterDocumentView>(IPC_COMMANDS.writerSplitParagraph, {
       documentId,
       paragraphId,
       offset,
+      text,
+      typingStyle,
     });
   }
 

@@ -1,14 +1,15 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/views/writer-shell.tsx
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/views/writer-shell.tsx
 // # 📌 Amac: Turkuaz Office Desktop Writer ana pencere kompozisyonunu render eder
 // # 📌 Modul - FileType: View - TSX
 // # Version: 0.12.0
+// Writer recovery revision: P0.45 (shared module contract unchanged)
 // # Aciklama: Modul secici, ribbon, rich-text page, loading/error ve statusbar View'larini birlestirir
 // Bagimli Oldugu Katman: View -> Controller -> Repo -> Language
 
 import { createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 
 import { WRITER_PARAGRAPH_MARKER_VALUE, WRITER_PARAGRAPH_SELECTOR } from "../config/dom-contract";
-import { KEYBOARD_MODIFIER_STATES, WRITER_SHORTCUT_ACTIONS } from "../config/keyboard";
+import { KEYBOARD_KEYS, KEYBOARD_MODIFIER_STATES, WRITER_SHORTCUT_ACTIONS } from "../config/keyboard";
 import { WRITER_AUTOSAVE_INTERVAL_MS, WRITER_EXTERNAL_CHANGE_POLL_MS } from "../config/runtime-config";
 import type { WriterController } from "../controllers/writer.controller";
 import type { LanguageService } from "../language/language-service";
@@ -33,6 +34,9 @@ interface WriterShellProps {
 
 export function WriterShell(props: WriterShellProps) {
   const [findOpen, setFindOpen] = createSignal(false);
+  const [unappliedRangeText, setUnappliedRangeText] = createSignal("");
+  let pendingRangeTyping: { readonly editor: Element; readonly text: string[] } | null = null;
+  let disposed = false;
   let findInput: HTMLInputElement | undefined;
 
   const openFind = async (): Promise<void> => {
@@ -53,7 +57,9 @@ export function WriterShell(props: WriterShellProps) {
       activeElement.dataset.writerParagraph === WRITER_PARAGRAPH_MARKER_VALUE
     ) {
       activeElement.blur();
+      return true;
     }
+    return false;
   };
 
   const onShortcut = (event: KeyboardEvent) => {
@@ -66,9 +72,7 @@ export function WriterShell(props: WriterShellProps) {
       shiftKey: event.shiftKey,
       isComposing: event.isComposing,
       printPreviewOpen: props.repository.printPreviewLayout() !== null,
-      recoveryBlocking:
-        props.repository.document() === null &&
-        props.repository.recoveryCandidates().length > 0,
+      recoveryBlocking: props.repository.recoveryBlocking(),
     });
     if (action === null) {
       return;
@@ -90,6 +94,13 @@ export function WriterShell(props: WriterShellProps) {
       return;
     }
 
+    if (action === WRITER_SHORTCUT_ACTIONS.selectAll) {
+      if (props.controller.selectDocumentText()) {
+        event.preventDefault();
+      }
+      return;
+    }
+
     event.preventDefault();
     switch (action) {
       case WRITER_SHORTCUT_ACTIONS.closePrintPreview:
@@ -108,12 +119,10 @@ export function WriterShell(props: WriterShellProps) {
         props.controller.resetZoom();
         return;
       case WRITER_SHORTCUT_ACTIONS.undo:
-        commitFocusedParagraph();
-        void props.controller.undo();
+        void props.controller.undo(commitFocusedParagraph());
         return;
       case WRITER_SHORTCUT_ACTIONS.redo:
-        commitFocusedParagraph();
-        void props.controller.redo();
+        void props.controller.redo(commitFocusedParagraph());
         return;
       case WRITER_SHORTCUT_ACTIONS.newDocument:
         void props.controller.createDocument();
@@ -166,8 +175,153 @@ export function WriterShell(props: WriterShellProps) {
   let autosaveTimer: ReturnType<typeof setInterval> | undefined;
   let externalChangeTimer: ReturnType<typeof setInterval> | undefined;
 
+  const onDocumentCopy = (event: ClipboardEvent) => {
+    if (event.defaultPrevented ||
+        shortcutBelongsToOtherTextControl(event.target, WRITER_PARAGRAPH_SELECTOR) ||
+        shortcutBelongsToOtherTextControl(document.activeElement, WRITER_PARAGRAPH_SELECTOR)) {
+      return;
+    }
+    if (props.controller.copyCrossParagraphSelection(event)) {
+      event.stopPropagation();
+    }
+  };
+
+  const onDocumentCut = (event: ClipboardEvent) => {
+    if (event.defaultPrevented ||
+        shortcutBelongsToOtherTextControl(event.target, WRITER_PARAGRAPH_SELECTOR) ||
+        shortcutBelongsToOtherTextControl(document.activeElement, WRITER_PARAGRAPH_SELECTOR)) {
+      return;
+    }
+    if (pendingRangeTyping !== null && document.activeElement === pendingRangeTyping.editor) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    if (props.controller.cutCrossParagraphSelection(event)) {
+      event.stopPropagation();
+    }
+  };
+
+  const onDocumentPaste = (event: ClipboardEvent) => {
+    if (event.defaultPrevented ||
+        shortcutBelongsToOtherTextControl(event.target, WRITER_PARAGRAPH_SELECTOR) ||
+        shortcutBelongsToOtherTextControl(document.activeElement, WRITER_PARAGRAPH_SELECTOR)) {
+      return;
+    }
+    if (pendingRangeTyping !== null && document.activeElement === pendingRangeTyping.editor) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    if (props.controller.pasteCrossParagraphSelection(event)) {
+      event.stopPropagation();
+    }
+  };
+
+  const onShiftSelection = (event: KeyboardEvent) => {
+    const horizontal = event.key === KEYBOARD_KEYS.arrowLeft || event.key === KEYBOARD_KEYS.arrowRight;
+    const vertical = event.key === KEYBOARD_KEYS.arrowUp || event.key === KEYBOARD_KEYS.arrowDown;
+    if (event.defaultPrevented || event.isComposing || !event.shiftKey ||
+        event.metaKey || event.altKey || event.getModifierState(KEYBOARD_MODIFIER_STATES.altGraph) ||
+        (!horizontal && !vertical) || (vertical && event.ctrlKey) ||
+        shortcutBelongsToOtherTextControl(event.target, WRITER_PARAGRAPH_SELECTOR) ||
+        shortcutBelongsToOtherTextControl(document.activeElement, WRITER_PARAGRAPH_SELECTOR)) {
+      return;
+    }
+    if (pendingRangeTyping !== null && document.activeElement === pendingRangeTyping.editor) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    const handled = event.key === KEYBOARD_KEYS.arrowUp || event.key === KEYBOARD_KEYS.arrowDown
+      ? props.controller.extendVerticalSelection(event.key === KEYBOARD_KEYS.arrowUp ? "up" : "down")
+      : props.controller.extendHorizontalSelection(
+        event.key === KEYBOARD_KEYS.arrowLeft ? "left" : "right", event.ctrlKey,
+      );
+    if (handled) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  };
+
+  const onRangeDelete = (event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey ||
+        event.altKey || event.shiftKey ||
+        (event.key !== KEYBOARD_KEYS.delete && event.key !== KEYBOARD_KEYS.backspace &&
+          event.key !== KEYBOARD_KEYS.enter) ||
+        shortcutBelongsToOtherTextControl(event.target, WRITER_PARAGRAPH_SELECTOR) ||
+        shortcutBelongsToOtherTextControl(document.activeElement, WRITER_PARAGRAPH_SELECTOR)) {
+      return;
+    }
+    if (pendingRangeTyping !== null && document.activeElement === pendingRangeTyping.editor) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    const handled = event.key === KEYBOARD_KEYS.enter
+      ? props.controller.hasCrossParagraphSelection()
+      : props.controller.deleteCrossParagraphSelection();
+    if (handled) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  };
+
+  const onCrossRangeBeforeInput = (event: InputEvent) => {
+    if (event.defaultPrevented || !event.cancelable ||
+        shortcutBelongsToOtherTextControl(event.target, WRITER_PARAGRAPH_SELECTOR) ||
+        shortcutBelongsToOtherTextControl(document.activeElement, WRITER_PARAGRAPH_SELECTOR)) {
+      return;
+    }
+    const active = document.activeElement;
+    const ordinaryText = event.inputType === "insertText" && !event.isComposing &&
+      typeof event.data === "string" && event.data.length > 0 && !/[\r\n]/u.test(event.data);
+    if (pendingRangeTyping !== null && active === pendingRangeTyping.editor) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (ordinaryText && event.data !== null) {
+        pendingRangeTyping.text.push(event.data);
+      }
+      return;
+    }
+    if (!props.controller.hasCrossParagraphSelection()) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    if (!ordinaryText || event.data === null || active === null ||
+        props.repository.fileSession()?.readOnly === true) {
+      return;
+    }
+    if (pendingRangeTyping !== null) {
+      setUnappliedRangeText((previous) => previous + event.data);
+      return;
+    }
+    const batch = { editor: active, text: [event.data] };
+    const operation = props.controller.typeOverCrossParagraphSelection(batch.text);
+    if (operation === null) {
+      setUnappliedRangeText((previous) => previous + batch.text.join(""));
+      return;
+    }
+    pendingRangeTyping = batch;
+    void operation.catch(() => undefined).finally(() => {
+      if (pendingRangeTyping === batch) {
+        pendingRangeTyping = null;
+      }
+      if (!disposed && batch.text.length > 0) {
+        setUnappliedRangeText((previous) => previous + batch.text.join(""));
+      }
+    });
+  };
+
   onMount(() => {
     window.addEventListener("keydown", onShortcut);
+    document.addEventListener("beforeinput", onCrossRangeBeforeInput, true);
+    document.addEventListener("keydown", onRangeDelete, true);
+    document.addEventListener("keydown", onShiftSelection, true);
+    document.addEventListener("cut", onDocumentCut, true);
+    document.addEventListener("paste", onDocumentPaste, true);
+    document.addEventListener("copy", onDocumentCopy, true);
     void props.controller.initializeSession();
     autosaveTimer = setInterval(() => {
       void props.controller.autosaveRecovery();
@@ -178,7 +332,14 @@ export function WriterShell(props: WriterShellProps) {
   });
 
   onCleanup(() => {
+    disposed = true;
     window.removeEventListener("keydown", onShortcut);
+    document.removeEventListener("copy", onDocumentCopy, true);
+    document.removeEventListener("cut", onDocumentCut, true);
+    document.removeEventListener("paste", onDocumentPaste, true);
+    document.removeEventListener("keydown", onRangeDelete, true);
+    document.removeEventListener("keydown", onShiftSelection, true);
+    document.removeEventListener("beforeinput", onCrossRangeBeforeInput, true);
     if (autosaveTimer !== undefined) {
       clearInterval(autosaveTimer);
     }
@@ -210,7 +371,7 @@ export function WriterShell(props: WriterShellProps) {
         onHome={props.onHome}
       />
       <div class="office-command-area">
-        <Show when={props.repository.document() !== null || props.repository.recoveryCandidates().length === 0}>
+        <Show when={!props.repository.recoveryBlocking()}>
           <WriterRibbon controller={props.controller} language={props.language} onFind={() => void openFind()} />
         </Show>
         <WriterFileProtectionBanner
@@ -231,8 +392,14 @@ export function WriterShell(props: WriterShellProps) {
           />
         </Show>
       </div>
+      <Show when={unappliedRangeText() !== ""}>
+        <div role="alert">
+          <span>{props.language.text("writerError")}</span>
+          <textarea readOnly aria-label={props.language.text("writerError")} value={unappliedRangeText()} />
+        </div>
+      </Show>
       <Switch>
-        <Match when={props.repository.document() === null && props.repository.recoveryCandidates().length > 0}>
+        <Match when={props.repository.recoveryBlocking()}>
           <WriterRecoveryPanel
             controller={props.controller}
             repository={props.repository}
@@ -404,6 +571,7 @@ export function WriterShell(props: WriterShellProps) {
         dirty={props.repository.dirty()}
         recoveryRevision={props.repository.recoveryRevision()}
         recoveryErrorCode={props.repository.recoveryErrorCode()}
+        journalDegraded={props.repository.journalDegraded()}
         fileSession={props.repository.fileSession()}
         zoomPercent={props.repository.zoomPercent()}
         fontResolutions={props.repository.fontResolutions()}

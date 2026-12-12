@@ -21,6 +21,7 @@ SHEET_OOXML_VERSION="0.9.0"
 SHEET_FUNCTION_SIDEBAR_VERSION="0.10.0"
 SHEET_CHART_UI_VERSION="0.11.0"
 DESKTOP_UI_REFRESH_VERSION="0.12.0"
+WRITER_RIBBON_VERSION="0.12.1"
 M3_WEB_VERSION="0.4.0"
 
 required_files=(
@@ -1208,7 +1209,6 @@ for desktop_ui_refresh_file in \
   "$ROOT/apps/desktop/src/views/start-center.tsx" \
   "$ROOT/apps/desktop/src/views/suite-icon.tsx" \
   "$ROOT/apps/desktop/src/views/suite-titlebar.tsx" \
-  "$ROOT/apps/desktop/src/views/writer-ribbon.tsx" \
   "$ROOT/apps/desktop/src/views/writer-shell.tsx" \
   "$ROOT/apps/desktop/src/views/sheet-menubar.tsx" \
   "$ROOT/apps/desktop/src/views/sheet-shell.tsx" \
@@ -1219,6 +1219,8 @@ for desktop_ui_refresh_file in \
   "$ROOT/apps/desktop/src-tauri/src/tools/desktop_launch_tool.rs"; do
   grep -q "Version: $DESKTOP_UI_REFRESH_VERSION" "$desktop_ui_refresh_file"
 done
+
+grep -q "Version: $WRITER_RIBBON_VERSION" "$ROOT/apps/desktop/src/views/writer-ribbon.tsx"
 
 grep -q 'DesktopLaunchModule::Home' "$ROOT/apps/desktop/src-tauri/src/tools/desktop_launch_tool.rs"
 grep -q 'writer-editor-layout' "$ROOT/apps/desktop/src/views/writer-shell.tsx"
