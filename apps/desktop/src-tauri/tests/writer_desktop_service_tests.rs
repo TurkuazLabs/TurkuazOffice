@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/tests/writer_desktop_service_tests.rs
 // # 📌 Amac: Desktop Writer Service input-to-domain command koprusunu regression testleriyle dogrular
 // # 📌 Modul - FileType: Test - Rust
-// # Version: 0.2.12
+// # Version: 0.2.13
 // # Aciklama: Editor commandlari ile local TKO save/open ve error contractlarini Tauri runtime olmadan test eder
 // Bagimli Oldugu Katman: Service
 
@@ -491,9 +491,21 @@ fn managed_journal_capacity_preserves_edits_and_existing_directories() {
         std::fs::read_dir(&parent).expect("directories").count(),
         MAX_RECOVERY_JOURNAL_SEGMENTS
     );
-    service
-        .create_recovery_snapshot(&edited.id, None, 0)
+    let (snapshot, degraded) = service
+        .create_recovery_snapshot_with_journal_status(&edited.id, None, 0)
         .expect("snapshot fallback");
+    assert!(degraded);
+    assert_eq!(snapshot.recovery_revision, edited.revision);
+
+    std::fs::remove_dir(parent.join("existing-0")).expect("free test slot");
+    let next = service
+        .replace_paragraph_text(&edited.id, &edited.paragraphs[0].id, "Resumed")
+        .expect("next edit");
+    let (snapshot, degraded) = service
+        .create_recovery_snapshot_with_journal_status(&next.id, None, 0)
+        .expect("snapshot with journal");
+    assert!(!degraded);
+    assert_eq!(snapshot.recovery_revision, next.revision);
     drop(service);
     std::fs::remove_dir_all(root).expect("cleanup");
 }

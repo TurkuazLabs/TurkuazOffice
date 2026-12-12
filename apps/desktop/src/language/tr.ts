@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/language/tr.ts
 // # 📌 Amac: Turkuaz Office Desktop Turkce UI metinlerini merkezi saglar
 // # 📌 Modul - FileType: Language - TypeScript
-// # Version: 0.12.0
+// # Version: 0.12.1
 // Writer recovery revision: P0.40 (shared module contract unchanged)
 // # Aciklama: Writer ve Sheet modul, ribbon, grid, Functions/Charts ve status alanlari icin ASCII Turkce label kaynagidir
 // Bagimli Oldugu Katman: Language
@@ -259,6 +259,7 @@ export const TR_LABELS: Readonly<Record<DesktopLabelKey, string>> = {
   diskCopy: "Diskteki Kopya",
   autosaveRecovery: "Kurtarma snapshoti hazir",
   autosaveRecoveryFailed: "Kurtarma snapshoti yazilamadi",
+  journalRecoveryDegraded: "Son kurtarma kopyası için işlem günlüğü kullanılamadı; normal kurtarma kopyası kaydedildi",
   fileLocked: "Dosya kilitli",
   fileLockedDescription: "Bu belge baska bir Turkuaz Office sureci tarafindan kullaniliyor. Salt okunur acildi.",
   externalChangeTitle: "Diskte degisiklik algilandi",

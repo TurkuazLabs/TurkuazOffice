@@ -2,7 +2,7 @@
 📄 Dosya Yolu: REPO_ROOT/docs/02-architecture/autosave-recovery.md
 📌 Amac: Autosave, crash recovery ve session restore davranislarini tanimlar
 📌 Modul - FileType: Docs - Markdown
-Version: 0.2.24
+Version: 0.2.25
 Aciklama: Kayip veri riskini azaltan recovery state machine ve retention sinirini tanimlar
 
 Bagimli Oldugu Katman: Documentation
@@ -155,3 +155,7 @@ Session restore, acik tab listesi ve unsaved state referanslarini tutabilir; bel
 ## Publication verification cost (P0.44)
 
 - The native append still replays the previous chain, validates the transition and verifies the reconstructed new TKO document. After publication, read the checkpoint and require byte equality with the validated checkpoint; load the receipt and complete generation using the existing chain verification, then require exact journal equality with the in-memory candidate. This replaces the redundant second document replay, not the disk readback or hash-chain checks. Only advance the in-memory head after success. Startup discovery, explicit recovery, Save verification and retirement rules remain unchanged. No schema or quota changes. Historical replay work remains proportional to chain length; no measured UI latency claim.
+
+## Recovery journal degradation status (P0.45)
+
+- Successful ordinary snapshot creation exposes an additive journalDegraded flag when preview startup failed or managed journal replay cannot verify the exact current document. The Writer statusbar shows a distinct localized warning for the last successful snapshot; ordinary snapshot errors remain separate. The flag clears on a later successful non-degraded snapshot or explicit document lifecycle reset. No new IPC command or polling loop; detection occurs during existing autosave, not synchronously at every keystroke. Snapshot metadata on disk and startup selection contracts are unchanged. Disabled preview is not a failure; this does not diagnose cleanup failures or prove disk durability.

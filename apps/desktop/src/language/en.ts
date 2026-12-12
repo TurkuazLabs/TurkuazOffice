@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/language/en.ts
 // # 📌 Amac: Turkuaz Office Desktop English UI metinlerini merkezi saglar
 // # 📌 Modul - FileType: Language - TypeScript
-// Version: 0.12.0
+// Version: 0.12.1
 // Writer recovery revision: P0.40 (shared module contract unchanged)
 // Aciklama: Writer and Sheet module, ribbon, grid, file/recovery, print and status labels for en-US
 // Bagimli Oldugu Katman: Language
@@ -259,6 +259,7 @@ export const EN_LABELS: Readonly<Record<DesktopLabelKey, string>> = {
   diskCopy: "Disk Copy",
   autosaveRecovery: "Recovery snapshot ready",
   autosaveRecoveryFailed: "Recovery snapshot could not be written",
+  journalRecoveryDegraded: "Recovery journal unavailable for last snapshot; ordinary recovery copy saved",
   fileLocked: "File locked",
   fileLockedDescription: "This document is being used by another Turkuaz Office process. It was opened read-only.",
   externalChangeTitle: "External change detected",

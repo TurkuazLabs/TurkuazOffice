@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/repositories/writer-session.repository.ts
 // # 📌 Amac: Desktop Writer oturumunun read-model, recovery, file path, dirty baseline, selection, typing-style, print ve DOCX compatibility durumunu bellekte tutar
 // # 📌 Modul - FileType: Repo - TypeScript
-// # Version: 0.2.1
+// # Version: 0.2.2
 // # Aciklama: Canonical belgeyi degil backend snapshotini, kayit/recovery baseline'ini ve gecici UI editor/print state'ini saklar
 // Bagimli Oldugu Katman: Repo
 
@@ -47,6 +47,7 @@ export class WriterSessionRepository {
   private readonly recoveryComparisonSignal = createSignal<RecoveryComparisonView | null>(null);
   private readonly recoveryRevisionSignal = createSignal<number | null>(null);
   private readonly recoveryErrorCodeSignal = createSignal<string | null>(null);
+  private readonly journalDegradedSignal = createSignal(false);
   private readonly zoomPercentSignal = createSignal<number>(WRITER_DEFAULT_ZOOM_PERCENT);
   private readonly pageLayoutSignal = createSignal<WriterPageLayoutView | null>(null);
   private readonly fontResolutionsSignal = createSignal<readonly WriterResolvedFontView[]>([]);
@@ -70,6 +71,7 @@ export class WriterSessionRepository {
   public readonly recoveryComparison: Accessor<RecoveryComparisonView | null> = this.recoveryComparisonSignal[0];
   public readonly recoveryRevision: Accessor<number | null> = this.recoveryRevisionSignal[0];
   public readonly recoveryErrorCode: Accessor<string | null> = this.recoveryErrorCodeSignal[0];
+  public readonly journalDegraded: Accessor<boolean> = this.journalDegradedSignal[0];
   public readonly zoomPercent: Accessor<number> = this.zoomPercentSignal[0];
   public readonly pageLayout: Accessor<WriterPageLayoutView | null> = this.pageLayoutSignal[0];
   public readonly fontResolutions: Accessor<readonly WriterResolvedFontView[]> = this.fontResolutionsSignal[0];
@@ -102,6 +104,7 @@ export class WriterSessionRepository {
     this.fileSessionSignal[1](null);
     this.savedRevisionSignal[1](document.revision);
     this.recoveryRevisionSignal[1](null);
+    this.journalDegradedSignal[1](false);
     this.setPrintPreviewLayout(null);
     this.setDocument(document);
   }
@@ -111,6 +114,7 @@ export class WriterSessionRepository {
     this.filePathSignal[1](result.path);
     this.savedRevisionSignal[1](result.document.revision);
     this.recoveryRevisionSignal[1](null);
+    this.journalDegradedSignal[1](false);
     this.setPrintPreviewLayout(null);
     this.setDocument(result.document);
   }
@@ -120,6 +124,7 @@ export class WriterSessionRepository {
     this.fileSessionSignal[1](null);
     this.savedRevisionSignal[1](result.document.revision);
     this.recoveryRevisionSignal[1](null);
+    this.journalDegradedSignal[1](false);
     this.docxCompatibilityFeaturesSignal[1](result.compatibility.unsupportedFeatures);
     this.setPrintPreviewLayout(null);
     this.setDocument(result.document);
@@ -129,6 +134,7 @@ export class WriterSessionRepository {
     this.filePathSignal[1](result.path);
     this.savedRevisionSignal[1](result.document.revision);
     this.recoveryRevisionSignal[1](null);
+    this.journalDegradedSignal[1](false);
     this.setDocument(result.document);
   }
 
@@ -200,6 +206,7 @@ export class WriterSessionRepository {
 
   public markRecovery(snapshot: RecoverySnapshotView): void {
     this.recoveryRevisionSignal[1](snapshot.recoveryRevision);
+    this.journalDegradedSignal[1](snapshot.journalDegraded === true);
     this.recoveryErrorCodeSignal[1](null);
   }
 
@@ -219,6 +226,7 @@ export class WriterSessionRepository {
     this.filePathSignal[1](result.snapshot.sourcePath);
     this.savedRevisionSignal[1](result.snapshot.persistedRevision);
     this.recoveryRevisionSignal[1](result.snapshot.recoveryRevision);
+    this.journalDegradedSignal[1](false);
     this.clearRecoveryReview();
     this.recoveryComparisonSignal[1](null);
     this.setPrintPreviewLayout(null);

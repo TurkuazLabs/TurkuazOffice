@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/views/writer-shell.tsx
 // # 📌 Amac: Turkuaz Office Desktop Writer ana pencere kompozisyonunu render eder
 // # 📌 Modul - FileType: View - TSX
-// # Version: 0.12.0
+// # Version: 0.12.1
 // Writer recovery revision: P0.40 (shared module contract unchanged)
 // # Aciklama: Modul secici, ribbon, rich-text page, loading/error ve statusbar View'larini birlestirir
 // Bagimli Oldugu Katman: View -> Controller -> Repo -> Language
@@ -571,6 +571,7 @@ export function WriterShell(props: WriterShellProps) {
         dirty={props.repository.dirty()}
         recoveryRevision={props.repository.recoveryRevision()}
         recoveryErrorCode={props.repository.recoveryErrorCode()}
+        journalDegraded={props.repository.journalDegraded()}
         fileSession={props.repository.fileSession()}
         zoomPercent={props.repository.zoomPercent()}
         fontResolutions={props.repository.fontResolutions()}

@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/services/writer_desktop_service.rs
 // # 📌 Amac: Desktop Writer requestlerini canonical Writer command, storage ve recovery servislerine cevirir
 // # 📌 Modul - FileType: Service - Rust
-// # Version: 0.2.7
+// # Version: 0.2.8
 // # Aciklama: Edit, local TKO Open/Save ve autosave recovery akislarini domain Controller uzerinden koordine eder
 // Bagimli Oldugu Katman: Service -> Controller -> Service -> Repo -> Tool
 
@@ -398,6 +398,17 @@ impl WriterDesktopService {
         source_path: Option<&str>,
         persisted_revision: u64,
     ) -> Result<RecoverySnapshot, DesktopErrorDto> {
+        self.create_recovery_snapshot_with_journal_status(document_id, source_path, persisted_revision)
+            .map(|(snapshot, _)| snapshot)
+    }
+
+    // Ordinary snapshot success does not prove preview journal coverage.
+    pub fn create_recovery_snapshot_with_journal_status(
+        &self,
+        document_id: &str,
+        source_path: Option<&str>,
+        persisted_revision: u64,
+    ) -> Result<(RecoverySnapshot, bool), DesktopErrorDto> {
         let document = self
             .controller
             .snapshot(document_id)
@@ -407,12 +418,15 @@ impl WriterDesktopService {
             .as_ref()
             .and_then(|journal| journal.verified_document().ok())
             .filter(|replayed| replayed == &document);
+        let journal_degraded = self.journal_startup_error.is_some()
+            || (self.managed_journal_parent.is_some() && verified.is_none());
         self.recovery_service
             .create_snapshot(
                 verified.as_ref().unwrap_or(&document),
                 source_path,
                 persisted_revision,
             )
+            .map(|snapshot| (snapshot, journal_degraded))
             .map_err(DesktopErrorDto::from)
     }
 

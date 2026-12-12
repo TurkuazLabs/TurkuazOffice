@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/services/writer-session-typing.service.test.ts
 // # 📌 Amac: Writer canli yazim sirasinda canonical revision ve dirty durumunu dogrular
 // # 📌 Modul - FileType: Test - TypeScript
-// Version: 0.2.7
+// Version: 0.2.8
 // Aciklama: Her basarili native commit kaydedilir; sonraki hata dirty durumunu silmez
 // Bagimli Oldugu Katman: Service -> Repo -> Tool
 
@@ -521,6 +521,32 @@ describe("WriterSessionService live typing synchronization", () => {
     unregister();
     await service.autosaveRecovery();
     expect(flush).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps journal degradation separate from ordinary recovery and clears it on success", async () => {
+    const repository = new WriterSessionRepository();
+    repository.setNewDocument(document(0, "a"));
+    repository.setDocument(document(1, "ab"));
+    const snapshot = (revision: number, journalDegraded: boolean) => ({
+      snapshotId: "snapshot-" + revision, documentId: "writer-typing-test", title: "Typing",
+      sourcePath: null, persistedRevision: 0, recoveryRevision: revision, createdAtUnixMs: 1,
+      journalDegraded,
+    });
+    const createRecoverySnapshot = vi.fn()
+      .mockResolvedValueOnce(snapshot(1, true))
+      .mockResolvedValueOnce(snapshot(2, false));
+    const service = new WriterSessionService(
+      repository, { createRecoverySnapshot } as never, new TextOffsetTool(),
+      {} as never, {} as never, {} as never, {} as never, {} as never, {} as never,
+    );
+    await service.autosaveRecovery();
+    expect(repository.recoveryRevision()).toBe(1);
+    expect(repository.recoveryErrorCode()).toBeNull();
+    expect(repository.journalDegraded()).toBe(true);
+    repository.setDocument(document(2, "abc"));
+    await service.autosaveRecovery();
+    expect(repository.recoveryRevision()).toBe(2);
+    expect(repository.journalDegraded()).toBe(false);
   });
 
   it.each([false, true])("coalesces slow recovery ticks and permits the next revision after failure=%s", async (failSnapshot) => {

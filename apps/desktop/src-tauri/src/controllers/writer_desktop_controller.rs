@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/controllers/writer_desktop_controller.rs
 // # 📌 Amac: Tauri Writer IPC requestlerini alip yalnizca WriterDesktopService cagirir
 // # 📌 Modul - FileType: Controller - Rust
-// # Version: 0.2.1
+// # Version: 0.2.2
 // # Aciklama: Controller icinde is kurali tutmadan request/state sinirini yonetir ve DTO doner
 // Bagimli Oldugu Katman: Controller -> Service
 
@@ -259,8 +259,16 @@ pub fn writer_create_recovery_snapshot(
         .lock()
         .map_err(|_| DesktopErrorDto::new(ERROR_STATE_LOCK))?;
     service
-        .create_recovery_snapshot(&document_id, source_path.as_deref(), persisted_revision)
-        .map(RecoverySnapshotDto::from)
+        .create_recovery_snapshot_with_journal_status(
+            &document_id,
+            source_path.as_deref(),
+            persisted_revision,
+        )
+        .map(|(snapshot, journal_degraded)| {
+            let mut dto = RecoverySnapshotDto::from(snapshot);
+            dto.journal_degraded = journal_degraded;
+            dto
+        })
 }
 
 #[tauri::command]

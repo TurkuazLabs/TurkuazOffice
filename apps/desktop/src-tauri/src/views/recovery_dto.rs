@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/views/recovery_dto.rs
 // # 📌 Amac: Recovery Service sonuclarini frontend icin read-only serializable DTO kontratina cevirir
 // # 📌 Modul - FileType: View - Rust
-// # Version: 0.2.2
+// # Version: 0.2.3
 // # Aciklama: Snapshot listesi, restore sonucu ve compare verisini implementation detayindan ayirir
 // Bagimli Oldugu Katman: View
 
@@ -25,6 +25,7 @@ pub struct RecoverySnapshotDto {
     pub persisted_revision: u64,
     pub recovery_revision: u64,
     pub created_at_unix_ms: u64,
+    pub journal_degraded: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -53,6 +54,7 @@ impl From<RecoverySnapshot> for RecoverySnapshotDto {
             persisted_revision: value.persisted_revision,
             recovery_revision: value.recovery_revision,
             created_at_unix_ms: value.created_at_unix_ms,
+            journal_degraded: false,
         }
     }
 }

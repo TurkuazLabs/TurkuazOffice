@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.24
+Version: 0.2.25
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -127,3 +127,7 @@ Bagimli Oldugu Katman: Test
 ## Publication verification cost (P0.44)
 
 - Publish an edit, independently replay it, then compare a different valid journal sharing the same anchor and revision: exact publication verification must reject the alternate chain. Replace the checkpoint with a different valid TKO and attempt a subsequent edit: reject it without advancing the in-memory head; restore the checkpoint and replay the previous verified generation. Existing Unicode, crash, rollover and retention regressions remain mandatory. This is an operation-count optimization, not a measured latency benchmark.
+
+## Recovery journal degradation status (P0.45)
+
+- A full managed directory permits an ordinary snapshot with degradation flag true; freeing a test-only slot and making another edit permits publication and a snapshot with flag false. Frontend autosave regression verifies a successful degraded snapshot does not set the ordinary snapshot error and a later successful snapshot clears the warning. Native WebView statusbar rendering remains manual acceptance.
