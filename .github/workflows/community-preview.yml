@@ -1,7 +1,7 @@
 # 📄 Dosya Yolu: REPO_ROOT/.github/workflows/community-preview.yml
 # 📌 Amac: Community Writer Preview icin Windows raw EXE ve Linux DEB/AppImage paketlerini gercek CI runner'larinda uretir
 # 📌 Modul - FileType: Config - YAML
-# Version: 0.3.6
+# Version: 0.3.7
 # Aciklama: Pull request ve manuel calistirmalarda TurkuazInstaller icin ham EXE, SHA-256 checksum ve GitHub Actions artifactlari uretir
 # Bagimli Oldugu Katman: CI | Distribution
 
@@ -13,6 +13,7 @@ on:
       - main
     paths:
       - ".github/workflows/community-preview.yml"
+      - "tools/writer-windows-ui-smoke.mjs"
       - "apps/desktop/**"
       - "crates/**"
       - "Cargo.toml"
@@ -21,6 +22,7 @@ on:
   pull_request:
     paths:
       - ".github/workflows/community-preview.yml"
+      - "tools/writer-windows-ui-smoke.mjs"
       - "apps/desktop/**"
       - "crates/**"
       - "Cargo.toml"
@@ -134,6 +136,12 @@ jobs:
             }
           }
           # The runner owns the disposable root; never delete user state here.
+
+      # @dev-id TO-WRITER-WINDOW-002
+      - name: Windows Writer WebView editing and journal recovery
+        timeout-minutes: 8
+        shell: pwsh
+        run: node tools/writer-windows-ui-smoke.mjs dist/turkuaz-installer-payload/turkuaz-office-desktop.exe
 
       # @dev-id TO-TI-SETUP-002
       # Pin installer engine; never download an unverified 'latest' executable.

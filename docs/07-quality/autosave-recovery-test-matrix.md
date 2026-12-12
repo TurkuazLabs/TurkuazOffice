@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.26
+Version: 0.2.27
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -136,3 +136,7 @@ Bagimli Oldugu Katman: Test
 
 - Existing community-preview Windows job launches its staged raw EXE with --module=writer, a disposable LOCALAPPDATA and WebView2 profile, and exact journal opt-in. Require a native window handle and Writer title within 60 seconds, the isolated journal root, and a graceful zero-code exit within 15 seconds. Failure is a CI failure; no installer or production release is implied. This checks native launch/close only, not WebView rendering or editing.
 - Manual Windows acceptance on the same candidate SHA: type Turkish/Unicode text; split at end and middle, repeat Enter, test rapid typing, selection, undo/redo, IME and paste. Save/reopen and compare paragraphs. With disposable preview state, terminate after acknowledged edits, restart with opt-in, prepare the candidate, recover and compare text/revision. Test full managed capacity warning on ordinary autosave, then a later successful journal snapshot clearing it. Verify keyboard menu exclusivity, Escape, outside click and statusbar localization. Record OS/WebView2 version, EXE SHA256, exact candidate, each outcome and evidence; unexecuted cases remain NOT RUN.
+
+## Windows WebView edit and journal recovery (P0.47)
+
+- The existing Windows preview job runs a Node 24 test against the staged EXE. No additional dependency or production IPC is introduced. WebView2 debugging is enabled only for the disposable child process on loopback with a separate profile for each launch; validate the target origin and endpoint before connecting. Use CDP browser input for Unicode text, Enter and recovery button clicks, not direct native commands or synthetic repository mutations. Verify paragraph text, acknowledged statusbar revision and published journal receipt, terminate the test process tree, restart using the same disposable state root, select Prepare and Recover in the existing startup UI, and verify exact paragraphs/revision. The prepared recovery copy is selected after any ordinary startup snapshots. Bounded timeouts fail CI; runner-owned test data is not recursively deleted. This is not IME, electrical power-loss, save-dialog, or journal-only timing proof; ordinary autosave may have run before termination. Actual runner execution is required for a PASS.

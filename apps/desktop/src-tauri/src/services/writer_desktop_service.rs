@@ -398,8 +398,12 @@ impl WriterDesktopService {
         source_path: Option<&str>,
         persisted_revision: u64,
     ) -> Result<RecoverySnapshot, DesktopErrorDto> {
-        self.create_recovery_snapshot_with_journal_status(document_id, source_path, persisted_revision)
-            .map(|(snapshot, _)| snapshot)
+        self.create_recovery_snapshot_with_journal_status(
+            document_id,
+            source_path,
+            persisted_revision,
+        )
+        .map(|(snapshot, _)| snapshot)
     }
 
     // Ordinary snapshot success does not prove preview journal coverage.
