@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.28
+Version: 0.2.29
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -145,3 +145,7 @@ Bagimli Oldugu Katman: Test
 
 - P0.47 workspace CI and native window smoke passed, but WebView target discovery failed with ECONNREFUSED. WebView2 150 elevated-host security hardening is a plausible cause (upstream wry issue 1782; MicrosoftEdge/WebView2Feedback issue 5645), not yet confirmed on this runner. Do not change WebView security policy, registry, production configuration or downgrade the runtime. A hosted-CI wrapper checks token elevation; if needed, use a uniquely named temporary interactive scheduled task with Limited run level under the existing runner identity. The worker rejects an elevated token, reports log/exit status and the parent unregisters its own task. If no limited interactive token is available, fail rather than report a false PASS. CDP stays loopback and child-only. Node syntax check precedes the test.
 - Extend the real edit scenario with Ctrl+Z and Ctrl+Y, requiring the second paragraph to become empty and then return exactly, with increasing acknowledged revisions before journal recovery. File dialog Save/Open and rapid input acceptance remain NOT RUN until separately implemented and executed.
+
+## Native Windows UI Automation acceptance (P0.49)
+
+- P0.48 workspace CI and native launch passed. The limited scheduled task remained elevated and correctly failed closed. Supersede the P0.47/P0.48 CDP and task-wrapper approach with the existing smoke entrypoint rewritten to use Windows UI Automation (UIAutomationClient/Types) and Windows Forms input in STA. Remove the obsolete Node script; no scheduled tasks, new accounts, WebView debugging ports, security policy changes or production hooks. Run only on disposable hosted CI, isolate LOCALAPPDATA and browser profiles, require the exact launched window and foreground before keyboard input. Clipboard contains only test text and is cleared after the run. Force renderer accessibility for the child process only. Select localized paragraph controls via UIA, read Value/Text patterns, verify exact text and increasing revision after Unicode paste, Enter split, undo and redo. Require a journal receipt, terminate the launched process tree, restart and invoke the existing Prepare/Recover buttons; verify exact restored paragraphs and revision. UIA discovery/input/verification failures fail CI. No claimed PASS until runner evidence. Save/Open, physical keyboard IME and journal-only crash timing remain NOT RUN.
