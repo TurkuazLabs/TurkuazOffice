@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.43
+Version: 0.2.44
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -220,3 +220,8 @@ Manual retest: use [verified test artifact](https://github.com/TurkuazLabs/Turku
 ### P0.64 documentation contract correction (P0.65)
 
 - Documentation-only commit 2138f91 increased the roadmap header to 0.3.2 despite the existing product contract CURRENT_VERSION=0.3.1. Workspace run 49145963113 failed Project Contract at verify-project.sh line 416; the other five jobs passed. Restore the product-bound roadmap header to 0.3.1, keep the P0.64 evidence and user-machine acceptance gate, and use a repository-relative HTML comment header. Do not change product version, verifier, runtime code or test thresholds. New exact-head CI evidence remains pending.
+
+## P0.66 - Focused draft file-operation gate and stable snapshot acceptance
+
+- P0.65 source 1c6c4bd: workspace 49147046563 and reachability 49147046592 PASS; community 49147046545 FAIL only installed UI acceptance. Windows job 151185096016: continued ordinary typing first observed revision 10, then diagnostics confirmed both current document and ordinary recovery status at revision 11 with three expected text lengths (10, 5, 15). The original test incorrectly waited for snapshot revision 10 forever. Require exact paragraph text, current revision >= observed minimum, snapshot revision equal to current revision, and a 750 ms quiet observation window; then carry the final acknowledged revision into crash/reopen assertions. Do not relax content or hash checks.
+- Existing prepareFileOperation flushed the active paragraph and waited for the queue but ignored whether the canonical text actually matched it. Reuse the history draft check after queue completion; reject document identity changes and unacknowledged focused text before file commands, preserve an existing error code, and return without save/export/replace/print dialogs or mutation. Apply to all existing prepareFileOperation callers. Explicit retry through the same commit path can proceed after successful acknowledgement. Eight parameterized service cases cover failed flush and successful retry with exact Unicode text and saved revision. This is a focused-editor guard, not a complete unfocused or unmounted draft ledger, automatic retry loop, or protection against process termination before acknowledgement. New CI evidence pending; no release or default journal change.

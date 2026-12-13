@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/services/writer-session-typing.service.test.ts
 // # 📌 Amac: Writer canli yazim sirasinda canonical revision ve dirty durumunu dogrular
 // # 📌 Modul - FileType: Test - TypeScript
-// Version: 0.2.8
+// Version: 0.2.9
 // Aciklama: Her basarili native commit kaydedilir; sonraki hata dirty durumunu silmez
 // Bagimli Oldugu Katman: Service -> Repo -> Tool
 
@@ -153,6 +153,62 @@ describe("WriterSessionService live typing synchronization", () => {
     expect(repository.document()?.revision).toBe(failSecond ? 1 : 2);
     expect(repository.document()?.paragraphs[0]?.plainText).toBe(failSecond ? "ab" : "abc");
     expect(repository.dirty()).toBe(true);
+  });
+
+  it.each([
+    "saveDocument", "saveDocumentAs", "createDocument", "openDocument",
+    "exportDocx", "exportPdf", "openPrintPreview", "printDocument",
+  ] as const)("blocks %s while focused text is unacknowledged and permits explicit save retry", async (command) => {
+    const repository = new WriterSessionRepository();
+    repository.setNewDocument(document(0, "a"));
+    const liveText = "abç🙂";
+    const editor = { dataset: { writerParagraphId: "p1" } } as unknown as HTMLElement;
+    const accepted = document(1, liveText);
+    const replaceParagraphText = vi.fn()
+      .mockRejectedValueOnce({ code: "write-failed" })
+      .mockResolvedValueOnce(accepted);
+    const saveDocument = vi.fn().mockResolvedValue({ document: accepted, path: "fixture.tko" });
+    const createDocument = vi.fn();
+    const openDocument = vi.fn();
+    const exportDocx = vi.fn();
+    const exportPdf = vi.fn();
+    const saveTko = vi.fn().mockResolvedValue("fixture.tko");
+    const openTko = vi.fn();
+    const saveDocx = vi.fn();
+    const savePdf = vi.fn();
+    const confirmDiscard = vi.fn();
+    const print = vi.fn();
+    const service = new WriterSessionService(
+      repository,
+      { replaceParagraphText, saveDocument, createDocument, openDocument, exportDocx, exportPdf,
+        getFileSession: vi.fn().mockResolvedValue(null), recordRecentFile: vi.fn().mockResolvedValue([]) } as never,
+      new TextOffsetTool(),
+      { activeWriterParagraph: vi.fn().mockReturnValue(editor),
+        plainText: vi.fn().mockReturnValue(liveText), readParagraphSelection: vi.fn().mockReturnValue(null) } as never,
+      { saveTko, openTko, saveDocx, savePdf, confirmDiscard } as never,
+      {} as never, { print } as never,
+      { pageLayout: vi.fn().mockReturnValue(null), resolveDocumentFonts: vi.fn().mockReturnValue([]) } as never,
+      { text: vi.fn().mockReturnValue("fixture") } as never,
+    );
+
+    await service[command]();
+    for (const operation of [saveDocument, createDocument, openDocument, exportDocx, exportPdf,
+      saveTko, openTko, saveDocx, savePdf, confirmDiscard, print]) {
+      expect(operation).not.toHaveBeenCalled();
+    }
+    expect(repository.document()?.revision).toBe(0);
+    expect(repository.status()).toBe("error");
+    expect(repository.errorCode()).toBe("write-failed");
+    expect(repository.printPreviewLayout()).toBeNull();
+
+    // Retry the original canonical commit path with the still-focused draft.
+    await service.saveDocument();
+    expect(replaceParagraphText).toHaveBeenCalledTimes(2);
+    expect(replaceParagraphText).toHaveBeenNthCalledWith(2, "writer-typing-test", "p1", liveText, null);
+    expect(saveDocument).toHaveBeenCalledExactlyOnceWith("writer-typing-test", "fixture.tko");
+    expect(repository.document()?.plainText).toBe(liveText);
+    expect(repository.savedRevision()).toBe(1);
+    expect(repository.dirty()).toBe(false);
   });
 
   it.each([false, true])("flushes a focused draft before undo and aborts on failed write=%s", async (failWrite) => {

@@ -1,7 +1,7 @@
 ﻿# Dosya Yolu: REPO_ROOT/tools/run-writer-windows-ui-smoke.ps1
 # Amac: Staged Windows Writer EXE uzerinde native UI Automation kabul testi.
 # Modul - FileType: Test - PowerShell
-# Version: 0.2.9
+# Version: 0.2.10
 # Aciklama: Hosted CI, izole state, native UIA ve kullanici klavye girisi; debug portu yok.
 # Bagimli Oldugu Katman: CI -> Desktop View
 
@@ -355,6 +355,42 @@ function Wait-Document($Process, [string[]]$Expected, [long]$After, [string]$Lab
     return $result.Revision
 }
 
+# The visible text may finish before the last asynchronous mutation is
+# acknowledged. Require exact text and matching current/snapshot revision,
+# with a quiet observation window, not equality to an intermediate revision.
+function Wait-OrdinarySnapshot($Process, [string[]]$Expected, [long]$Minimum, [string]$Label) {
+    $labels = @('Recovery snapshot ready', 'Kurtarma snapshoti hazir')
+    $stable = [pscustomobject]@{ Revision = [long]-1; Since = [DateTime]::MinValue }
+    $result = Wait-Condition $Label {
+        $revision = Get-Revision $Process
+        $snapshot = Get-Revision $Process $labels
+        $editors = @(Get-Editors $Process)
+        $matches = $editors.Count -eq $Expected.Count
+        if ($matches) {
+            for ($index = 0; $index -lt $Expected.Count; $index++) {
+                if (([string](Get-EditorText $editors[$index])) -cne $Expected[$index]) {
+                    $matches = $false
+                    break
+                }
+            }
+        }
+        if (-not $matches -or $revision -lt $Minimum -or $snapshot -ne $revision -or
+            (Get-Revision $Process) -ne $revision) {
+            $stable.Revision = -1
+            return $false
+        }
+        if ($stable.Revision -ne $revision) {
+            $stable.Revision = $revision
+            $stable.Since = [DateTime]::UtcNow
+            return $false
+        }
+        if (([DateTime]::UtcNow - $stable.Since).TotalMilliseconds -lt 750) { return $false }
+        return [pscustomobject]@{ Revision = $revision }
+    }
+    Write-Host "$Label PASS, revision $($result.Revision)"
+    return $result.Revision
+}
+
 function Focus-Editor($Process, [int]$Index) {
     $editors = @(Get-Editors $Process)
     if ($Index -ge $editors.Count) { throw 'Expected edit control missing.' }
@@ -583,20 +619,13 @@ try {
     Write-Host 'PASS: ordinary keyboard words, caret continuity, rapid Enter and no duplicate text.'
 
     # Wait for actual default autosave acknowledgement, not a guessed delay.
-    $recoveryLabels = @('Recovery snapshot ready', 'Kurtarma snapshoti hazir')
-    $null = Wait-Condition 'Ordinary recovery snapshot reaches typed revision' {
-        (Get-Revision $process $recoveryLabels) -eq $settled
-    }
-    $afterSnapshot = Wait-Document $process @('burak test', 'burak', 'test') ($settled - 1) 'No duplication after ordinary recovery snapshot'
-    if ($afterSnapshot -ne $settled) { throw 'Autosave unexpectedly changed document revision.' }
+    $settled = Wait-OrdinarySnapshot $process @('burak test', 'burak', 'test') $settled 'No duplication after ordinary recovery snapshot'
     Focus-Editor $process 2
     Send-WriterKeys $process '{END}test'
     $repeated = Wait-Document $process @('burak test', 'burak', 'testtest') $settled 'Intentional repeated word preserved'
     Send-WriterKeys $process '{HOME}x{BACKSPACE}{RIGHT}{RIGHT}X'
     $middle = Wait-Document $process @('burak test', 'burak', 'teXsttest') $repeated 'Mid-word caret edit without duplication'
-    $null = Wait-Condition 'Ordinary recovery snapshot reaches middle edit' {
-        (Get-Revision $process $recoveryLabels) -eq $middle
-    }
+    $middle = Wait-OrdinarySnapshot $process @('burak test', 'burak', 'teXsttest') $middle 'Ordinary recovery snapshot reaches middle edit'
     # The ordinary snapshot is durable before killing the disposable test
     # process. Restart with a fresh WebView profile but the same state root.
     Stop-Writer $process
@@ -616,9 +645,7 @@ try {
     Focus-Editor $process 2
     Send-WriterKeys $process '{END} again'
     $middle = Wait-Document $process @('burak test', 'burak', 'teXsttest again') $ordinaryRestored 'Typing continues after ordinary recovery without duplication'
-    $null = Wait-Condition 'Ordinary recovery snapshot reaches continued edit' {
-        (Get-Revision $process $recoveryLabels) -eq $middle
-    }
+    $middle = Wait-OrdinarySnapshot $process @('burak test', 'burak', 'teXsttest again') $middle 'Ordinary recovery snapshot reaches continued edit'
     Write-Host 'PASS: default-runtime crash recovery and continued ordinary typing.'
     $ordinaryPath = Join-Path $typingRoot 'ordinary-roundtrip.tko'
     if (Test-Path -LiteralPath $ordinaryPath) { throw 'Unexpected preexisting ordinary test document.' }

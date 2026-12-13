@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/services/writer-session.service.ts
 // # 📌 Amac: Desktop Writer oturum, selection, typing-style ve typography is akisini koordine eder
 // # 📌 Modul - FileType: Service - TypeScript
-// # Version: 0.2.10
+// # Version: 0.2.11
 // # Aciklama: DOM, Repo, dialog, print, DOCX ve Tauri Tool uzerinden edit, import/export, Open/Save, preview, autosave recovery, dirty guard ve history kurallarini yurutur
 // Bagimli Oldugu Katman: Service -> Repo -> Tool
 
@@ -271,7 +271,9 @@ export class WriterSessionService {
   }
 
   public async createDocument(): Promise<void> {
-    await this.prepareFileOperation();
+    if (!(await this.prepareFileOperation())) {
+      return;
+    }
     if (!(await this.confirmDiscardIfNeeded())) {
       return;
     }
@@ -294,7 +296,9 @@ export class WriterSessionService {
   }
 
   public async createDocumentFromTemplate(templateId: string): Promise<void> {
-    await this.prepareFileOperation();
+    if (!(await this.prepareFileOperation())) {
+      return;
+    }
     if (!(await this.confirmDiscardIfNeeded())) {
       return;
     }
@@ -315,7 +319,9 @@ export class WriterSessionService {
   }
 
   public async openDocument(): Promise<void> {
-    await this.prepareFileOperation();
+    if (!(await this.prepareFileOperation())) {
+      return;
+    }
     if (!(await this.confirmDiscardIfNeeded())) {
       return;
     }
@@ -342,7 +348,9 @@ export class WriterSessionService {
   }
 
   public async openRecentFile(path: string): Promise<void> {
-    await this.prepareFileOperation();
+    if (!(await this.prepareFileOperation())) {
+      return;
+    }
     if (!(await this.confirmDiscardIfNeeded())) {
       return;
     }
@@ -355,7 +363,9 @@ export class WriterSessionService {
   }
 
   public async importDocx(): Promise<void> {
-    await this.prepareFileOperation();
+    if (!(await this.prepareFileOperation())) {
+      return;
+    }
     if (!(await this.confirmDiscardIfNeeded())) {
       return;
     }
@@ -379,7 +389,9 @@ export class WriterSessionService {
   }
 
   public async saveDocument(): Promise<void> {
-    await this.prepareFileOperation();
+    if (!(await this.prepareFileOperation())) {
+      return;
+    }
     const document = this.requireDocument();
     let path = this.repository.filePath();
     if (path === null) {
@@ -404,7 +416,9 @@ export class WriterSessionService {
   }
 
   public async exportDocx(): Promise<void> {
-    await this.prepareFileOperation();
+    if (!(await this.prepareFileOperation())) {
+      return;
+    }
     const document = this.requireDocument();
     const path = await this.fileDialogTool.saveDocx(this.language.text("docxFileFilter"));
     if (path === null) {
@@ -418,7 +432,9 @@ export class WriterSessionService {
   }
 
   public async exportPdf(): Promise<void> {
-    await this.prepareFileOperation();
+    if (!(await this.prepareFileOperation())) {
+      return;
+    }
     const document = this.requireDocument();
     const path = await this.fileDialogTool.savePdf(this.language.text("pdfFileFilter"));
     if (path === null) {
@@ -432,7 +448,9 @@ export class WriterSessionService {
   }
 
   public async openPrintPreview(): Promise<void> {
-    await this.prepareFileOperation();
+    if (!(await this.prepareFileOperation())) {
+      return;
+    }
     const document = this.repository.document();
     if (document === null) {
       return;
@@ -448,7 +466,9 @@ export class WriterSessionService {
   }
 
   public async printDocument(): Promise<void> {
-    await this.prepareFileOperation();
+    if (!(await this.prepareFileOperation())) {
+      return;
+    }
     const document = this.repository.document();
     if (document === null) {
       return;
@@ -464,7 +484,9 @@ export class WriterSessionService {
   }
 
   public async saveDocumentAs(): Promise<void> {
-    await this.prepareFileOperation();
+    if (!(await this.prepareFileOperation())) {
+      return;
+    }
     const document = this.requireDocument();
     const path = await this.fileDialogTool.saveTko(this.language.text("tkoFileFilter"));
     if (path === null) {
@@ -497,7 +519,9 @@ export class WriterSessionService {
   }
 
   public async reloadFromDisk(): Promise<void> {
-    await this.prepareFileOperation();
+    if (!(await this.prepareFileOperation())) {
+      return;
+    }
     if (!(await this.confirmDiscardIfNeeded())) {
       return;
     }
@@ -521,7 +545,9 @@ export class WriterSessionService {
   }
 
   public async keepLocalVersion(): Promise<void> {
-    await this.prepareFileOperation();
+    if (!(await this.prepareFileOperation())) {
+      return;
+    }
     const document = this.requireDocument();
     const path = this.repository.filePath();
     if (path === null) {
@@ -1630,9 +1656,24 @@ export class WriterSessionService {
     }
   }
 
-  private async prepareFileOperation(): Promise<void> {
+  private async prepareFileOperation(): Promise<boolean> {
+    const expectedDocumentId = this.repository.document()?.id;
     await this.flushFocusedParagraph();
     await this.mutationQueue;
+    const current = this.repository.document();
+    if (current?.id !== expectedDocumentId) {
+      return false;
+    }
+    // Same fail-closed boundary as history: a failed or superseded active
+    // draft is not represented by the canonical document. Never mark that
+    // older revision saved or replace it through a file command.
+    if (current !== null && !this.isReadOnly() && this.activeEditorHasNewerText(current)) {
+      if (this.repository.status() !== "error") {
+        this.repository.setError(ERROR_CODES.unknown);
+      }
+      return false;
+    }
+    return true;
   }
 
   private async confirmDiscardIfNeeded(): Promise<boolean> {
