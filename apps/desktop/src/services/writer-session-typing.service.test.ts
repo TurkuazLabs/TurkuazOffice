@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/services/writer-session-typing.service.test.ts
 // # 📌 Amac: Writer canli yazim sirasinda canonical revision ve dirty durumunu dogrular
 // # 📌 Modul - FileType: Test - TypeScript
-// Version: 0.2.9
+// Version: 0.2.10
 // Aciklama: Her basarili native commit kaydedilir; sonraki hata dirty durumunu silmez
 // Bagimli Oldugu Katman: Service -> Repo -> Tool
 
@@ -716,4 +716,77 @@ describe("WriterSessionService live typing synchronization", () => {
       expect(repository.recoveryRevision()).toBe(1);
     }
   });
+});
+
+describe("WriterSessionService graceful window close", () => {
+  it.each(["cancel", "discard", "cleanup-failure", "save", "save-cancel", "save-failure", "clean", "recovery-review"] as const)(
+    "handles %s without losing unapproved recovery data", async (scenario) => {
+      const repository = new WriterSessionRepository();
+      const accepted = document(1, "abç🙂");
+      if (scenario !== "recovery-review") {
+        repository.setNewDocument(document(0, "a"));
+        if (scenario !== "clean") {
+          repository.setDocument(accepted);
+          repository.markRecovery({
+            snapshotId: "snapshot-1", documentId: accepted.id, title: accepted.title,
+            sourcePath: null, persistedRevision: 0, recoveryRevision: 1, createdAtUnixMs: 1,
+          });
+        }
+      }
+      if (scenario === "recovery-review") {
+        repository.setRecoveryCandidates([{
+          snapshotId: "review-1", documentId: accepted.id, title: accepted.title,
+          sourcePath: null, persistedRevision: 0, recoveryRevision: 1, createdAtUnixMs: 1,
+        }]);
+        expect(repository.recoveryBlocking()).toBe(true);
+      }
+      const choice = scenario.startsWith("save") ? "save" :
+        scenario === "discard" || scenario === "cleanup-failure" ? "discard" : "cancel";
+      const chooseWriterClose = vi.fn().mockResolvedValue(choice);
+      const clearDocumentRecovery = scenario === "cleanup-failure"
+        ? vi.fn().mockRejectedValue({ code: "cleanup-failed" })
+        : vi.fn().mockResolvedValue(undefined);
+      const saveTko = vi.fn().mockResolvedValue(scenario === "save-cancel" ? null : "fixture.tko");
+      const saveDocument = scenario === "save-failure"
+        ? vi.fn().mockRejectedValue({ code: "save-failed" })
+        : vi.fn().mockResolvedValue({ document: accepted, path: "fixture.tko" });
+      const service = new WriterSessionService(
+        repository,
+        { clearDocumentRecovery, saveDocument,
+          getFileSession: vi.fn().mockResolvedValue(null), recordRecentFile: vi.fn().mockResolvedValue([]) } as never,
+        new TextOffsetTool(),
+        { activeWriterParagraph: vi.fn().mockReturnValue(null) } as never,
+        { chooseWriterClose, saveTko } as never,
+        {} as never, {} as never,
+        { pageLayout: vi.fn().mockReturnValue(null), resolveDocumentFonts: vi.fn().mockReturnValue([]) } as never,
+        { text: vi.fn((key: string) => key) } as never,
+      );
+      const allowed = await service.prepareWindowClose();
+      expect(allowed).toBe(["discard", "save", "clean", "recovery-review"].includes(scenario));
+      if (scenario === "clean" || scenario === "recovery-review") {
+        expect(chooseWriterClose).not.toHaveBeenCalled();
+      } else {
+        expect(chooseWriterClose).toHaveBeenCalledTimes(1);
+      }
+      if (choice === "discard") {
+        expect(clearDocumentRecovery).toHaveBeenCalledExactlyOnceWith(accepted.id);
+        expect(repository.recoveryRevision()).toBeNull();
+        expect(repository.dirty()).toBe(true);
+      } else {
+        expect(clearDocumentRecovery).not.toHaveBeenCalled();
+      }
+      if (scenario === "save") {
+        expect(saveDocument).toHaveBeenCalledExactlyOnceWith(accepted.id, "fixture.tko");
+        expect(repository.dirty()).toBe(false);
+      } else if (scenario !== "save-failure") {
+        expect(saveDocument).not.toHaveBeenCalled();
+      }
+      if (scenario === "cancel" || scenario === "save-cancel" || scenario === "save-failure") {
+        expect(repository.recoveryRevision()).toBe(1);
+        expect(repository.document()?.plainText).toBe(accepted.plainText);
+        expect(repository.dirty()).toBe(true);
+      }
+      service.cancelWindowClose();
+    },
+  );
 });

@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/controllers/writer.controller.ts
 // # 📌 Amac: Writer View requestlerini alip yalnizca WriterSessionService cagirir
 // # 📌 Modul - FileType: Controller - TypeScript
-// # Version: 0.2.3
+// # Version: 0.2.4
 // # Aciklama: File, recovery, DOCX, print, IME, clipboard, selection, typography, paragraph ve history requestleri icin ince Controller siniridir
 // Bagimli Oldugu Katman: Controller -> Service
 
@@ -119,6 +119,14 @@ export class WriterController {
 
   public recentFiles(): readonly RecentFileView[] {
     return this.service.recentFiles();
+  }
+
+  public prepareWindowClose(): Promise<boolean> {
+    return this.service.prepareWindowClose();
+  }
+
+  public cancelWindowClose(): void {
+    this.service.cancelWindowClose();
   }
 
   public saveDocument(): Promise<void> {

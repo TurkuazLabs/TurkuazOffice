@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/repositories/writer-session.repository.ts
 // # 📌 Amac: Desktop Writer oturumunun read-model, recovery, file path, dirty baseline, selection, typing-style, print ve DOCX compatibility durumunu bellekte tutar
 // # 📌 Modul - FileType: Repo - TypeScript
-// # Version: 0.2.2
+// # Version: 0.2.3
 // # Aciklama: Canonical belgeyi degil backend snapshotini, kayit/recovery baseline'ini ve gecici UI editor/print state'ini saklar
 // Bagimli Oldugu Katman: Repo
 
@@ -202,6 +202,11 @@ export class WriterSessionRepository {
 
   public setRecoveryComparison(comparison: RecoveryComparisonView | null): void {
     this.recoveryComparisonSignal[1](comparison);
+  }
+
+  public invalidateRecoveryAcknowledgement(): void {
+    this.recoveryRevisionSignal[1](null);
+    this.journalDegradedSignal[1](false);
   }
 
   public markRecovery(snapshot: RecoverySnapshotView): void {

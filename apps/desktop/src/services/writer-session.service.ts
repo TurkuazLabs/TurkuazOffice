@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/services/writer-session.service.ts
 // # 📌 Amac: Desktop Writer oturum, selection, typing-style ve typography is akisini koordine eder
 // # 📌 Modul - FileType: Service - TypeScript
-// # Version: 0.2.11
+// # Version: 0.2.12
 // # Aciklama: DOM, Repo, dialog, print, DOCX ve Tauri Tool uzerinden edit, import/export, Open/Save, preview, autosave recovery, dirty guard ve history kurallarini yurutur
 // Bagimli Oldugu Katman: Service -> Repo -> Tool
 
@@ -61,6 +61,7 @@ export class WriterSessionService {
   private pendingHistoryRequests = 0;
   private readonly preparedJournalIds = new Set<string>();
   private recoveryInFlight: Promise<void> | null = null;
+  private windowClosePending = false;
   private readonly recoveryDraftFlushers = new Map<HTMLElement, () => WriterRecoveryDraft | null>();
 
   public constructor(
@@ -118,6 +119,9 @@ export class WriterSessionService {
   }
 
   public autosaveRecovery(): Promise<void> {
+    if (this.windowClosePending) {
+      return Promise.resolve();
+    }
     if (this.recoveryInFlight !== null) {
       return this.recoveryInFlight;
     }
@@ -386,6 +390,99 @@ export class WriterSessionService {
         this.repository.setError(this.errorCode(error));
       }
     });
+  }
+
+  // The window adapter owns the close event. Keep the ordinary autosave
+  // timer paused until it completes or cancels the approved close.
+  public async prepareWindowClose(): Promise<boolean> {
+    if (this.windowClosePending) {
+      return false;
+    }
+    this.windowClosePending = true;
+    let approved = false;
+    try {
+      await this.recoveryInFlight;
+      if (!(await this.prepareFileOperation())) {
+        return false;
+      }
+      const current = this.repository.document();
+      if (current === null) {
+        // Startup recovery review: closing is not consent to delete copies.
+        approved = true;
+        return true;
+      }
+      if (this.hasUnacknowledgedMountedDraft(current)) {
+        this.repository.setError(ERROR_CODES.unknown);
+        return false;
+      }
+      if (!this.repository.dirty()) {
+        // A clean canonical document does not authorize discarding an
+        // unmounted failed draft. Keep an error session open for retry.
+        approved = this.repository.status() !== "error";
+        return approved;
+      }
+
+      const choice = await this.fileDialogTool.chooseWriterClose(
+        this.language.text("closeSaveMessage"),
+        this.language.text("unsavedChangesTitle"),
+        {
+          save: this.language.text("save"),
+          discard: this.language.text("closeDiscard"),
+          cancel: this.language.text("closeCancel"),
+        },
+      );
+      if (choice === "cancel") {
+        return false;
+      }
+      if (!(await this.prepareFileOperation())) {
+        return false;
+      }
+      const confirmed = this.repository.document();
+      if (confirmed === null || confirmed.id !== current.id ||
+          confirmed.revision !== current.revision || this.hasUnacknowledgedMountedDraft(confirmed)) {
+        return false;
+      }
+
+      if (choice === "save") {
+        await this.saveDocument();
+        await this.mutationQueue;
+        const saved = this.repository.document();
+        approved = saved !== null && saved.id === current.id &&
+          !this.repository.dirty() && this.repository.status() !== "error" &&
+          !this.hasUnacknowledgedMountedDraft(saved);
+        return approved;
+      }
+
+      // Only explicit discard authorizes ordinary recovery cleanup for this
+      // document. An error must leave the window open, not claim success.
+      // Invalidate even on cleanup failure: a partial deletion or a failed
+      // native close must permit a fresh ordinary snapshot on the next tick.
+      this.repository.invalidateRecoveryAcknowledgement();
+      await this.writerTool.clearDocumentRecovery(current.id);
+      approved = true;
+      return true;
+    } catch (error: unknown) {
+      this.repository.setError(this.errorCode(error));
+      return false;
+    } finally {
+      if (!approved) {
+        this.cancelWindowClose();
+      }
+    }
+  }
+
+  public cancelWindowClose(): void {
+    this.windowClosePending = false;
+  }
+
+  private hasUnacknowledgedMountedDraft(current: WriterDocumentView): boolean {
+    for (const editor of this.recoveryDraftFlushers.keys()) {
+      const paragraph = current.paragraphs.find((item) => item.id === editor.dataset.writerParagraphId);
+      if (paragraph !== undefined && this.domSelectionTool.plainText(editor) !== paragraph.plainText) {
+        return true;
+      }
+    }
+    return false;
   }
 
   public async saveDocument(): Promise<void> {

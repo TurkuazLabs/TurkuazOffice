@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.45
+Version: 0.2.46
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -231,3 +231,9 @@ Manual retest: use [verified test artifact](https://github.com/TurkuazLabs/Turku
 - User confirmed duplicate typing resolved on the verified P0.63 Windows package. P0.66 exact source b6ce24e: workspace 49153351670, reachability 49153351679 and preview 49153351689 PASS. New request: remove the blue paragraph focus stripe and clarify repeated recovery entries and comparison on restart.
 - Remove only the decorative inset focus shadow; native text caret remains. Group ordinary recovery candidates by document ID (not title or file path), order by latest creation time/revision, keep previous copies in collapsed history. All candidates remain intact; explicit recovery/compare/delete retain original snapshot ID. Show copy time and selected revision in comparison, distinguish unsaved source from unavailable saved source, permit direct recovery from comparison. Preserve journal candidates and default recovery behavior. Turkish labels use UTF-8. Existing shared UI version remains 0.12.0. Add two component tests for grouping, preserved history and exact comparison recovery. New UI/Windows CI pending.
 - Existing restart behavior is expected for unsaved changes: ordinary snapshots are retained and startup offers recovery; the current desktop shell has no normal window-close save/discard/cancel guard. Do not delete recovery files automatically or suppress startup recovery. A separate graceful-close lifecycle implementation is still needed. The screenshots alone cannot establish that all displayed copies have the same document ID. No production release.
+
+## P0.68 - Graceful Writer window close
+
+- P0.67 preview 49160078958 failed Windows and Linux TypeScript build because the comparison test fixture omitted required sourceRevision; fixed with null (unsaved source). Workspace frontend had the same failure. Do not claim prior UI acceptance passed.
+- Main-window lifetime adapter registers one Tauri close listener at suite bootstrap; native close is prevented until approval, concurrent requests are ignored, and only approved requests destroy the main window. Scoped core:window:allow-destroy is required by the Tauri window API. Existing dialog plugin 2.7.3 supports custom yes/no/cancel message buttons; unknown/dismissed results are cancel. Writer state is checked even when navigating away from Writer. Sheet lifecycle is unchanged.
+- Flush and await the mutation queue; reject unacknowledged mounted text, document/revision change and failed save. Pause ordinary autosave while the decision is pending. Cancel preserves existing snapshots; Save uses existing TKO save path, including Save As cancellation. Explicit Don't Save clears only current document ordinary recovery copies; clear failure blocks close, and invalidated recovery acknowledgement allows a new snapshot if native close fails. Closing startup recovery review does not delete any candidate. Eight service scenarios added. Opt-in journal discard marker, unmounted failed draft ledger, OS-forced shutdown and real native close dialog acceptance remain separate. CI pending; no production release.

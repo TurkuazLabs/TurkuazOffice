@@ -3,7 +3,7 @@
 // Dosya Yolu: REPO_ROOT/apps/desktop/src/views/writer-recovery-panel.test.tsx
 // Amac: Kurtarma ekraninda belge kimligi ve snapshot secimini dogrular
 // Modul - FileType: Test - TSX
-// Version: 0.1.0
+// Version: 0.1.1
 // Aciklama: Son kopya, saklanan gecmis ve kaydedilmemis belge karsilastirmasi
 // Bagimli Oldugu Katman: View -> Controller -> Repo -> Language
 
@@ -63,7 +63,7 @@ describe("WriterRecoveryPanel", () => {
     const repo = new WriterSessionRepository();
     const selected = snapshot("a", 14, 3000);
     repo.setRecoveryCandidates([selected]);
-    repo.setRecoveryComparison({ snapshot: selected, sourcePlainText: null, recoveryPlainText: "Türkçe" });
+    repo.setRecoveryComparison({ snapshot: selected, sourcePlainText: null, sourceRevision: null, recoveryPlainText: "Türkçe" });
     const recoverSnapshot = vi.fn().mockResolvedValue(undefined);
     const root = document.createElement("div");
     document.body.append(root);

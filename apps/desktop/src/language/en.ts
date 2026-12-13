@@ -2,7 +2,7 @@
 // # 📌 Amac: Turkuaz Office Desktop English UI metinlerini merkezi saglar
 // # 📌 Modul - FileType: Language - TypeScript
 // Version: 0.12.0
-// Writer recovery revision: P0.67 (shared module contract unchanged)
+// Writer recovery revision: P0.68 (shared module contract unchanged)
 // Aciklama: Writer and Sheet module, ribbon, grid, file/recovery, print and status labels for en-US
 // Bagimli Oldugu Katman: Language
 
@@ -234,6 +234,9 @@ export const EN_LABELS: Readonly<Record<DesktopLabelKey, string>> = {
   alignRightShort: "R",
   alignJustifyShort: "J",
   tkoFileFilter: "Turkuaz Office Document",
+  closeSaveMessage: "Save changes to the document?",
+  closeDiscard: "Don’t Save",
+  closeCancel: "Cancel",
   unsavedChangesTitle: "Unsaved Changes",
   unsavedChangesMessage: "Unsaved changes will be lost. Continue?",
   unsavedState: "Unsaved",

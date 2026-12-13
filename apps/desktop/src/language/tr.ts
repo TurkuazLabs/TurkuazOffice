@@ -2,7 +2,7 @@
 // # 📌 Amac: Turkuaz Office Desktop Turkce UI metinlerini merkezi saglar
 // # 📌 Modul - FileType: Language - TypeScript
 // # Version: 0.12.0
-// Writer recovery revision: P0.67 (shared module contract unchanged)
+// Writer recovery revision: P0.68 (shared module contract unchanged)
 // # Aciklama: Writer ve Sheet modul, ribbon, grid, Functions/Charts ve status alanlari icin ASCII Turkce label kaynagidir
 // Bagimli Oldugu Katman: Language
 
@@ -234,7 +234,10 @@ export const TR_LABELS: Readonly<Record<DesktopLabelKey, string>> = {
   open: "Ac",
   saveAs: "Farkli Kaydet",
   tkoFileFilter: "Turkuaz Office Belgesi",
-  unsavedChangesTitle: "Kaydedilmemis Degisiklikler",
+  closeSaveMessage: "Belgedeki değişiklikler kaydedilsin mi?",
+  closeDiscard: "Kaydetme",
+  closeCancel: "İptal",
+  unsavedChangesTitle: "Kaydedilmemiş Değişiklikler",
   unsavedChangesMessage: "Kaydedilmemis degisiklikler kaybolacak. Devam edilsin mi?",
   unsavedState: "Kaydedilmedi",
   savedState: "Kaydedildi",

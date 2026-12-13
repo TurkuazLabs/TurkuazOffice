@@ -13,6 +13,7 @@ import { ERROR_CODES } from "./config/error-codes";
 import { OFFICE_MODULES, type OfficeModule } from "./config/office-modules";
 import "./config/ui-tokens.css";
 import { DesktopLaunchTool } from "./tools/desktop-launch.tool";
+import { DesktopWindowCloseTool } from "./tools/desktop-window-close.tool";
 import "./views/app.css";
 import { SheetShell } from "./views/sheet-shell";
 import { StartCenter } from "./views/start-center";
@@ -30,6 +31,12 @@ async function bootstrapDesktopSuite(): Promise<void> {
   const openModule = (module: OfficeModule): void => {
     setActiveModule(module);
   };
+
+  const closeTool = new DesktopWindowCloseTool();
+  await closeTool.register(
+    () => APP_CONTAINER.writerController.prepareWindowClose(),
+    () => APP_CONTAINER.writerController.cancelWindowClose(),
+  );
 
   render(
     () => (
