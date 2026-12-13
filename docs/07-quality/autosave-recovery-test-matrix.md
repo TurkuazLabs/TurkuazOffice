@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.32
+Version: 0.2.33
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -161,3 +161,7 @@ Bagimli Oldugu Katman: Test
 ## Native Save/New/Open round trip (P0.50c candidate)
 
 - Rebase the unpublished P0.50 Save/New/Open candidate (b72c119) onto P0.50b, preserving the observed revision token parser, all nine regression cases and bounded failure diagnostics. After recovery, capture the original Writer HWND before each dialog shortcut; require a foreground native dialog with the launched process ID and a different handle, even if Process.MainWindowHandle changes during modal display. Require unique enabled native file-name and confirmation controls. Save a new disposable .tko and verify exact path and Saved state inside the statusbar, nonempty file and SHA256. Create a blank revision-zero document before Open; require exact recovered text/revision, Saved state, path and unchanged SHA256. No production hooks or dialog bypass. Still unpublished while run 49073891933 is active; actual UIA native dialog IDs and behavior remain unverified. Do not advance the active branch until the existing acceptance result is evaluated.
+
+## Buffered structural input regressions (P0.51 candidate)
+
+- Independently extend the existing WriterSessionService Enter regression suite: delay the second native split acknowledgement, append another Enter and Unicode text while it is pending, and require file-operation flush to await the same mutation. On success require exactly three splits, one text replacement, four paragraphs with the original suffix preserved, and the final logical caret offset. On rejection retain every unacknowledged buffered entry in order, keep the last acknowledged document, report an error and do not perform subsequent mutation or focus restoration. These two deterministic service cases use mocked native IPC, not a Windows GUI or a native rapid typing test. Staged on top of the unpublished P0.50c candidate; CI execution is pending and the active acceptance run is not cancelled.

@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/services/writer-session-enter.service.test.ts
 // # 📌 Amac: Writer Enter akisi sonrasi yeni paragraf secimini ve caret gecisini regression testiyle sabitler
 // # 📌 Modul - FileType: Test - TypeScript
-// Version: 0.2.2
+// Version: 0.2.3
 // Aciklama: DOM metni ve split tek native islemde tamamlandiktan sonra yeni paragrafin basina selection/focus tasindigini dogrular
 // Bagimli Oldugu Katman: Service -> Repo -> Tool
 
@@ -223,6 +223,84 @@ describe("WriterSessionService Enter paragraph split", () => {
       expect(replaceParagraphText).toHaveBeenNthCalledWith(2, "writer-document-1", "p2", "ç🙂xDEF", null);
       expect(repository.document()).toBe(final);
       expect(repository.selection()).toEqual({ paragraphId: "p2", startOffset: 3, endOffset: 3 });
+    }
+  });
+
+  it.each([false, true])("preserves repeated Enter and new input during a pending split (failure=%s)", async (failSplit) => {
+    const repository = new WriterSessionRepository();
+    repository.setNewDocument(document(0, [paragraph("p1", "r1", "abcDEF")]));
+    const first = document(1, [
+      paragraph("p1", "r1", "abc"), paragraph("p2", "r2", "DEF"),
+    ]);
+    const second = document(2, [
+      paragraph("p1", "r1", "abc"), paragraph("p2", "r2", ""),
+      paragraph("p3", "r3", "DEF"),
+    ]);
+    const third = document(3, [
+      paragraph("p1", "r1", "abc"), paragraph("p2", "r2", ""),
+      paragraph("p3", "r3", ""), paragraph("p4", "r4", "DEF"),
+    ]);
+    const final = document(4, [
+      paragraph("p1", "r1", "abc"), paragraph("p2", "r2", ""),
+      paragraph("p3", "r3", ""), paragraph("p4", "r4", "ç🙂DEF"),
+    ]);
+    let resolveSplit!: (value: WriterDocumentView) => void;
+    let rejectSplit!: (reason: Error) => void;
+    const delayed = new Promise<WriterDocumentView>((resolve, reject) => {
+      resolveSplit = resolve;
+      rejectSplit = reject;
+    });
+    const splitParagraph = vi.fn()
+      .mockResolvedValueOnce(first).mockReturnValueOnce(delayed).mockResolvedValueOnce(third);
+    const replaceParagraphText = vi.fn().mockResolvedValue(final);
+    const focusAndRestoreParagraphSelection = vi.fn().mockReturnValue(true);
+    const editor = { dataset: { writerParagraphId: "p1" } } as unknown as HTMLElement;
+    const service = new WriterSessionService(
+      repository, { splitParagraph, replaceParagraphText } as never, new TextOffsetTool(),
+      {
+        readParagraphSelection: vi.fn().mockReturnValue({ paragraphId: "p1", startOffset: 3, endOffset: 3 }),
+        plainText: vi.fn().mockReturnValue("abcDEF"),
+        activeWriterParagraph: vi.fn().mockReturnValue(editor),
+        focusAndRestoreParagraphSelection,
+      } as never,
+      {} as never, {} as never, {} as never,
+      { pageLayout: vi.fn().mockReturnValue(null), resolveDocumentFonts: vi.fn().mockReturnValue([]) } as never,
+      {} as never,
+    );
+    const pending: WriterPendingSplitInput[] = [{ kind: "enter" }];
+    const operation = service.splitParagraphFromEditor("p1", editor, pending);
+    await vi.waitFor(() => expect(splitParagraph).toHaveBeenCalledTimes(2));
+    expect(repository.document()).toBe(first);
+    expect(splitParagraph).toHaveBeenNthCalledWith(2, "writer-document-1", "p2", 0, "DEF", null);
+    // Arrivals while the structural IPC is outstanding must stay ordered.
+    pending.push({ kind: "enter" }, { kind: "text", text: "ç🙂" });
+    const flush = service.flushFocusedParagraph();
+    expect(flush).toBe(operation);
+    expect(replaceParagraphText).not.toHaveBeenCalled();
+    if (failSplit) {
+      rejectSplit(new Error("pending split failed"));
+    } else {
+      resolveSplit(second);
+    }
+    await Promise.all([operation, flush]);
+    if (failSplit) {
+      expect(repository.document()).toBe(first);
+      expect(repository.status()).toBe("error");
+      expect(pending).toEqual([
+        { kind: "enter" }, { kind: "enter" }, { kind: "text", text: "ç🙂" },
+      ]);
+      expect(splitParagraph).toHaveBeenCalledTimes(2);
+      expect(replaceParagraphText).not.toHaveBeenCalled();
+      expect(focusAndRestoreParagraphSelection).not.toHaveBeenCalled();
+    } else {
+      expect(splitParagraph).toHaveBeenCalledTimes(3);
+      expect(splitParagraph).toHaveBeenNthCalledWith(3, "writer-document-1", "p3", 0, "DEF", null);
+      expect(replaceParagraphText).toHaveBeenCalledTimes(1);
+      expect(replaceParagraphText).toHaveBeenCalledWith("writer-document-1", "p4", "ç🙂DEF", null);
+      expect(pending).toEqual([]);
+      expect(repository.document()).toBe(final);
+      expect(repository.selection()).toEqual({ paragraphId: "p4", startOffset: 2, endOffset: 2 });
+      expect(focusAndRestoreParagraphSelection).toHaveBeenCalledTimes(1);
     }
   });
 
