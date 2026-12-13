@@ -1,7 +1,7 @@
 ﻿# Dosya Yolu: REPO_ROOT/tools/run-writer-windows-ui-smoke.ps1
 # Amac: Staged Windows Writer EXE uzerinde native UI Automation kabul testi.
 # Modul - FileType: Test - PowerShell
-# Version: 0.2.12
+# Version: 0.2.13
 # Aciklama: Hosted CI, izole state, native UIA ve kullanici klavye girisi; debug portu yok.
 # Bagimli Oldugu Katman: CI -> Desktop View
 
@@ -48,6 +48,7 @@ public static class WriterSmokeWindow {
     private const int SaveFileNameId = 1001;
     private const int OpenFileNameId = 1148;
     private const int ConfirmId = 1;
+    private const int CancelId = 2;
     private const uint WmSetText = 0x000C;
     private const uint WmGetText = 0x000D;
     private const uint BmClick = 0x00F5;
@@ -102,6 +103,17 @@ public static class WriterSmokeWindow {
             AbortIfHung, MessageTimeoutMs, out result) == IntPtr.Zero ||
             !String.Equals(text.ToString(), path, StringComparison.Ordinal)) {
             throw new InvalidOperationException("Native file name readback differs.");
+        }
+    }
+    public static IntPtr CancelControl(IntPtr dialog, uint pid) {
+        return FindControl(dialog, pid, "Button", CancelId);
+    }
+    public static void CancelFileDialog(IntPtr dialog, uint pid, IntPtr control) {
+        if (!IsOwnedDialog(dialog, pid) || CancelControl(dialog, pid) != control || control == IntPtr.Zero) {
+            throw new InvalidOperationException("Native cancel control identity changed.");
+        }
+        if (!PostMessage(control, BmClick, UIntPtr.Zero, IntPtr.Zero)) {
+            throw new InvalidOperationException("Native cancel click failed.");
         }
     }
     public static void ConfirmFileDialog(IntPtr dialog, uint pid, IntPtr control) {
@@ -621,6 +633,32 @@ function Submit-CloseDecision($Process, [IntPtr]$WriterHandle, [ValidateSet('Sav
     Write-Host "PASS: owned three-choice native close dialog selected $Decision."
 }
 
+function Cancel-SaveDialog($Process, [IntPtr]$WriterHandle) {
+    $titles = @('Save As', 'Farklı Kaydet', 'Farkli Kaydet')
+    $names = @('Cancel', 'İptal', 'Iptal')
+    $dialog = Wait-Condition 'Owned Save As dialog before cancellation' {
+        $candidate = Get-FileDialog $Process $WriterHandle
+        if ($null -eq $candidate -or $titles -cnotcontains $candidate.Current.Name) { return $null }
+        return $candidate
+    }
+    $handle = [IntPtr]$dialog.Current.NativeWindowHandle
+    $pidValue = [uint32]$Process.Id
+    $button = Wait-Condition 'Owned Save As cancel Button/2' {
+        $control = [WriterSmokeWindow]::CancelControl($handle, $pidValue)
+        if ($control -eq [IntPtr]::Zero) { return $null }
+        $element = [Windows.Automation.AutomationElement]::FromHandle($control)
+        if ($names -cnotcontains $element.Current.Name) { return $null }
+        return $control
+    }
+    [WriterSmokeWindow]::CancelFileDialog($handle, $pidValue, $button)
+    $null = Wait-Condition 'Save As cancellation returns to Writer' {
+        $Process.Refresh()
+        -not $Process.HasExited -and
+            [WriterSmokeWindow]::GetForegroundWindow() -eq $WriterHandle
+    }
+    Write-Host 'PASS: owned Save As cancellation.'
+}
+
 function Request-WriterClose($Process) {
     $Process.Refresh()
     $handle = $Process.MainWindowHandle
@@ -760,6 +798,13 @@ try {
     $saveCloseRevision = Wait-Document $process @('save on close') $blankAfterDiscard 'Save-close fixture typed'
     $saveCloseRevision = Wait-OrdinarySnapshot $process @('save on close') $saveCloseRevision 'Save-close snapshot acknowledged'
     $closeSavePath = Join-Path $closeRoot 'close-save.tko'
+    $writerHandle = Request-WriterClose $process
+    Submit-CloseDecision $process $writerHandle 'Save'
+    Cancel-SaveDialog $process $writerHandle
+    $afterSaveCancel = Wait-OrdinarySnapshot $process @('save on close') $saveCloseRevision 'Cancelled Save As preserves recovery and exact document'
+    if ($afterSaveCancel -ne $saveCloseRevision -or (Test-Path -LiteralPath $closeSavePath)) {
+        throw 'Cancelled Save As changed the document or created a file.'
+    }
     $writerHandle = Request-WriterClose $process
     Submit-CloseDecision $process $writerHandle 'Save'
     Submit-FileDialog $process $writerHandle $closeSavePath 'Save'

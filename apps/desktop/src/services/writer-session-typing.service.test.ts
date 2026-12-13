@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/services/writer-session-typing.service.test.ts
 // # 📌 Amac: Writer canli yazim sirasinda canonical revision ve dirty durumunu dogrular
 // # 📌 Modul - FileType: Test - TypeScript
-// Version: 0.2.11
+// Version: 0.2.12
 // Aciklama: Her basarili native commit kaydedilir; sonraki hata dirty durumunu silmez
 // Bagimli Oldugu Katman: Service -> Repo -> Tool
 
@@ -840,5 +840,64 @@ describe("WriterSessionService close and autosave concurrency", () => {
     await service.autosaveRecovery();
     expect(createRecoverySnapshot).toHaveBeenCalledTimes(2);
     expect(repository.recoveryRevision()).toBe(2);
+  });
+});
+
+describe("WriterSessionService recovery after close failure", () => {
+  it.each([false, true])("recreates a cleared recovery snapshot if close or cleanup fails=%s", async (cleanupFails) => {
+    const repository = new WriterSessionRepository();
+    repository.setNewDocument(document(0, "a"));
+    const accepted = document(1, "abç🙂");
+    repository.setDocument(accepted);
+    const snapshot = {
+      snapshotId: "old-snapshot", documentId: accepted.id, title: accepted.title,
+      sourcePath: null, persistedRevision: 0, recoveryRevision: 1, createdAtUnixMs: 1,
+    };
+    repository.markRecovery(snapshot);
+    const clearDocumentRecovery = cleanupFails
+      ? vi.fn().mockRejectedValue(new Error("cleanup failed"))
+      : vi.fn().mockResolvedValue(undefined);
+    const replacement = { ...snapshot, snapshotId: "replacement-snapshot", createdAtUnixMs: 2 };
+    const createRecoverySnapshot = vi.fn().mockResolvedValue(replacement);
+    const service = new WriterSessionService(
+      repository, { clearDocumentRecovery, createRecoverySnapshot } as never,
+      new TextOffsetTool(), { activeWriterParagraph: vi.fn().mockReturnValue(null) } as never,
+      { chooseWriterClose: vi.fn().mockResolvedValue("discard") } as never,
+      {} as never, {} as never, {} as never, { text: vi.fn((key: string) => key) } as never,
+    );
+    expect(await service.prepareWindowClose()).toBe(!cleanupFails);
+    expect(clearDocumentRecovery).toHaveBeenCalledExactlyOnceWith(accepted.id);
+    expect(repository.recoveryRevision()).toBeNull();
+    expect(repository.document()?.plainText).toBe(accepted.plainText);
+    if (!cleanupFails) {
+      // Simulate the window adapter retaining the window after destroy failure.
+      await service.autosaveRecovery();
+      expect(createRecoverySnapshot).not.toHaveBeenCalled();
+      service.cancelWindowClose();
+    }
+    await service.autosaveRecovery();
+    expect(createRecoverySnapshot).toHaveBeenCalledExactlyOnceWith(accepted.id, null, 0);
+    expect(repository.recoveryRevision()).toBe(1);
+    expect(repository.dirty()).toBe(true);
+  });
+
+  it("blocks closing when a mounted unfocused paragraph has unacknowledged text", async () => {
+    const repository = new WriterSessionRepository();
+    repository.setNewDocument(document(0, "a"));
+    const editor = { dataset: { writerParagraphId: "p1" } } as unknown as HTMLElement;
+    const chooseWriterClose = vi.fn();
+    const clearDocumentRecovery = vi.fn();
+    const service = new WriterSessionService(
+      repository, { clearDocumentRecovery } as never, new TextOffsetTool(),
+      { activeWriterParagraph: vi.fn().mockReturnValue(null), plainText: vi.fn().mockReturnValue("abç") } as never,
+      { chooseWriterClose } as never, {} as never, {} as never, {} as never, {} as never,
+    );
+    const unregister = service.registerRecoveryDraftFlusher(editor, () => null);
+    expect(await service.prepareWindowClose()).toBe(false);
+    expect(repository.status()).toBe("error");
+    expect(repository.document()?.plainText).toBe("a");
+    expect(chooseWriterClose).not.toHaveBeenCalled();
+    expect(clearDocumentRecovery).not.toHaveBeenCalled();
+    unregister();
   });
 });

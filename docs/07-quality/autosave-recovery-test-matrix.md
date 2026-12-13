@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.49
+Version: 0.2.50
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -250,3 +250,8 @@ Manual retest: use [verified test artifact](https://github.com/TurkuazLabs/Turku
 ## P0.71 - Native close script parser correction
 
 - P0.69 source 604883c: workspace 49165851932 and reachability 49165851874 PASS; Linux preview passed. Windows job 151245091986 compiled and passed native window startup and clean process exit, but the existing PowerShell syntax gate rejected the added close-dialog script before UIA execution (UnexpectedToken t, then cascading parser errors). The smart apostrophe in the single-quoted English discard label was interpreted as a string delimiter. Construct the identical U+2019 label using an explicit character expression; keep exact localized matching and the parser gate. Activate the P0.70 regression candidate with this correction only after the previous run has finished. No native dialog interaction was executed in the failed run. New CI required; no production code or capability changes.
+
+## P0.72 - Save cancellation and recovery recreation coverage
+
+- P0.71 frontend job 151248241972 passed all 257 tests (38 files), including 42 typing service tests, 3 close adapter tests and 8 native dialog adapter tests. All 12 P0.70 additions passed. Native acceptance run 49166842951 is still active during preparation; preserve it.
+- Extend the native close fixture to choose Save, cancel the owned Save As dialog via exact Button/2 and localized label, require foreground return, exact text and revision, acknowledged recovery, and no file creation; then retry the existing Save flow. Add three service cases verifying ordinary snapshot recreation after cleanup or native destroy failure and close blocking for an unacknowledged mounted unfocused paragraph. No production change. New cases staged pending CI; native dialog representation and manual user acceptance remain unverified.
