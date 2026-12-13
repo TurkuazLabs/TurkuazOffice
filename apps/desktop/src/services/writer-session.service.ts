@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/services/writer-session.service.ts
 // # 📌 Amac: Desktop Writer oturum, selection, typing-style ve typography is akisini koordine eder
 // # 📌 Modul - FileType: Service - TypeScript
-// # Version: 0.2.12
+// # Version: 0.2.13
 // # Aciklama: DOM, Repo, dialog, print, DOCX ve Tauri Tool uzerinden edit, import/export, Open/Save, preview, autosave recovery, dirty guard ve history kurallarini yurutur
 // Bagimli Oldugu Katman: Service -> Repo -> Tool
 
@@ -1764,7 +1764,8 @@ export class WriterSessionService {
     // Same fail-closed boundary as history: a failed or superseded active
     // draft is not represented by the canonical document. Never mark that
     // older revision saved or replace it through a file command.
-    if (current !== null && !this.isReadOnly() && this.activeEditorHasNewerText(current)) {
+    if (current !== null && !this.isReadOnly() &&
+        (this.activeEditorHasNewerText(current) || this.hasUnacknowledgedMountedDraft(current))) {
       if (this.repository.status() !== "error") {
         this.repository.setError(ERROR_CODES.unknown);
       }

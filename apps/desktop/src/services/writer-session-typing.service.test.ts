@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/services/writer-session-typing.service.test.ts
 // # 📌 Amac: Writer canli yazim sirasinda canonical revision ve dirty durumunu dogrular
 // # 📌 Modul - FileType: Test - TypeScript
-// Version: 0.2.12
+// Version: 0.2.13
 // Aciklama: Her basarili native commit kaydedilir; sonraki hata dirty durumunu silmez
 // Bagimli Oldugu Katman: Service -> Repo -> Tool
 
@@ -879,6 +879,40 @@ describe("WriterSessionService recovery after close failure", () => {
     expect(createRecoverySnapshot).toHaveBeenCalledExactlyOnceWith(accepted.id, null, 0);
     expect(repository.recoveryRevision()).toBe(1);
     expect(repository.dirty()).toBe(true);
+  });
+
+  it("blocks file operations for an unfocused draft, then saves after focused retry", async () => {
+    const repository = new WriterSessionRepository();
+    repository.setNewDocument(document(0, "a"));
+    const editor = { dataset: { writerParagraphId: "p1" } } as unknown as HTMLElement;
+    const accepted = document(1, "abç");
+    let focused: HTMLElement | null = null;
+    const replaceParagraphText = vi.fn().mockResolvedValue(accepted);
+    const saveDocument = vi.fn().mockResolvedValue({ document: accepted, path: "fixture.tko" });
+    const saveTko = vi.fn().mockResolvedValue("fixture.tko");
+    const service = new WriterSessionService(
+      repository, { replaceParagraphText, saveDocument,
+        getFileSession: vi.fn().mockResolvedValue(null), recordRecentFile: vi.fn().mockResolvedValue([]) } as never,
+      new TextOffsetTool(),
+      { activeWriterParagraph: vi.fn(() => focused), plainText: vi.fn().mockReturnValue("abç"),
+        readParagraphSelection: vi.fn().mockReturnValue(null) } as never,
+      { saveTko } as never, {} as never, {} as never,
+      { pageLayout: vi.fn().mockReturnValue(null), resolveDocumentFonts: vi.fn().mockReturnValue([]) } as never,
+      { text: vi.fn((key: string) => key) } as never,
+    );
+    const unregister = service.registerRecoveryDraftFlusher(editor, () => null);
+    await service.saveDocument();
+    expect(saveTko).not.toHaveBeenCalled();
+    expect(saveDocument).not.toHaveBeenCalled();
+    expect(repository.status()).toBe("error");
+    expect(repository.document()?.revision).toBe(0);
+    focused = editor;
+    await service.saveDocument();
+    expect(replaceParagraphText).toHaveBeenCalledExactlyOnceWith(accepted.id, "p1", "abç", null);
+    expect(saveDocument).toHaveBeenCalledExactlyOnceWith(accepted.id, "fixture.tko");
+    expect(repository.document()?.plainText).toBe("abç");
+    expect(repository.dirty()).toBe(false);
+    unregister();
   });
 
   it("blocks closing when a mounted unfocused paragraph has unacknowledged text", async () => {

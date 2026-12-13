@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/views/writer-paragraph.tsx
 // # 📌 Amac: Writer paragraph runlarini IME-aware contenteditable rich-text yuzeyinde render eder
 // # 📌 Modul - FileType: View - TSX
-// # Version: 0.2.7
+// # Version: 0.2.8
 // # Aciklama: Typography, paragraph alignment, clipboard, DOM input ve selection eventlerini Controller'a aktarir
 // Bagimli Oldugu Katman: View -> Controller -> Language
 
@@ -95,7 +95,9 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
       acknowledgedText = nextText;
       const canAccept = authoritativeSplit || (
         !isComposing() &&
-        (!editorIsActive || liveText === nextText ||
+        // Losing keyboard focus does not acknowledge a browser draft.
+        // Keep uncommitted text until its exact canonical acknowledgement.
+        (liveText === nextText ||
           (liveText === previousText && timer === undefined))
       );
 

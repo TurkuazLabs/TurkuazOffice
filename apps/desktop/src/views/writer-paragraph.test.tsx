@@ -3,7 +3,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/views/writer-paragraph.test.tsx
 // # 📌 Amac: Writer Enter focus gecisinde stale blur commit tekrarini engeller
 // # 📌 Modul - FileType: Test - TSX
-// Version: 0.2.6
+// Version: 0.2.7
 // Aciklama: Enter ile split basladiginda eski contenteditable paragraf blur olsa bile ikinci kez commit edilmedigini dogrular
 // Bagimli Oldugu Katman: View -> Controller
 
@@ -266,6 +266,57 @@ describe("WriterParagraphEditor keyboard navigation", () => {
     expect(editor.textContent).toBe("burak test");
     expect(editor.childNodes).toHaveLength(1);
     expect(tool.readParagraphSelection(editor, "p1")).toEqual({ paragraphId: "p1", startOffset: 10, endOffset: 10 });
+  });
+
+  it("preserves an unfocused draft across stale acknowledgements and layout refresh", async () => {
+    const [paragraph, setParagraph] = createSignal<WriterParagraphView>(PARAGRAPH);
+    const [scale, setScale] = createSignal(1);
+    const commitParagraphFromEditor = vi.fn().mockResolvedValue(undefined);
+    const restoreSelection = vi.fn();
+    const controller = {
+      registerRecoveryDraftFlusher: vi.fn().mockReturnValue(() => undefined),
+      restoreSelection, captureSelection: vi.fn(), clearTypingStyle: vi.fn(),
+      commitParagraphFromEditor,
+    } as never;
+    const root = document.createElement("div");
+    document.body.append(root);
+    dispose = render(() => (
+      <WriterParagraphEditor paragraph={paragraph()} controller={controller}
+        language={new LanguageService("tr-TR")} canMergeWithPrevious={false}
+        readOnly={false} renderScale={scale()} fontResolutions={[]} />
+    ), root);
+    const editor = root.querySelector<HTMLDivElement>(".writer-paragraph")!;
+    const other = document.createElement("button");
+    root.append(other);
+    editor.focus();
+    editor.querySelector("span")!.textContent = "abcç🙂";
+    editor.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: "🙂" }));
+    other.focus();
+    expect(document.activeElement).toBe(other);
+    expect(commitParagraphFromEditor).toHaveBeenCalledTimes(1);
+    // The commit has not been acknowledged. Another paragraph or layout
+    // change can supply the older snapshot with a different object identity.
+    setParagraph({ ...PARAGRAPH, runs: [...PARAGRAPH.runs] });
+    setScale(1.5);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(editor.textContent).toBe("abcç🙂");
+    expect(document.activeElement).toBe(other);
+
+    setParagraph({ ...PARAGRAPH, plainText: "abcç🙂", runs: [{ ...PARAGRAPH.runs[0]!, text: "abcç🙂" }] });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(editor.textContent).toBe("abcç🙂");
+    expect(editor.childNodes).toHaveLength(1);
+    expect(editor.querySelector("span")?.style.fontSize).toBe("16.5pt");
+    expect(document.activeElement).toBe(other);
+    expect(restoreSelection).not.toHaveBeenCalled();
+
+    // An unchanged unfocused editor still accepts a later undo snapshot.
+    setParagraph(PARAGRAPH);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(editor.textContent).toBe("abc");
   });
 
   it("accepts undo and redo snapshots in an unchanged focused editor", async () => {

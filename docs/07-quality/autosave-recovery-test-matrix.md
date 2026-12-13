@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.50
+Version: 0.2.51
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -255,3 +255,8 @@ Manual retest: use [verified test artifact](https://github.com/TurkuazLabs/Turku
 
 - P0.71 frontend job 151248241972 passed all 257 tests (38 files), including 42 typing service tests, 3 close adapter tests and 8 native dialog adapter tests. All 12 P0.70 additions passed. Native acceptance run 49166842951 is still active during preparation; preserve it.
 - Extend the native close fixture to choose Save, cancel the owned Save As dialog via exact Button/2 and localized label, require foreground return, exact text and revision, acknowledged recovery, and no file creation; then retry the existing Save flow. Add three service cases verifying ordinary snapshot recreation after cleanup or native destroy failure and close blocking for an unacknowledged mounted unfocused paragraph. No production change. New cases staged pending CI; native dialog representation and manual user acceptance remain unverified.
+
+## P0.73 - Mounted unfocused draft preservation
+
+- Code review found an unconditional focus-loss exception in WriterParagraphEditor canonical render acceptance. An older acknowledgement or layout refresh could replace uncommitted browser text after blur. Remove only that exception; retain exact acknowledgement, unchanged-DOM authoritative updates, paragraph identity and split rules. Regression tests model blur with unacknowledged Unicode text, stale snapshot and zoom refresh, later exact acknowledgement, focus preservation and subsequent undo.
+- Extend existing file-operation boundary to check registered mounted paragraph drafts after the mutation queue drains (same helper already used by normal close). Do not save or replace a document with unacknowledged mounted text; focus the affected paragraph and retry through the existing commit path. Regression test checks that blocked Save has no dialog or native persistence call, then focused retry saves exact text. No automatic draft replay, unmounted ledger or changes to document format. Both tests and the production changes require CI; P0.72 candidate is the parent, and P0.71 native acceptance must complete before activating a successor. Workspace run 49166842947 and audit 49166842971 succeeded; native preview 49166842951 still active at review time.
