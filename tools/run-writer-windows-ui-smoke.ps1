@@ -1,7 +1,7 @@
 ﻿# Dosya Yolu: REPO_ROOT/tools/run-writer-windows-ui-smoke.ps1
 # Amac: Staged Windows Writer EXE uzerinde native UI Automation kabul testi.
 # Modul - FileType: Test - PowerShell
-# Version: 0.2.4
+# Version: 0.2.5
 # Aciklama: Hosted CI, izole state, native UIA ve kullanici klavye girisi; debug portu yok.
 # Bagimli Oldugu Katman: CI -> Desktop View
 
@@ -45,7 +45,8 @@ public static class WriterSmokeWindow {
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool PostMessage(IntPtr hwnd, uint message, UIntPtr wParam, IntPtr lParam);
 
-    private const int FileNameId = 1001;
+    private const int SaveFileNameId = 1001;
+    private const int OpenFileNameId = 1148;
     private const int ConfirmId = 1;
     private const uint WmSetText = 0x000C;
     private const uint WmGetText = 0x000D;
@@ -80,14 +81,14 @@ public static class WriterSmokeWindow {
         }, IntPtr.Zero);
         return matches.Count == 1 ? matches[0] : IntPtr.Zero;
     }
-    public static IntPtr FileNameControl(IntPtr dialog, uint pid) {
-        return FindControl(dialog, pid, "Edit", FileNameId);
+    public static IntPtr FileNameControl(IntPtr dialog, uint pid, bool opening) {
+        return FindControl(dialog, pid, "Edit", opening ? OpenFileNameId : SaveFileNameId);
     }
     public static IntPtr ConfirmControl(IntPtr dialog, uint pid) {
         return FindControl(dialog, pid, "Button", ConfirmId);
     }
-    public static void SetFileName(IntPtr dialog, uint pid, IntPtr control, string path) {
-        if (!IsOwnedDialog(dialog, pid) || FileNameControl(dialog, pid) != control ||
+    public static void SetFileName(IntPtr dialog, uint pid, IntPtr control, string path, bool opening) {
+        if (!IsOwnedDialog(dialog, pid) || FileNameControl(dialog, pid, opening) != control ||
             control == IntPtr.Zero || String.IsNullOrEmpty(path) || path.Length >= MaxPathChars) {
             throw new InvalidOperationException("File name control identity changed.");
         }
@@ -394,28 +395,36 @@ function Get-FileDialog($Process, [IntPtr]$WriterHandle) {
     return $window
 }
 
-function Submit-FileDialog($Process, [IntPtr]$WriterHandle, [string]$Path, [string[]]$ButtonNames) {
-    $dialog = Wait-Condition 'Owned native file dialog' { Get-FileDialog $Process $WriterHandle }
-    $handle = [WriterSmokeWindow]::GetForegroundWindow()
+function Submit-FileDialog($Process, [IntPtr]$WriterHandle, [string]$Path, [ValidateSet('Save','Open')][string]$Mode) {
+    $opening = $Mode -eq 'Open'
+    $dialogNames = if ($opening) { @('Open', 'Aç', 'Ac') } else { @('Save As', 'Farklı Kaydet', 'Farkli Kaydet') }
+    $buttonNames = if ($opening) { @('Open', 'Aç', 'Ac') } else { @('Save', 'Kaydet') }
+    $dialog = Wait-Condition "Owned native $Mode dialog" {
+        $candidate = Get-FileDialog $Process $WriterHandle
+        if ($null -eq $candidate -or $dialogNames -cnotcontains $candidate.Current.Name) { return $null }
+        return $candidate
+    }
+    $handle = [IntPtr]$dialog.Current.NativeWindowHandle
     $pidValue = [uint32]$Process.Id
-    # Actual runner UIA exposes Edit/1001 and Button/1 as Pane, not
-    # Edit/Button. Match their native HWND class and ID, never address-bar
-    # ToolbarWindow32/1001 or a shell list property.
-    $fileName = Wait-Condition 'Owned native file name Edit/1001' {
-        $control = [WriterSmokeWindow]::FileNameControl($handle, $pidValue)
+    # Observed Save As uses Edit/1001; Open uses Edit/1148 inside
+    # ComboBoxEx32/1148 and ComboBox/1148. All appear as UIA Pane.
+    # Match only the requested mode's exact Edit class and ID.
+    $fileNameId = if ($opening) { 1148 } else { 1001 }
+    $fileName = Wait-Condition "Owned native $Mode file name Edit/$fileNameId" {
+        $control = [WriterSmokeWindow]::FileNameControl($handle, $pidValue, $opening)
         if ($control -eq [IntPtr]::Zero) { return $null }
         return $control
     }
-    [WriterSmokeWindow]::SetFileName($handle, $pidValue, $fileName, $Path)
-    $button = Wait-Condition 'Owned native confirmation Button/1' {
+    $button = Wait-Condition "Owned native $Mode confirmation Button/1" {
         $control = [WriterSmokeWindow]::ConfirmControl($handle, $pidValue)
         if ($control -eq [IntPtr]::Zero) { return $null }
         $element = [Windows.Automation.AutomationElement]::FromHandle($control)
-        if ($ButtonNames -cnotcontains $element.Current.Name) { return $null }
+        if ($buttonNames -cnotcontains $element.Current.Name) { return $null }
         return $control
     }
+    [WriterSmokeWindow]::SetFileName($handle, $pidValue, $fileName, $Path, $opening)
     [WriterSmokeWindow]::ConfirmFileDialog($handle, $pidValue, $button)
-    Write-Host 'PASS: native file name readback and owned confirmation click.'
+    Write-Host "PASS: native $Mode file name readback and owned confirmation click."
 }
 
 function Wait-SavedPath($Process, [string]$Path) {
@@ -496,10 +505,11 @@ try {
     Focus-Editor $process 1
     $writerHandle = $process.MainWindowHandle
     Send-WriterKeys $process '^s'
-    Submit-FileDialog $process $writerHandle $savedPath @('Save', 'Kaydet')
+    Submit-FileDialog $process $writerHandle $savedPath 'Save'
     Wait-SavedPath $process $savedPath
     $hash = (Get-FileHash -LiteralPath $savedPath -Algorithm SHA256).Hash
     if ((Get-Item -LiteralPath $savedPath).Length -eq 0) { throw 'Saved document is empty.' }
+    Write-Host 'PASS: saved nonempty TKO, exact path, Saved state and SHA256 captured.'
 
     # Require a genuinely different blank document before using Open. A
     # no-op Open cannot pass by observing the previously displayed content.
@@ -510,7 +520,7 @@ try {
     Focus-Editor $process 0
     $writerHandle = $process.MainWindowHandle
     Send-WriterKeys $process '^o'
-    Submit-FileDialog $process $writerHandle $savedPath @('Open', 'Aç', 'Ac')
+    Submit-FileDialog $process $writerHandle $savedPath 'Open'
     $opened = Wait-Document $process @($first, $second) ($final - 1) 'Opened exact saved paragraphs'
     if ($opened -ne $final) { throw "Opened revision mismatch: $opened != $final" }
     Wait-SavedPath $process $savedPath

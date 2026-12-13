@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.35
+Version: 0.2.36
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -174,3 +174,7 @@ Bagimli Oldugu Katman: Test
 
 - Run 49074895736 / job 150956552124: all nine revision parser cases passed, blank editor revision 0, Unicode paste revision 1, Enter revision 2, second paragraph revision 3, undo revision 4, redo and recovered exact paragraphs revision 5. The actual Save As dialog opened but UIA exposed its native Edit/1001 and Button/1 as Pane, so the previous type-filtered reader timed out. Workspace CI run 49074895713 passed all six jobs, including 226 frontend tests (Enter suite 8, ribbon suite 2). P0.51 and P0.52 component/service regressions are verified; Save/New/Open remains incomplete.
 - Keep UIA for the Writer editor and recovery buttons. For the native file dialog only, select a unique enabled visible child HWND matching exact class and ID: Edit/1001 and Button/1. Revalidate the foreground #32770 dialog, process ownership and child identity before each action; reject unrelated ToolbarWindow32/1001 and other controls. Use bounded WM_SETTEXT/WM_GETTEXT and exact Unicode path readback, then post BM_CLICK to the verified confirmation control. Success still requires the subsequent disk, statusbar, blank-document, reopen and SHA256 checks. No global keyboard fallback, security policy changes, new dependencies or production IPC. Updated native dialog behavior requires actual runner execution; installed-payload acceptance remains pending.
+
+## Distinct Save and Open native controls (P0.55)
+
+- Run 49077678604 / job 150965341071 passed the nine revision cases, editing, undo/redo, exact recovery revision 5, Save dialog filename write/readback and confirmation, nonempty saved TKO, Saved state and path, SHA256 capture and New blank revision 0. Open dialog appeared, but its filename is native Edit/1148 nested inside ComboBoxEx32/1148 and ComboBox/1148; the old Save-only Edit/1001 lookup timed out. Workspace CI 49077678609 and Linux packaging passed. Explicit Save/Open mode now requires the correct localized dialog title and confirmation name, selects only the corresponding exact native Edit ID, and uses the verified dialog handle and existing ownership checks. Do not accept arbitrary edits or switch to unscoped input. Log successful disk verification separately. Native Open and final SHA256 comparison still require runner evidence; installed-package acceptance remains pending.
