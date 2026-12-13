@@ -1,7 +1,7 @@
 ﻿# Dosya Yolu: REPO_ROOT/tools/run-writer-windows-ui-smoke.ps1
 # Amac: Staged Windows Writer EXE uzerinde native UI Automation kabul testi.
 # Modul - FileType: Test - PowerShell
-# Version: 0.2.1
+# Version: 0.2.2
 # Aciklama: Hosted CI, izole state, native UIA ve kullanici klavye girisi; debug portu yok.
 # Bagimli Oldugu Katman: CI -> Desktop View
 
@@ -130,27 +130,71 @@ function Get-EditorText($Element) {
     return ([string]$text).TrimEnd([char[]]@([char]13, [char]10))
 }
 
+# @dev-id TO-WRITER-WINDOW-003
+# Only a complete label/colon/number sequence within the statusbar counts.
+# Chromium exposes these either as one, two or three distinct text nodes.
+function Read-RevisionText([string[]]$Names) {
+    $revisions = [System.Collections.Generic.List[long]]::new()
+    for ($index = 0; $index -lt $Names.Count; $index++) {
+        $name = $Names[$index].Trim()
+        $value = $null
+        if ($name -cmatch '^(?:Revision|Revizyon)\s*:\s*(\d+)$') {
+            $value = $Matches[1]
+        } elseif ($name -cmatch '^(?:Revision|Revizyon)\s*:$' -and
+            $index + 1 -lt $Names.Count -and $Names[$index + 1] -match '^\s*(\d+)\s*$') {
+            $value = $Matches[1]
+        } elseif ($name -cmatch '^(?:Revision|Revizyon)$' -and
+            $index + 2 -lt $Names.Count -and $Names[$index + 1] -match '^\s*:\s*$' -and
+            $Names[$index + 2] -match '^\s*(\d+)\s*$') {
+            $value = $Matches[1]
+        }
+        if ($null -ne $value) {
+            [long]$revision = 0
+            if (-not [long]::TryParse($value, [ref]$revision)) { return -1 }
+            $revisions.Add($revision)
+        }
+    }
+    if ($revisions.Count -ne 1) { return -1 }
+    return $revisions[0]
+}
+
+function Test-RevisionText {
+    $cases = @(
+        @{ Names = @('Paragraf', ': ', '1', 'Revizyon', ': ', '0', 'Dil'); Expected = 0 },
+        @{ Names = @('Paragraphs: 2', 'Revision', ':', '123'); Expected = 123 },
+        @{ Names = @('Revizyon: ', '9'); Expected = 9 },
+        @{ Names = @('Revision: 7'); Expected = 7 },
+        @{ Names = @('Kurtarma Revizyonu', ': ', '5', 'Paragraf', ': ', '1'); Expected = -1 },
+        @{ Names = @('Revizyon', 'Paragraf', '1'); Expected = -1 },
+        @{ Names = @('Revizyon', ': ', '-1'); Expected = -1 },
+        @{ Names = @('Revision: 1', 'Revizyon', ':', '2'); Expected = -1 },
+        @{ Names = @('Revision: 9223372036854775808'); Expected = -1 }
+    )
+    foreach ($case in $cases) {
+        $actual = Read-RevisionText $case.Names
+        if ($actual -ne $case.Expected) {
+            throw "Revision parser regression: expected $($case.Expected), got $actual"
+        }
+    }
+    Write-Host "PASS: revision text parser ($($cases.Count) cases)."
+}
+
 function Get-Revision($Process) {
-    $condition = [Windows.Automation.PropertyCondition]::new(
+    $statusCondition = [Windows.Automation.PropertyCondition]::new(
+        [Windows.Automation.AutomationElement]::ClassNameProperty, 'writer-statusbar')
+    $textCondition = [Windows.Automation.PropertyCondition]::new(
         [Windows.Automation.AutomationElement]::ControlTypeProperty,
         [Windows.Automation.ControlType]::Text)
-    $walker = [Windows.Automation.TreeWalker]::RawViewWalker
     foreach ($scope in Get-WriterScopes $Process) {
-        foreach ($element in $scope.FindAll([Windows.Automation.TreeScope]::Descendants, $condition)) {
-            $name = $element.Current.Name
-            if ($name -match '^(?:Revision|Revizyon):\s*(\d+)$') {
-                return [long]$Matches[1]
+        $bars = $scope.FindAll([Windows.Automation.TreeScope]::Descendants, $statusCondition)
+        if ($bars.Count -ne 1) { continue }
+        $names = @(
+            foreach ($element in $bars[0].FindAll([Windows.Automation.TreeScope]::Descendants, $textCondition)) {
+                [string]$element.Current.Name
             }
-            # Solid can expose the static label and numeric text as siblings.
-            if ($name -match '^(?:Revision|Revizyon):\s*$') {
-                $next = $walker.GetNextSibling($element)
-                if ($null -ne $next -and
-                    $next.Current.ControlType -eq [Windows.Automation.ControlType]::Text -and
-                    $next.Current.Name -match '^\s*(\d+)\s*$') {
-                    return [long]$Matches[1]
-                }
-            }
-        }
+        )
+        $revision = Read-RevisionText $names
+        if ($revision -ge 0) { return $revision }
     }
     return -1
 }
@@ -270,6 +314,7 @@ function Stop-Writer($Process) {
 
 $process = $null
 try {
+    Test-RevisionText
     $process = Start-Writer 'webview-first'
     $initial = Wait-Document $process @('') -1 'Blank Writer UIA editor'
     if ($initial -ne 0) { throw "Unexpected initial revision: $initial" }

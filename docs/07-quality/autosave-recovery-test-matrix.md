@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.30
+Version: 0.2.31
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -153,3 +153,7 @@ Bagimli Oldugu Katman: Test
 ## Windows UIA startup diagnostics (P0.50a)
 
 - P0.49 workspace CI and native launch/close passed, but Blank Writer UIA editor timed out before any edit. The log did not identify whether the editor, text or revision predicate failed. Search the outer window and up to 64 owned descendant HWND provider roots individually, not by merging duplicate editor/button results. Accept a complete localized revision string or an adjacent numeric Text sibling after the exact revision label. Preserve exact text, count and revision assertions; normalize an empty PowerShell output to an empty string only. On failure, log window identity, up to 12 scopes/240 nodes, matched editor count, revision and text lengths before cleanup. Diagnostics are restricted to disposable fixture windows, not the global desktop or clipboard. No production code or policy changes. The Save/New/Open candidate remains unpublished until this acceptance boundary is verified; rebase it onto the eventual verified head. Root cause is not yet proven; runner evidence is required.
+
+## Windows UIA revision token parsing (P0.50b)
+
+- Actual Windows log from run 49006553370 / job 150735403497 confirmed one blank editor (text length zero), a visible Writer statusbar and three distinct UIA text nodes: Revizyon, colon, zero. The previous reader returned -1. Parse only text nodes within the existing writer-statusbar class and accept exactly one localized revision sequence, including one-, two- and three-node forms. Reject unrelated recovery revisions, incomplete labels, negative values, duplicates and i64 overflow. Nine deterministic parser regressions execute before launching the staged EXE; they do not replace the native UI checks. Keep the same strict edit, count, history and recovery assertions, no production code or Windows security changes. Save/New/Open remains a separate unpublished candidate until the existing acceptance sequence passes. The updated parser and full UI flow require new runner evidence.
