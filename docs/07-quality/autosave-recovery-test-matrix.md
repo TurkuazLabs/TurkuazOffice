@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.37
+Version: 0.2.38
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -182,3 +182,7 @@ Bagimli Oldugu Katman: Test
 ## Generated Setup installed Writer acceptance (P0.56 candidate)
 
 - Use the existing pinned TurkuazInstaller v0.2.24 (10101dee8b6efe4775f5cf72aa05f3a3da934bfa) CLI contract verified in rust/crates/installer-cli/src/main.rs and local receipt engine. Invoke the generated native Setup with install-local-self --target on a new GUID-owned temporary child, check exit code and timeout, ownership receipt .turkuaz-local-install.json and exact staged EXE SHA256. Reuse the existing Writer UI acceptance script on the installed EXE, with its own disposable document/state root. Recheck executable digest after the UI round trip. Add an unowned sentinel, invoke pinned uninstall-local with explicit package ID and confirmation, and require owned executable/receipt removal plus unchanged sentinel SHA256. No global uninstall, registry or recursive target removal. Gate setup artifact upload on success. This is unsigned local engine acceptance only, not wizard clicks, UAC, OS integration or signed production release. Staged without moving the active branch while P0.55 CI is active; runtime verification pending.
+
+## Native ribbon menu exclusivity (P0.58 candidate)
+
+- Baseline run 49078945145 / job 150969322673 passed the complete staged EXE recovery, Save/New/Open and unchanged TKO SHA256 sequence; the Installer artifact was produced. Extend the existing native acceptance entrypoint after the verified document round trip. Locate the four existing writer-menu UIA groups and localized summary buttons, activate each through foreground-checked keyboard Enter, require exactly one group with visible command buttons after each switch, then Escape closes it and retains Format summary focus. Toggle File open/closed, verify the same exact document and revision and unchanged saved digest. No command execution, DOM injection, alternate entrypoint or production code changes. UIA popup representation and keyboard focus require actual runner verification. This candidate is staged while installed acceptance run 49108735652 is active; do not cancel that run. The shared acceptance script is reused for staged and installed EXE.

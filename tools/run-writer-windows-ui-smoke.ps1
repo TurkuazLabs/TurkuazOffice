@@ -1,7 +1,7 @@
 ﻿# Dosya Yolu: REPO_ROOT/tools/run-writer-windows-ui-smoke.ps1
 # Amac: Staged Windows Writer EXE uzerinde native UI Automation kabul testi.
 # Modul - FileType: Test - PowerShell
-# Version: 0.2.5
+# Version: 0.2.6
 # Aciklama: Hosted CI, izole state, native UIA ve kullanici klavye girisi; debug portu yok.
 # Bagimli Oldugu Katman: CI -> Desktop View
 
@@ -356,6 +356,90 @@ function Send-WriterKeys($Process, [string]$Keys) {
     [Windows.Forms.SendKeys]::SendWait($Keys)
 }
 
+# Use the real ribbon's accessible menu groups, not DOM injection.
+# The runner exposes each closed menu as a writer-menu group containing
+# only its summary button; open groups expose visible command buttons.
+function Get-MenuGroups($Process) {
+    $condition = [Windows.Automation.PropertyCondition]::new(
+        [Windows.Automation.AutomationElement]::ClassNameProperty, 'writer-menu')
+    foreach ($scope in Get-WriterScopes $Process) {
+        $groups = $scope.FindAll([Windows.Automation.TreeScope]::Descendants, $condition)
+        if ($groups.Count -gt 0) {
+            foreach ($group in $groups) { $group }
+            return
+        }
+    }
+}
+
+function Read-MenuStates($Process) {
+    $names = @('Dosya', 'File', 'Duzenle', 'Edit', 'Gorunum', 'View', 'Bicim', 'Format')
+    $condition = [Windows.Automation.PropertyCondition]::new(
+        [Windows.Automation.AutomationElement]::ControlTypeProperty,
+        [Windows.Automation.ControlType]::Button)
+    foreach ($group in Get-MenuGroups $Process) {
+        $buttons = @($group.FindAll([Windows.Automation.TreeScope]::Descendants, $condition))
+        $summaries = @($buttons | Where-Object { $names -ccontains $_.Current.Name })
+        if ($summaries.Count -ne 1) { throw 'Menu summary identity is ambiguous.' }
+        $summary = $summaries[0]
+        $commands = @($buttons | Where-Object {
+            $names -cnotcontains $_.Current.Name -and -not $_.Current.IsOffscreen
+        })
+        [pscustomobject]@{ Name = $summary.Current.Name; Summary = $summary; Open = $commands.Count -gt 0 }
+    }
+}
+
+function Wait-MenuState($Process, [string[]]$ExpectedNames) {
+    $null = Wait-Condition 'Exact open menu state' {
+        $states = @(Read-MenuStates $Process)
+        if ($states.Count -ne 4) { return $false }
+        $open = @($states | Where-Object { $_.Open })
+        if ($ExpectedNames.Count -eq 0) { return $open.Count -eq 0 }
+        return $open.Count -eq 1 -and $ExpectedNames -ccontains $open[0].Name
+    }
+}
+
+function Toggle-WriterMenu($Process, [string[]]$Names) {
+    $summary = Wait-Condition "Writer menu $($Names[0])" {
+        $matches = @(Read-MenuStates $Process | Where-Object { $Names -ccontains $_.Name })
+        if ($matches.Count -ne 1) { return $null }
+        return $matches[0].Summary
+    }
+    $Process.Refresh()
+    $null = [WriterSmokeWindow]::SetForegroundWindow($Process.MainWindowHandle)
+    $summary.SetFocus()
+    $null = Wait-Condition 'Writer menu keyboard focus' {
+        [WriterSmokeWindow]::GetForegroundWindow() -eq $Process.MainWindowHandle -and
+        $summary.Current.HasKeyboardFocus
+    }
+    Send-WriterKeys $Process '{ENTER}'
+}
+
+function Test-WriterMenuExclusivity($Process) {
+    $menus = @(
+        @{ Names = @('Dosya', 'File') },
+        @{ Names = @('Duzenle', 'Edit') },
+        @{ Names = @('Gorunum', 'View') },
+        @{ Names = @('Bicim', 'Format') }
+    )
+    Wait-MenuState $Process @()
+    foreach ($menu in $menus) {
+        Toggle-WriterMenu $Process $menu.Names
+        Wait-MenuState $Process $menu.Names
+    }
+    # Escape closes the final open menu and preserves keyboard focus there.
+    Send-WriterKeys $Process '{ESC}'
+    Wait-MenuState $Process @()
+    $null = Wait-Condition 'Escape restores Format summary focus' {
+        $states = @(Read-MenuStates $Process | Where-Object { $menus[-1].Names -ccontains $_.Name })
+        $states.Count -eq 1 -and $states[0].Summary.Current.HasKeyboardFocus
+    }
+    Toggle-WriterMenu $Process $menus[0].Names
+    Wait-MenuState $Process $menus[0].Names
+    Toggle-WriterMenu $Process $menus[0].Names
+    Wait-MenuState $Process @()
+    Write-Host 'PASS: native Writer menu switching, exclusive popup, Escape and toggle.'
+}
+
 function Paste-WriterText($Process, [string]$Text) {
     [Windows.Forms.Clipboard]::SetText($Text)
     Send-WriterKeys $Process '^v'
@@ -528,6 +612,11 @@ try {
         throw 'Open modified the saved package.'
     }
     Write-Host 'PASS: recovered document Save, New, Open and unchanged TKO SHA256.'
+    Test-WriterMenuExclusivity $process
+    $afterMenus = Wait-Document $process @($first, $second) ($final - 1) 'Document unchanged after menu navigation'
+    if ($afterMenus -ne $final -or (Get-FileHash -LiteralPath $savedPath -Algorithm SHA256).Hash -ne $hash) {
+        throw 'Menu navigation modified the document or saved package.'
+    }
 } catch {
     Write-WriterDiagnostics $process
     throw
