@@ -1,7 +1,7 @@
 ﻿# Dosya Yolu: REPO_ROOT/tools/run-writer-windows-ui-smoke.ps1
 # Amac: Staged Windows Writer EXE uzerinde native UI Automation kabul testi.
 # Modul - FileType: Test - PowerShell
-# Version: 0.2.2
+# Version: 0.2.3
 # Aciklama: Hosted CI, izole state, native UIA ve kullanici klavye girisi; debug portu yok.
 # Bagimli Oldugu Katman: CI -> Desktop View
 
@@ -29,6 +29,7 @@ public static class WriterSmokeWindow {
     }
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
 }
 '@
 
@@ -300,6 +301,62 @@ function Invoke-RecoveryButton($Process, [string[]]$Names, [switch]$Last) {
     ([Windows.Automation.InvokePattern]$pattern).Invoke()
 }
 
+# Only the foreground native dialog belonging to the launched Writer process
+# is eligible. Do not use global desktop searches or positional keyboard input.
+function Get-FileDialog($Process, [IntPtr]$WriterHandle) {
+    $handle = [WriterSmokeWindow]::GetForegroundWindow()
+    [uint32]$owner = 0
+    $null = [WriterSmokeWindow]::GetWindowThreadProcessId($handle, [ref]$owner)
+    if ($owner -ne $Process.Id -or $handle -eq $WriterHandle) { return $null }
+    $window = [Windows.Automation.AutomationElement]::FromHandle($handle)
+    if ($window.Current.ClassName -ne '#32770') { return $null }
+    return $window
+}
+
+function Submit-FileDialog($Process, [IntPtr]$WriterHandle, [string]$Path, [string[]]$ButtonNames) {
+    $dialog = Wait-Condition 'Owned native file dialog' { Get-FileDialog $Process $WriterHandle }
+    $editCondition = [Windows.Automation.PropertyCondition]::new(
+        [Windows.Automation.AutomationElement]::ControlTypeProperty,
+        [Windows.Automation.ControlType]::Edit)
+    $fileName = Wait-Condition 'Native file name input' {
+        $matches = @($dialog.FindAll([Windows.Automation.TreeScope]::Descendants, $editCondition) |
+            Where-Object {
+                $_.Current.IsEnabled -and
+                ($_.Current.AutomationId -eq '1001' -or
+                    @('File name:', 'File name', 'Dosya adı:', 'Dosya adı') -ccontains $_.Current.Name)
+            })
+        if ($matches.Count -ne 1) { return $null }
+        return $matches[0]
+    }
+    $value = [Windows.Automation.ValuePattern]$fileName.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+    $value.SetValue($Path)
+    if ($value.Current.Value -cne $Path) { throw 'Native file name value was not accepted.' }
+    $button = Wait-Condition 'Native file dialog confirmation' {
+        $matches = @(Get-Elements $dialog $ButtonNames ([Windows.Automation.ControlType]::Button) |
+            Where-Object { $_.Current.IsEnabled -and $_.Current.AutomationId -eq '1' })
+        if ($matches.Count -ne 1) { return $null }
+        return $matches[0]
+    }
+    $pattern = [Windows.Automation.InvokePattern]$button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern)
+    $pattern.Invoke()
+}
+
+function Wait-SavedPath($Process, [string]$Path) {
+    $null = Wait-Condition 'Saved state and exact file path' {
+        if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $false }
+        foreach ($scope in Get-WriterScopes $Process) {
+            $condition = [Windows.Automation.PropertyCondition]::new(
+                [Windows.Automation.AutomationElement]::ClassNameProperty, 'writer-statusbar')
+            $bars = $scope.FindAll([Windows.Automation.TreeScope]::Descendants, $condition)
+            if ($bars.Count -ne 1) { continue }
+            $saved = @(Get-Elements $bars[0] @('Saved', 'Kaydedildi') ([Windows.Automation.ControlType]::Text))
+            $paths = @(Get-Elements $bars[0] @($Path) ([Windows.Automation.ControlType]::Text))
+            if ($saved.Count -eq 1 -and $paths.Count -eq 1) { return $true }
+        }
+        return $false
+    }
+}
+
 function Stop-Writer($Process) {
     if ($null -eq $Process) { return }
     $Process.Refresh()
@@ -354,6 +411,36 @@ try {
     $restored = Wait-Document $process @($first, $second) ($final - 1) 'Recovered exact paragraphs'
     if ($restored -ne $final) { throw "Recovery revision mismatch: $restored != $final" }
     Write-Host 'PASS: Windows UIA edit, split, undo/redo and journal recovery.'
+
+    # Save the recovered copy through the existing native dialog. The file
+    # never existed before this test and remains inside the disposable root.
+    $savedPath = Join-Path $root 'writer-roundtrip.tko'
+    if (Test-Path -LiteralPath $savedPath) { throw 'Unexpected preexisting test document.' }
+    Focus-Editor $process 1
+    $writerHandle = $process.MainWindowHandle
+    Send-WriterKeys $process '^s'
+    Submit-FileDialog $process $writerHandle $savedPath @('Save', 'Kaydet')
+    Wait-SavedPath $process $savedPath
+    $hash = (Get-FileHash -LiteralPath $savedPath -Algorithm SHA256).Hash
+    if ((Get-Item -LiteralPath $savedPath).Length -eq 0) { throw 'Saved document is empty.' }
+
+    # Require a genuinely different blank document before using Open. A
+    # no-op Open cannot pass by observing the previously displayed content.
+    Focus-Editor $process 1
+    Send-WriterKeys $process '^n'
+    $blank = Wait-Document $process @('') -1 'New blank document'
+    if ($blank -ne 0) { throw 'New document revision is not zero.' }
+    Focus-Editor $process 0
+    $writerHandle = $process.MainWindowHandle
+    Send-WriterKeys $process '^o'
+    Submit-FileDialog $process $writerHandle $savedPath @('Open', 'Aç', 'Ac')
+    $opened = Wait-Document $process @($first, $second) ($final - 1) 'Opened exact saved paragraphs'
+    if ($opened -ne $final) { throw "Opened revision mismatch: $opened != $final" }
+    Wait-SavedPath $process $savedPath
+    if ((Get-FileHash -LiteralPath $savedPath -Algorithm SHA256).Hash -ne $hash) {
+        throw 'Open modified the saved package.'
+    }
+    Write-Host 'PASS: recovered document Save, New, Open and unchanged TKO SHA256.'
 } catch {
     Write-WriterDiagnostics $process
     throw

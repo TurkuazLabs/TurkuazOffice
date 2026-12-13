@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.31
+Version: 0.2.32
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -157,3 +157,7 @@ Bagimli Oldugu Katman: Test
 ## Windows UIA revision token parsing (P0.50b)
 
 - Actual Windows log from run 49006553370 / job 150735403497 confirmed one blank editor (text length zero), a visible Writer statusbar and three distinct UIA text nodes: Revizyon, colon, zero. The previous reader returned -1. Parse only text nodes within the existing writer-statusbar class and accept exactly one localized revision sequence, including one-, two- and three-node forms. Reject unrelated recovery revisions, incomplete labels, negative values, duplicates and i64 overflow. Nine deterministic parser regressions execute before launching the staged EXE; they do not replace the native UI checks. Keep the same strict edit, count, history and recovery assertions, no production code or Windows security changes. Save/New/Open remains a separate unpublished candidate until the existing acceptance sequence passes. The updated parser and full UI flow require new runner evidence.
+
+## Native Save/New/Open round trip (P0.50c candidate)
+
+- Rebase the unpublished P0.50 Save/New/Open candidate (b72c119) onto P0.50b, preserving the observed revision token parser, all nine regression cases and bounded failure diagnostics. After recovery, capture the original Writer HWND before each dialog shortcut; require a foreground native dialog with the launched process ID and a different handle, even if Process.MainWindowHandle changes during modal display. Require unique enabled native file-name and confirmation controls. Save a new disposable .tko and verify exact path and Saved state inside the statusbar, nonempty file and SHA256. Create a blank revision-zero document before Open; require exact recovered text/revision, Saved state, path and unchanged SHA256. No production hooks or dialog bypass. Still unpublished while run 49073891933 is active; actual UIA native dialog IDs and behavior remain unverified. Do not advance the active branch until the existing acceptance result is evaluated.
