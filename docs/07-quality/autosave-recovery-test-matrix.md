@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.39
+Version: 0.2.40
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -190,3 +190,8 @@ Bagimli Oldugu Katman: Test
 ## Browser-owned DOM text duplication (P0.60)
 
 - User's 2026-12-13 installed Writer screenshot shows duplicate-looking words (burakburak, testtestte), five paragraphs, revision 14. Real user acceptance failed despite earlier paste-based CI success. Exact trigger not yet reproduced on Windows. Code inspection identifies competing ownership of contenteditable children: the browser may insert text outside Solid-managed spans; replacing only known runs can leave those nodes alongside canonical text. Eliminate framework child reconciliation inside the editor. Build canonical styled spans in a detached fragment and replace all children only at the existing accepted snapshot boundary; preserve newer active drafts and capture current logical selection before replacing acknowledged text. Existing paragraph identity, split buffering, IME guard, history and persistence paths are retained. Add deterministic DOM regression with browser-created sibling text, stale and current acknowledgement, exact run count and logical caret. Add real native keyboard acceptance (no clipboard) in a fresh ordinary runtime with preview journal disabled: type burak once, append a word without resetting caret, rapid Enter plus typing, then exact paragraphs/revision after settling. Reuse this entrypoint for the installed EXE. These new tests and the hypothesis still require execution; do not label the reported defect resolved before actual validation. No production release; prefer this data integrity fix over ongoing menu acceptance.
+
+## Default-runtime typing persistence acceptance (P0.62)
+
+- Baseline ac37b07: all three workflows passed (49130619931, 49130619927, 49130619905). Frontend 227/227, paragraph suite 10/10; actual keyboard input, exact three paragraphs at revision 8 after settling, native menus, journal recovery, Save/New/Open SHA256, setup installation and owned uninstall passed on both raw and installed Writer. Artifact 16683746814. User's personal Windows retest remains outstanding.
+- Extend only the existing ordinary-runtime keyboard acceptance. Reuse the exact localized statusbar parser with separate recovery labels and four deterministic cases; wait until ordinary recovery snapshot revision equals the current document revision, confirm no text or revision change, type an intentionally repeated word (must not deduplicate valid input), perform Home/Backspace/Right middle-word edit, wait for the subsequent recovery acknowledgement, then Save/New/Open exact paragraphs and unchanged SHA256 using native dialogs. Default journal remains disabled. This checks the ordinary snapshot path reported in the screenshot, not just the opt-in journal path. No production code changes or alternative entrypoint. New runner evidence required; user retest is still required to close the defect.

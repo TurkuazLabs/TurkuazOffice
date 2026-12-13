@@ -1,7 +1,7 @@
 ﻿# Dosya Yolu: REPO_ROOT/tools/run-writer-windows-ui-smoke.ps1
 # Amac: Staged Windows Writer EXE uzerinde native UI Automation kabul testi.
 # Modul - FileType: Test - PowerShell
-# Version: 0.2.7
+# Version: 0.2.8
 # Aciklama: Hosted CI, izole state, native UIA ve kullanici klavye girisi; debug portu yok.
 # Bagimli Oldugu Katman: CI -> Desktop View
 
@@ -220,17 +220,18 @@ function Get-EditorText($Element) {
 # @dev-id TO-WRITER-WINDOW-003
 # Only a complete label/colon/number sequence within the statusbar counts.
 # Chromium exposes these either as one, two or three distinct text nodes.
-function Read-RevisionText([string[]]$Names) {
+function Read-RevisionText([string[]]$Names, [string[]]$Labels = @('Revision', 'Revizyon')) {
+    $labelPattern = '(?:' + (($Labels | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')'
     $revisions = [System.Collections.Generic.List[long]]::new()
     for ($index = 0; $index -lt $Names.Count; $index++) {
         $name = $Names[$index].Trim()
         $value = $null
-        if ($name -cmatch '^(?:Revision|Revizyon)\s*:\s*(\d+)$') {
+        if ($name -cmatch ("^" + $labelPattern + '\s*:\s*(\d+)$')) {
             $value = $Matches[1]
-        } elseif ($name -cmatch '^(?:Revision|Revizyon)\s*:$' -and
+        } elseif ($name -cmatch ("^" + $labelPattern + '\s*:$') -and
             $index + 1 -lt $Names.Count -and $Names[$index + 1] -match '^\s*(\d+)\s*$') {
             $value = $Matches[1]
-        } elseif ($name -cmatch '^(?:Revision|Revizyon)$' -and
+        } elseif ($name -cmatch ("^" + $labelPattern + '$') -and
             $index + 2 -lt $Names.Count -and $Names[$index + 1] -match '^\s*:\s*$' -and
             $Names[$index + 2] -match '^\s*(\d+)\s*$') {
             $value = $Matches[1]
@@ -264,9 +265,22 @@ function Test-RevisionText {
         }
     }
     Write-Host "PASS: revision text parser ($($cases.Count) cases)."
+    $recoveryLabels = @('Recovery snapshot ready', 'Kurtarma snapshoti hazir')
+    $recoveryCases = @(
+        @{ Names = @('Kurtarma snapshoti hazir', ': ', '14', 'Revizyon', ': ', '15'); Expected = 14 },
+        @{ Names = @('Recovery snapshot ready: 8', 'Revision: 9'); Expected = 8 },
+        @{ Names = @('Recovery snapshot ready: ', '3'); Expected = 3 },
+        @{ Names = @('Revision: 8', 'Recovery snapshot could not be written'); Expected = -1 }
+    )
+    foreach ($case in $recoveryCases) {
+        if ((Read-RevisionText $case.Names $recoveryLabels) -ne $case.Expected) {
+            throw 'Ordinary recovery revision parser regression.'
+        }
+    }
+    Write-Host "PASS: ordinary recovery revision parser ($($recoveryCases.Count) cases)."
 }
 
-function Get-Revision($Process) {
+function Get-Revision($Process, [string[]]$Labels = @('Revision', 'Revizyon')) {
     $statusCondition = [Windows.Automation.PropertyCondition]::new(
         [Windows.Automation.AutomationElement]::ClassNameProperty, 'writer-statusbar')
     $textCondition = [Windows.Automation.PropertyCondition]::new(
@@ -280,7 +294,7 @@ function Get-Revision($Process) {
                 [string]$element.Current.Name
             }
         )
-        $revision = Read-RevisionText $names
+        $revision = Read-RevisionText $names $Labels
         if ($revision -ge 0) { return $revision }
     }
     return -1
@@ -567,6 +581,44 @@ try {
     $settled = Wait-Document $process @('burak test', 'burak', 'test') ($typedLines - 1) 'Typing settled without duplicate text'
     if ($settled -ne $typedLines) { throw 'Unexpected revision after typing settled.' }
     Write-Host 'PASS: ordinary keyboard words, caret continuity, rapid Enter and no duplicate text.'
+
+    # Wait for actual default autosave acknowledgement, not a guessed delay.
+    $recoveryLabels = @('Recovery snapshot ready', 'Kurtarma snapshoti hazir')
+    $null = Wait-Condition 'Ordinary recovery snapshot reaches typed revision' {
+        (Get-Revision $process $recoveryLabels) -eq $settled
+    }
+    $afterSnapshot = Wait-Document $process @('burak test', 'burak', 'test') ($settled - 1) 'No duplication after ordinary recovery snapshot'
+    if ($afterSnapshot -ne $settled) { throw 'Autosave unexpectedly changed document revision.' }
+    Focus-Editor $process 2
+    Send-WriterKeys $process '{END}test'
+    $repeated = Wait-Document $process @('burak test', 'burak', 'testtest') $settled 'Intentional repeated word preserved'
+    Send-WriterKeys $process '{HOME}x{BACKSPACE}{RIGHT}{RIGHT}X'
+    $middle = Wait-Document $process @('burak test', 'burak', 'teXsttest') $repeated 'Mid-word caret edit without duplication'
+    $null = Wait-Condition 'Ordinary recovery snapshot reaches middle edit' {
+        (Get-Revision $process $recoveryLabels) -eq $middle
+    }
+    $ordinaryPath = Join-Path $typingRoot 'ordinary-roundtrip.tko'
+    if (Test-Path -LiteralPath $ordinaryPath) { throw 'Unexpected preexisting ordinary test document.' }
+    $writerHandle = $process.MainWindowHandle
+    Send-WriterKeys $process '^s'
+    Submit-FileDialog $process $writerHandle $ordinaryPath 'Save'
+    Wait-SavedPath $process $ordinaryPath
+    $ordinaryHash = (Get-FileHash -LiteralPath $ordinaryPath -Algorithm SHA256).Hash
+    if ((Get-Item -LiteralPath $ordinaryPath).Length -eq 0) { throw 'Ordinary document is empty.' }
+    Focus-Editor $process 2
+    Send-WriterKeys $process '^n'
+    $ordinaryBlank = Wait-Document $process @('') -1 'Ordinary new blank document'
+    if ($ordinaryBlank -ne 0) { throw 'Ordinary new document revision is not zero.' }
+    Focus-Editor $process 0
+    $writerHandle = $process.MainWindowHandle
+    Send-WriterKeys $process '^o'
+    Submit-FileDialog $process $writerHandle $ordinaryPath 'Open'
+    $ordinaryOpened = Wait-Document $process @('burak test', 'burak', 'teXsttest') ($middle - 1) 'Ordinary typed document reopened exactly'
+    Wait-SavedPath $process $ordinaryPath
+    if ($ordinaryOpened -ne $middle -or (Get-FileHash -LiteralPath $ordinaryPath -Algorithm SHA256).Hash -ne $ordinaryHash) {
+        throw 'Ordinary typing persistence integrity failed.'
+    }
+    Write-Host 'PASS: default autosave, repeated words, middle edit and persisted TKO integrity.'
     Stop-Writer $process
     $process = $null
 
