@@ -1,7 +1,7 @@
 ﻿# Dosya Yolu: REPO_ROOT/tools/run-writer-windows-ui-smoke.ps1
 # Amac: Staged Windows Writer EXE uzerinde native UI Automation kabul testi.
 # Modul - FileType: Test - PowerShell
-# Version: 0.2.13
+# Version: 0.2.14
 # Aciklama: Hosted CI, izole state, native UIA ve kullanici klavye girisi; debug portu yok.
 # Bagimli Oldugu Katman: CI -> Desktop View
 
@@ -52,6 +52,11 @@ public static class WriterSmokeWindow {
     private const uint WmSetText = 0x000C;
     private const uint WmGetText = 0x000D;
     private const uint BmClick = 0x00F5;
+    // Commctrl.h TASKDIALOG_MESSAGES; exact IDs observed in CI job 151248242018.
+    private const uint TdmClickButton = 0x0400 + 102;
+    private const int CloseSaveId = 1004;
+    private const int CloseDiscardId = 1008;
+    private const int CloseCancelId = 1001;
     private const uint AbortIfHung = 0x0002;
     private const uint MessageTimeoutMs = 3000;
     private const int MaxPathChars = 32768;
@@ -103,6 +108,18 @@ public static class WriterSmokeWindow {
             AbortIfHung, MessageTimeoutMs, out result) == IntPtr.Zero ||
             !String.Equals(text.ToString(), path, StringComparison.Ordinal)) {
             throw new InvalidOperationException("Native file name readback differs.");
+        }
+    }
+    // TaskDialog command buttons can appear as UIA Pane / CCPushButton.
+    // Use its documented button message only after exact UIA identity checks.
+    // https://learn.microsoft.com/en-us/windows/win32/controls/tdm-click-button
+    public static void ClickCloseTaskDialog(IntPtr dialog, uint pid, int id) {
+        if (!IsOwnedDialog(dialog, pid) ||
+            (id != CloseSaveId && id != CloseDiscardId && id != CloseCancelId)) {
+            throw new InvalidOperationException("Close task dialog identity changed.");
+        }
+        if (!PostMessage(dialog, TdmClickButton, new UIntPtr((uint)id), IntPtr.Zero)) {
+            throw new InvalidOperationException("Close task dialog click failed.");
         }
     }
     public static IntPtr CancelControl(IntPtr dialog, uint pid) {
@@ -603,34 +620,38 @@ function Submit-CloseDecision($Process, [IntPtr]$WriterHandle, [ValidateSet('Sav
         Discard = @('Kaydetme', "Don$([char]0x2019)t Save")
         Cancel = @('İptal', 'Cancel')
     }
-    $target = Wait-Condition "Owned three-choice close dialog: $Decision" {
+    # Actual Windows TaskDialog provider reports Pane / CCPushButton with
+    # CommandButton_<id>, not standard Button. Require all three observed
+    # identities, the exact localized names and the owned foreground HWND.
+    $ids = @{ Save = 1004; Discard = 1008; Cancel = 1001 }
+    $check = {
         $dialog = Get-FileDialog $Process $WriterHandle
         if ($null -eq $dialog -or $titles -cnotcontains $dialog.Current.Name) { return $null }
+        $handle = [IntPtr]$dialog.Current.NativeWindowHandle
+        if ($handle -eq [IntPtr]::Zero -or $dialog.Current.ProcessId -ne $Process.Id) { return $null }
         $all = $dialog.FindAll([Windows.Automation.TreeScope]::Descendants,
             [Windows.Automation.Condition]::TrueCondition)
-        $selected = $null
         foreach ($key in $choices.Keys) {
             $names = $choices[$key]
+            $id = "CommandButton_$($ids[$key])"
             $buttons = @($all | Where-Object {
-                ($_.Current.ControlType -eq [Windows.Automation.ControlType]::Button -or
-                 $_.Current.ClassName -eq 'Button') -and $_.Current.IsEnabled -and
-                 -not $_.Current.IsOffscreen -and $names -ccontains $_.Current.Name
+                $_.Current.ProcessId -eq $Process.Id -and
+                $_.Current.ClassName -ceq 'CCPushButton' -and
+                $_.Current.AutomationId -ceq $id -and
+                $_.Current.IsEnabled -and -not $_.Current.IsOffscreen -and
+                $names -ccontains $_.Current.Name
             })
             if ($buttons.Count -ne 1) { return $null }
-            if ($key -eq $Decision) { $selected = $buttons[0] }
         }
-        return $selected
+        return $handle
     }
-    $dialog = Get-FileDialog $Process $WriterHandle
-    if ($null -eq $dialog -or $titles -cnotcontains $dialog.Current.Name) {
-        throw 'Close dialog identity changed.'
+    $handle = Wait-Condition "Owned three-choice task dialog: $Decision" $check
+    $confirmedHandle = & $check
+    if ($null -eq $confirmedHandle -or $confirmedHandle -ne $handle) {
+        throw 'Close task dialog identity changed.'
     }
-    $pattern = $null
-    if (-not $target.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
-        throw 'Native close decision does not expose InvokePattern.'
-    }
-    ([Windows.Automation.InvokePattern]$pattern).Invoke()
-    Write-Host "PASS: owned three-choice native close dialog selected $Decision."
+    [WriterSmokeWindow]::ClickCloseTaskDialog($handle, [uint32]$Process.Id, [int]$ids[$Decision])
+    Write-Host "PASS: owned three-choice native close dialog selected $Decision (CommandButton_$($ids[$Decision]))." 
 }
 
 function Cancel-SaveDialog($Process, [IntPtr]$WriterHandle) {
