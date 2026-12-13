@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.40
+Version: 0.2.41
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -195,3 +195,8 @@ Bagimli Oldugu Katman: Test
 
 - Baseline ac37b07: all three workflows passed (49130619931, 49130619927, 49130619905). Frontend 227/227, paragraph suite 10/10; actual keyboard input, exact three paragraphs at revision 8 after settling, native menus, journal recovery, Save/New/Open SHA256, setup installation and owned uninstall passed on both raw and installed Writer. Artifact 16683746814. User's personal Windows retest remains outstanding.
 - Extend only the existing ordinary-runtime keyboard acceptance. Reuse the exact localized statusbar parser with separate recovery labels and four deterministic cases; wait until ordinary recovery snapshot revision equals the current document revision, confirm no text or revision change, type an intentionally repeated word (must not deduplicate valid input), perform Home/Backspace/Right middle-word edit, wait for the subsequent recovery acknowledgement, then Save/New/Open exact paragraphs and unchanged SHA256 using native dialogs. Default journal remains disabled. This checks the ordinary snapshot path reported in the screenshot, not just the opt-in journal path. No production code changes or alternative entrypoint. New runner evidence required; user retest is still required to close the defect.
+
+## Default-runtime recovery restart and continued typing (P0.63)
+
+- Baseline 9fc678a: all three workflows completed successfully (49136450985, 49136450956, 49136450964). Windows job 151151218089 passed the ordinary snapshot acknowledgement, intentional repeated word, middle edit, exact Save/New/Open and unchanged SHA256 on raw and installed EXE; final ordinary revision 10 and 9 respectively, reflecting valid asynchronous input grouping. Setup artifact 16686640871 was uploaded. User's personal machine retest is not yet confirmed.
+- Extend the same default-runtime fixture before its first explicit Save. After the exact ordinary snapshot revision is acknowledged, terminate only the launched process tree and restart with the same isolated state root and a new WebView profile, journal disabled. Require a recoverable candidate and no journal preparation button. Recover newest-first candidate (writer_recovery_service.rs list_snapshots sorts descending by creation and revision), verify all three exact paragraphs and revision, then type a further word using keyboard, wait for its ordinary snapshot acknowledgement, and reuse native Save/New/Open and hash checks with the extended text. This proves recovery of ordinary typed content and subsequent editing, not only the opt-in journal. No production code changes; new Windows evidence pending.

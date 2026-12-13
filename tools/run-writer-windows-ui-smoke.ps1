@@ -1,7 +1,7 @@
 ﻿# Dosya Yolu: REPO_ROOT/tools/run-writer-windows-ui-smoke.ps1
 # Amac: Staged Windows Writer EXE uzerinde native UI Automation kabul testi.
 # Modul - FileType: Test - PowerShell
-# Version: 0.2.8
+# Version: 0.2.9
 # Aciklama: Hosted CI, izole state, native UIA ve kullanici klavye girisi; debug portu yok.
 # Bagimli Oldugu Katman: CI -> Desktop View
 
@@ -597,6 +597,29 @@ try {
     $null = Wait-Condition 'Ordinary recovery snapshot reaches middle edit' {
         (Get-Revision $process $recoveryLabels) -eq $middle
     }
+    # The ordinary snapshot is durable before killing the disposable test
+    # process. Restart with a fresh WebView profile but the same state root.
+    Stop-Writer $process
+    $process = $null
+    $process = Start-Writer 'webview-restart' -StateRoot $typingRoot -WithoutJournal
+    $null = Wait-Condition 'Ordinary recovery candidate available' {
+        @(Get-RecoveryButtons $process $recoverNames | Where-Object { $_.Current.IsEnabled }).Count -gt 0
+    }
+    if (@(Get-RecoveryButtons $process $prepareNames).Count -ne 0) {
+        throw 'Default runtime unexpectedly offers journal preparation.'
+    }
+    # The backend lists snapshots newest first. The exact text and revision
+    # assertion rejects a stale snapshot even if a recovery button succeeds.
+    Invoke-RecoveryButton $process $recoverNames
+    $ordinaryRestored = Wait-Document $process @('burak test', 'burak', 'teXsttest') ($middle - 1) 'Ordinary snapshot recovered exact typed paragraphs'
+    if ($ordinaryRestored -ne $middle) { throw 'Ordinary recovery revision mismatch.' }
+    Focus-Editor $process 2
+    Send-WriterKeys $process '{END} again'
+    $middle = Wait-Document $process @('burak test', 'burak', 'teXsttest again') $ordinaryRestored 'Typing continues after ordinary recovery without duplication'
+    $null = Wait-Condition 'Ordinary recovery snapshot reaches continued edit' {
+        (Get-Revision $process $recoveryLabels) -eq $middle
+    }
+    Write-Host 'PASS: default-runtime crash recovery and continued ordinary typing.'
     $ordinaryPath = Join-Path $typingRoot 'ordinary-roundtrip.tko'
     if (Test-Path -LiteralPath $ordinaryPath) { throw 'Unexpected preexisting ordinary test document.' }
     $writerHandle = $process.MainWindowHandle
@@ -613,7 +636,7 @@ try {
     $writerHandle = $process.MainWindowHandle
     Send-WriterKeys $process '^o'
     Submit-FileDialog $process $writerHandle $ordinaryPath 'Open'
-    $ordinaryOpened = Wait-Document $process @('burak test', 'burak', 'teXsttest') ($middle - 1) 'Ordinary typed document reopened exactly'
+    $ordinaryOpened = Wait-Document $process @('burak test', 'burak', 'teXsttest again') ($middle - 1) 'Ordinary typed document reopened exactly'
     Wait-SavedPath $process $ordinaryPath
     if ($ordinaryOpened -ne $middle -or (Get-FileHash -LiteralPath $ordinaryPath -Algorithm SHA256).Hash -ne $ordinaryHash) {
         throw 'Ordinary typing persistence integrity failed.'
