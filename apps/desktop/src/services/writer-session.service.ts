@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/services/writer-session.service.ts
 // # 📌 Amac: Desktop Writer oturum, selection, typing-style ve typography is akisini koordine eder
 // # 📌 Modul - FileType: Service - TypeScript
-// # Version: 0.2.13
+// # Version: 0.2.14
 // # Aciklama: DOM, Repo, dialog, print, DOCX ve Tauri Tool uzerinden edit, import/export, Open/Save, preview, autosave recovery, dirty guard ve history kurallarini yurutur
 // Bagimli Oldugu Katman: Service -> Repo -> Tool
 
@@ -459,8 +459,16 @@ export class WriterSessionService {
       // native close must permit a fresh ordinary snapshot on the next tick.
       this.repository.invalidateRecoveryAcknowledgement();
       await this.writerTool.clearDocumentRecovery(current.id);
-      approved = true;
-      return true;
+      // Cleanup crosses an asynchronous IPC boundary. A queued edit or a
+      // newly failed DOM draft can invalidate the original discard decision
+      // while cleanup is running. Recheck before authorizing native destroy.
+      await this.mutationQueue;
+      const afterCleanup = this.repository.document();
+      approved = afterCleanup !== null && afterCleanup.id === current.id &&
+        afterCleanup.revision === current.revision && this.repository.status() !== "error" &&
+        !this.activeEditorHasNewerText(afterCleanup) &&
+        !this.hasUnacknowledgedMountedDraft(afterCleanup);
+      return approved;
     } catch (error: unknown) {
       this.repository.setError(this.errorCode(error));
       return false;

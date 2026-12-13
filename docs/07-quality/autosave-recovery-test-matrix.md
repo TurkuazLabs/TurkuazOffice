@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.52
+Version: 0.2.53
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -265,3 +265,8 @@ Manual retest: use [verified test artifact](https://github.com/TurkuazLabs/Turku
 
 - P0.71 preview 49166842951: Linux bundle PASS; Windows job 151248242018 built and passed clean exit, ordinary typing without duplication, autosave/crash recovery and TKO save/open. Native close fixture reached acknowledged revision 2. Three-choice dialog appeared with title Kaydedilmemis Degisiklikler (localized UTF-8); its actual provider reported Pane / CCPushButton, CommandButton_1004 Save, CommandButton_1008 Discard and CommandButton_1001 Cancel. The earlier test filtered for standard Button and timed out before selecting any choice. This is an observed test-adapter mismatch, not evidence of a failed close decision in production.
 - Require the exact observed class, automation ID, localized label, enabled/visible state and same-process foreground dialog for all three choices. Revalidate the dialog immediately before sending the documented Win32 TDM_CLICK_BUTTON message with the selected exact ID; no generic key or coordinate fallback. Reference: https://learn.microsoft.com/en-us/windows/win32/controls/tdm-click-button. The subsequent Cancel, Discard and Save/restart assertions remain mandatory. Activate P0.72 and P0.73 candidates with this test correction after P0.71 completed. New CI required; actual close decisions remain unverified. No additional production changes in this commit.
+
+## P0.75 - Revalidate discard after asynchronous cleanup
+
+- P0.74 frontend job 151253217225 passed 262/262 (38 files), including paragraph 11/11 and typing service 46/46. All five new frontend cases from P0.72/P0.73 passed. Native preview run 49168401705 remains active at review time.
+- Close approval was revalidated before ordinary recovery cleanup, but not after its asynchronous IPC. A concurrent queued write could therefore be acknowledged or fail during cleanup and still permit window destruction. Await the mutation queue after cleanup and revalidate the same document ID/revision, error state, active text and mounted drafts before approval. If no longer valid, keep the window open and resume ordinary autosave with invalidated recovery acknowledgement. Two deferred IPC regressions model successful and failed queued writes during cleanup, exact retained document/DOM draft and subsequent canonical snapshot recreation. Failed unacknowledged text remains in the mounted editor, not in the ordinary snapshot. This is a bounded post-cleanup check, not a complete shutdown transaction, unmounted draft ledger or OS termination guarantee. Candidate requires CI and must not cancel the active native run.

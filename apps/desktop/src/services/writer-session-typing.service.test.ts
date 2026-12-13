@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/services/writer-session-typing.service.test.ts
 // # 📌 Amac: Writer canli yazim sirasinda canonical revision ve dirty durumunu dogrular
 // # 📌 Modul - FileType: Test - TypeScript
-// Version: 0.2.13
+// Version: 0.2.14
 // Aciklama: Her basarili native commit kaydedilir; sonraki hata dirty durumunu silmez
 // Bagimli Oldugu Katman: Service -> Repo -> Tool
 
@@ -932,6 +932,80 @@ describe("WriterSessionService recovery after close failure", () => {
     expect(repository.document()?.plainText).toBe("a");
     expect(chooseWriterClose).not.toHaveBeenCalled();
     expect(clearDocumentRecovery).not.toHaveBeenCalled();
+    unregister();
+  });
+});
+
+describe("WriterSessionService discard cleanup race", () => {
+  it.each([false, true])("does not close over a queued write during recovery cleanup (failure=%s)", async (failWrite) => {
+    const repository = new WriterSessionRepository();
+    repository.setNewDocument(document(0, "a"));
+    const original = document(1, "ab");
+    repository.setDocument(original);
+    const snapshot = {
+      snapshotId: "old-snapshot", documentId: original.id, title: original.title,
+      sourcePath: null, persistedRevision: 0, recoveryRevision: 1, createdAtUnixMs: 1,
+    };
+    repository.markRecovery(snapshot);
+
+    let completeCleanup!: () => void;
+    const cleanup = new Promise<void>((resolve) => { completeCleanup = resolve; });
+    const clearDocumentRecovery = vi.fn().mockReturnValue(cleanup);
+    let finishWrite!: (value: WriterDocumentView) => void;
+    let rejectWrite!: (error: Error) => void;
+    const pendingWrite = new Promise<WriterDocumentView>((resolve, reject) => {
+      finishWrite = resolve;
+      rejectWrite = reject;
+    });
+    const replaceParagraphText = vi.fn().mockReturnValue(pendingWrite);
+    const editor = { dataset: { writerParagraphId: "p1" } } as unknown as HTMLElement;
+    let liveText = "ab";
+    const createRecoverySnapshot = vi.fn().mockResolvedValue({
+      ...snapshot, snapshotId: "new-snapshot", recoveryRevision: failWrite ? 1 : 2,
+    });
+    const service = new WriterSessionService(
+      repository, { clearDocumentRecovery, replaceParagraphText, createRecoverySnapshot } as never,
+      new TextOffsetTool(), {
+        activeWriterParagraph: vi.fn().mockReturnValue(null),
+        plainText: vi.fn(() => liveText), readParagraphSelection: vi.fn().mockReturnValue(null),
+      } as never,
+      { chooseWriterClose: vi.fn().mockResolvedValue("discard") } as never,
+      {} as never, {} as never,
+      { pageLayout: vi.fn().mockReturnValue(null), resolveDocumentFonts: vi.fn().mockReturnValue([]) } as never,
+      { text: vi.fn((key: string) => key) } as never,
+    );
+
+    const unregister = service.registerRecoveryDraftFlusher(editor, () => null);
+    const finished = vi.fn();
+    const close = service.prepareWindowClose().then((allowed) => {
+      finished(allowed);
+      return allowed;
+    });
+    await vi.waitFor(() => expect(clearDocumentRecovery).toHaveBeenCalledExactlyOnceWith(original.id));
+    expect(repository.recoveryRevision()).toBeNull();
+
+    liveText = "abcç";
+    const write = service.commitParagraphFromEditor("p1", editor);
+    await vi.waitFor(() => expect(replaceParagraphText).toHaveBeenCalledExactlyOnceWith(original.id, "p1", liveText, null));
+    completeCleanup();
+    // Cleanup is complete but the close decision must still await the write.
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(finished).not.toHaveBeenCalled();
+    if (failWrite) {
+      rejectWrite(new Error("write failed"));
+    } else {
+      finishWrite(document(2, liveText));
+    }
+    await write;
+    expect(await close).toBe(false);
+    expect(repository.document()?.plainText).toBe(failWrite ? "ab" : liveText);
+    expect(repository.status()).toBe(failWrite ? "error" : "ready");
+    expect(liveText).toBe("abcç");
+
+    await service.autosaveRecovery();
+    expect(createRecoverySnapshot).toHaveBeenCalledExactlyOnceWith(original.id, null, 0);
+    expect(repository.recoveryRevision()).toBe(failWrite ? 1 : 2);
     unregister();
   });
 });
