@@ -2,7 +2,7 @@
 // # 📌 Amac: Desktop UI label anahtarlarini typed kontrat olarak tanimlar
 // # 📌 Modul - FileType: Language - TypeScript
 // # Version: 0.12.0
-// Writer recovery revision: P0.45 (shared module contract unchanged)
+// Writer recovery revision: P0.67 (shared module contract unchanged)
 // # Aciklama: Writer ve Sheet modul, ribbon, grid, storage ve status kullanici metinlerini merkezi anahtarlara baglar
 // Bagimli Oldugu Katman: Language
 
@@ -250,6 +250,9 @@ export type DesktopLabelKey =
   | "discard"
   | "close"
   | "recoverySource"
+  | "recoveryNeverSaved"
+  | "recoveryTime"
+  | "recoveryOlderVersions"
   | "recoveryRevision"
   | "savedRevision"
   | "sourceUnavailable"

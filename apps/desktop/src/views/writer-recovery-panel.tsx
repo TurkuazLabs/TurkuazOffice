@@ -1,11 +1,11 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/views/writer-recovery-panel.tsx
 // # 📌 Amac: Startup recovery adaylarini Recover, Compare ve Discard aksiyonlariyla sunar
 // # 📌 Modul - FileType: View - TSX
-// # Version: 0.2.1
+// # Version: 0.2.2
 // # Aciklama: Recovery read-modelini mutate etmeden kullanici kararini Controller katmanina aktarir
 // Bagimli Oldugu Katman: View -> Controller -> Repo -> Language
 
-import { createSignal, For, Show, type Accessor } from "solid-js";
+import { createMemo, createSignal, For, Show, type Accessor } from "solid-js";
 
 import type { WriterController } from "../controllers/writer.controller";
 import type { LanguageService } from "../language/language-service";
@@ -31,6 +31,54 @@ export function WriterRecoveryPanel(props: WriterRecoveryPanelProps) {
       setBusy(false);
     }
   };
+  // Group only by the canonical document ID, never by a shared title or
+  // source path. Keep all verified snapshots available without deleting any.
+  const snapshotGroups = createMemo(() => {
+    const sorted = [...props.repository.recoveryCandidates()].sort((a, b) =>
+      b.createdAtUnixMs - a.createdAtUnixMs || b.recoveryRevision - a.recoveryRevision,
+    );
+    const groups = new Map<string, RecoverySnapshotView[]>();
+    for (const snapshot of sorted) {
+      const existing = groups.get(snapshot.documentId);
+      if (existing === undefined) {
+        groups.set(snapshot.documentId, [snapshot]);
+      } else {
+        existing.push(snapshot);
+      }
+    }
+    return [...groups.values()].map((snapshots) => ({
+      latest: snapshots[0]!,
+      older: snapshots.slice(1),
+    }));
+  });
+  const snapshotTime = (snapshot: RecoverySnapshotView): string => {
+    const date = new Date(snapshot.createdAtUnixMs);
+    return Number.isFinite(date.getTime())
+      ? new Intl.DateTimeFormat(props.language.locale(), { dateStyle: "short", timeStyle: "medium" }).format(date)
+      : "—";
+  };
+  const SnapshotRow = (row: { readonly snapshot: RecoverySnapshotView }) => (
+    <div class="writer-recovery__item">
+      <div>
+        <strong>{row.snapshot.title || props.language.text("untitledDocument")}</strong>
+        <div>{props.language.text("recoverySource")}: {row.snapshot.sourcePath ?? props.language.text("recoveryNeverSaved")}</div>
+        <div>{props.language.text("recoveryTime")}: {snapshotTime(row.snapshot)}</div>
+        <div>{props.language.text("savedRevision")}: {row.snapshot.persistedRevision}</div>
+        <div>{props.language.text("recoveryRevision")}: {row.snapshot.recoveryRevision}</div>
+      </div>
+      <div class="writer-recovery__actions">
+        <button class="toolbar-button toolbar-button--primary" disabled={busy()} onClick={() => void run(() => props.controller.recoverSnapshot(row.snapshot.snapshotId))}>
+          {props.language.text("recover")}
+        </button>
+        <button class="toolbar-button" disabled={busy()} onClick={() => void run(() => props.controller.compareRecoverySnapshot(row.snapshot.snapshotId))}>
+          {props.language.text("compare")}
+        </button>
+        <button class="toolbar-button" disabled={busy()} onClick={() => void run(() => props.controller.discardRecoverySnapshot(row.snapshot.snapshotId))}>
+          {props.language.text("discard")}
+        </button>
+      </div>
+    </div>
+  );
   return (
     <main class="writer-recovery" aria-labelledby="writer-recovery-title">
       <section class="writer-recovery__card">
@@ -66,26 +114,18 @@ export function WriterRecoveryPanel(props: WriterRecoveryPanelProps) {
                   </article>
                 )}
               </For>
-              <For each={props.repository.recoveryCandidates()}>
-                {(snapshot: RecoverySnapshotView) => (
-                  <article class="writer-recovery__item">
-                    <div>
-                      <strong>{snapshot.title || props.language.text("untitledDocument")}</strong>
-                      <div>{props.language.text("recoverySource")}: {snapshot.sourcePath ?? props.language.text("untitledDocument")}</div>
-                      <div>{props.language.text("savedRevision")}: {snapshot.persistedRevision}</div>
-                      <div>{props.language.text("recoveryRevision")}: {snapshot.recoveryRevision}</div>
-                    </div>
-                    <div class="writer-recovery__actions">
-                      <button class="toolbar-button toolbar-button--primary" disabled={busy()} onClick={() => void run(() => props.controller.recoverSnapshot(snapshot.snapshotId))}>
-                        {props.language.text("recover")}
-                      </button>
-                      <button class="toolbar-button" disabled={busy()} onClick={() => void run(() => props.controller.compareRecoverySnapshot(snapshot.snapshotId))}>
-                        {props.language.text("compare")}
-                      </button>
-                      <button class="toolbar-button" disabled={busy()} onClick={() => void run(() => props.controller.discardRecoverySnapshot(snapshot.snapshotId))}>
-                        {props.language.text("discard")}
-                      </button>
-                    </div>
+              <For each={snapshotGroups()}>
+                {(group) => (
+                  <article class="writer-recovery__group">
+                    <SnapshotRow snapshot={group.latest} />
+                    <Show when={group.older.length > 0}>
+                      <details class="writer-recovery__history">
+                        <summary>{props.language.text("recoveryOlderVersions")} ({group.older.length})</summary>
+                        <For each={group.older}>
+                          {(snapshot) => <SnapshotRow snapshot={snapshot} />}
+                        </For>
+                      </details>
+                    </Show>
                   </article>
                 )}
               </For>
@@ -101,19 +141,27 @@ export function WriterRecoveryPanel(props: WriterRecoveryPanelProps) {
           }
         >
           {(comparison: Accessor<RecoveryComparisonView>) => (
-            <div class="writer-recovery__comparison">
+            <>
+              <p>{props.language.text("recoveryRevision")}: {comparison().snapshot.recoveryRevision} · {snapshotTime(comparison().snapshot)}</p>
+              <div class="writer-recovery__comparison">
               <div>
                 <h2>{props.language.text("diskCopy")}</h2>
-                <pre>{comparison().sourcePlainText ?? props.language.text("sourceUnavailable")}</pre>
+                <pre>{comparison().sourcePlainText ?? props.language.text(comparison().snapshot.sourcePath === null ? "recoveryNeverSaved" : "sourceUnavailable")}</pre>
               </div>
               <div>
                 <h2>{props.language.text("recoveryCopy")}</h2>
                 <pre>{comparison().recoveryPlainText}</pre>
               </div>
-              <button class="toolbar-button" onClick={() => props.controller.closeRecoveryComparison()}>
-                {props.language.text("close")}
-              </button>
-            </div>
+              </div>
+              <div class="writer-recovery__actions">
+                <button class="toolbar-button toolbar-button--primary" disabled={busy()} onClick={() => void run(() => props.controller.recoverSnapshot(comparison().snapshot.snapshotId))}>
+                  {props.language.text("recover")}
+                </button>
+                <button class="toolbar-button" disabled={busy()} onClick={() => props.controller.closeRecoveryComparison()}>
+                  {props.language.text("close")}
+                </button>
+              </div>
+            </>
           )}
         </Show>
         <Show when={props.repository.recoveryErrorCode() !== null}>

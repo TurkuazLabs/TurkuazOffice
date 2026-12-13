@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.44
+Version: 0.2.45
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -225,3 +225,9 @@ Manual retest: use [verified test artifact](https://github.com/TurkuazLabs/Turku
 
 - P0.65 source 1c6c4bd: workspace 49147046563 and reachability 49147046592 PASS; community 49147046545 FAIL only installed UI acceptance. Windows job 151185096016: continued ordinary typing first observed revision 10, then diagnostics confirmed both current document and ordinary recovery status at revision 11 with three expected text lengths (10, 5, 15). The original test incorrectly waited for snapshot revision 10 forever. Require exact paragraph text, current revision >= observed minimum, snapshot revision equal to current revision, and a 750 ms quiet observation window; then carry the final acknowledged revision into crash/reopen assertions. Do not relax content or hash checks.
 - Existing prepareFileOperation flushed the active paragraph and waited for the queue but ignored whether the canonical text actually matched it. Reuse the history draft check after queue completion; reject document identity changes and unacknowledged focused text before file commands, preserve an existing error code, and return without save/export/replace/print dialogs or mutation. Apply to all existing prepareFileOperation callers. Explicit retry through the same commit path can proceed after successful acknowledgement. Eight parameterized service cases cover failed flush and successful retry with exact Unicode text and saved revision. This is a focused-editor guard, not a complete unfocused or unmounted draft ledger, automatic retry loop, or protection against process termination before acknowledgement. New CI evidence pending; no release or default journal change.
+
+## P0.67 - User-machine typing acceptance and recovery presentation
+
+- User confirmed duplicate typing resolved on the verified P0.63 Windows package. P0.66 exact source b6ce24e: workspace 49153351670, reachability 49153351679 and preview 49153351689 PASS. New request: remove the blue paragraph focus stripe and clarify repeated recovery entries and comparison on restart.
+- Remove only the decorative inset focus shadow; native text caret remains. Group ordinary recovery candidates by document ID (not title or file path), order by latest creation time/revision, keep previous copies in collapsed history. All candidates remain intact; explicit recovery/compare/delete retain original snapshot ID. Show copy time and selected revision in comparison, distinguish unsaved source from unavailable saved source, permit direct recovery from comparison. Preserve journal candidates and default recovery behavior. Turkish labels use UTF-8. Existing shared UI version remains 0.12.0. Add two component tests for grouping, preserved history and exact comparison recovery. New UI/Windows CI pending.
+- Existing restart behavior is expected for unsaved changes: ordinary snapshots are retained and startup offers recovery; the current desktop shell has no normal window-close save/discard/cancel guard. Do not delete recovery files automatically or suppress startup recovery. A separate graceful-close lifecycle implementation is still needed. The screenshots alone cannot establish that all displayed copies have the same document ID. No production release.

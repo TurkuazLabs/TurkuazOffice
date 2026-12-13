@@ -2,7 +2,7 @@
 // # 📌 Amac: Turkuaz Office Desktop Turkce UI metinlerini merkezi saglar
 // # 📌 Modul - FileType: Language - TypeScript
 // # Version: 0.12.0
-// Writer recovery revision: P0.45 (shared module contract unchanged)
+// Writer recovery revision: P0.67 (shared module contract unchanged)
 // # Aciklama: Writer ve Sheet modul, ribbon, grid, Functions/Charts ve status alanlari icin ASCII Turkce label kaynagidir
 // Bagimli Oldugu Katman: Language
 
@@ -245,17 +245,20 @@ export const TR_LABELS: Readonly<Record<DesktopLabelKey, string>> = {
   journalPrepare: "Kurtarma kopyasını hazırla",
   journalRefresh: "Günlükleri yenile",
   journalDefer: "Kurtarmadan devam et",
-  recoveryTitle: "Kurtarilabilir Belgeler",
-  recoveryDescription: "Onceki oturumdan kurtarma snapshotlari bulundu.",
+  recoveryTitle: "Kurtarılabilir Belgeler",
+  recoveryDescription: "Kaydedilmemiş değişiklikler için kurtarma kopyaları bulundu. Her belgenin en yeni kopyası önde gösterilir.",
   recover: "Kurtar",
-  compare: "Karsilastir",
+  compare: "Karşılaştır",
   discard: "Sil",
   close: "Kapat",
   recoverySource: "Kaynak",
+  recoveryNeverSaved: "Henüz dosyaya kaydedilmedi",
+  recoveryTime: "Kopya zamanı",
+  recoveryOlderVersions: "Önceki kurtarma kopyaları",
   recoveryRevision: "Kurtarma Revizyonu",
-  savedRevision: "Kayitli Revizyon",
-  sourceUnavailable: "Kaynak dosya kullanilamiyor",
-  recoveryCopy: "Kurtarma Kopyasi",
+  savedRevision: "Kayıtlı Revizyon",
+  sourceUnavailable: "Kaynak dosya kullanılamıyor",
+  recoveryCopy: "Kurtarma Kopyası",
   diskCopy: "Diskteki Kopya",
   autosaveRecovery: "Kurtarma snapshoti hazir",
   autosaveRecoveryFailed: "Kurtarma snapshoti yazilamadi",
