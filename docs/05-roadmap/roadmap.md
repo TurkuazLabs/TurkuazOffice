@@ -1,7 +1,7 @@
 # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/docs/05-roadmap/roadmap.md
 # 📌 Amac: Turkuaz Office milestone sirasini ve roadmap deviation yasagini tanimlar
 # 📌 Modul - FileType: Docs - Markdown
-# Version: 0.3.1
+# Version: 0.3.2
 # Aciklama: Foundation, Writer, Sheet engine, Sheet Desktop baseline ve takip eden platform milestone sirasini sabitler
 
 Bagimli Oldugu Katman: Documentation
@@ -95,6 +95,8 @@ Durum: Feature kapsami tamamlandi. v0.3.1 Community Preview hardening ile compil
 M1 feature kapsaminda planlanan alt fazlar tamamlandi.
 
 v0.3.1 Community Preview release gate; frontend build/test, Rust check/fmt/clippy/test ve Windows/Linux bundle artifactlari ile kapanir.
+
+Writer P0.64 stabilization: CI ve kurulu uygulama kabul testleri `9fa5120` icin basarili; kullanicinin gercek Windows makinesindeki cift yazma duzeltmesi kabul sonucu bekleniyor. Ayrintili kanit, kapsam disi senaryolar ve test artifacti icin [Autosave Recovery Test Matrix](../07-quality/autosave-recovery-test-matrix.md#p064---writer-stabilization-acceptance-checkpoint-2026-12-13) kaydina bakin. Bu checkpoint production release veya yeni milestone onayi degildir.
 
 ## M2 - Sheet v0.3.0
 

@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.41
+Version: 0.2.42
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -39,8 +39,8 @@ Bagimli Oldugu Katman: Test
 - Aktif mounted editor pending debounce'u varsa autosave once ayni typing group ile normal commit kuyruguna alir; duplicate tick timer'i tekrar commit etmez.
 - Basarisiz draft commit recovery error olarak gorunur; varsa onceki dirty canonical revision snapshot'i korunur.
 - IME composition, pending split ve history sirasinda zorla DOM commit edilmez; unmount kayit temizligi test edilir.
-- Acik P0: IME tamamlanmamis metin, commit failure retry, interval oncesi process crash ve gercek Windows restart kabul testi.
-- 5 saniye interval buyuk belge CPU/IO/IPC gecikmesi ve retention tarihcesi icin gercek benchmark gerektirir; operation journal henuz yoktur.
+- Acik P0: IME tamamlanmamis metin, commit failure retry, interval oncesi process crash (default snapshot). Normal ve opt-in journal restart kabul kaniti icin P0.64 kaydina bakin.
+- 5 saniye interval buyuk belge CPU/IO/IPC gecikmesi ve retention tarihcesi icin gercek benchmark gerektirir; operation journal ayri opt-in preview olup default runtime'da aktif degildir.
 - Explicit New/Open discard karari sonrasi mevcut document recovery temizligi istenir.
 
 ## Runtime
@@ -200,3 +200,19 @@ Bagimli Oldugu Katman: Test
 
 - Baseline 9fc678a: all three workflows completed successfully (49136450985, 49136450956, 49136450964). Windows job 151151218089 passed the ordinary snapshot acknowledgement, intentional repeated word, middle edit, exact Save/New/Open and unchanged SHA256 on raw and installed EXE; final ordinary revision 10 and 9 respectively, reflecting valid asynchronous input grouping. Setup artifact 16686640871 was uploaded. User's personal machine retest is not yet confirmed.
 - Extend the same default-runtime fixture before its first explicit Save. After the exact ordinary snapshot revision is acknowledged, terminate only the launched process tree and restart with the same isolated state root and a new WebView profile, journal disabled. Require a recoverable candidate and no journal preparation button. Recover newest-first candidate (writer_recovery_service.rs list_snapshots sorts descending by creation and revision), verify all three exact paragraphs and revision, then type a further word using keyboard, wait for its ordinary snapshot acknowledgement, and reuse native Save/New/Open and hash checks with the extended text. This proves recovery of ordinary typed content and subsequent editing, not only the opt-in journal. No production code changes; new Windows evidence pending.
+
+## P0.64 - Writer stabilization acceptance checkpoint (2026-12-13)
+
+Tested source: `9fa5120eb4451cff7bbf00584e8c9d6e4d15b673` (PR #88, modules/writer). All three workflows succeeded: [workspace](https://github.com/TurkuazLabs/TurkuazOffice/actions/runs/49141856792), [reachability](https://github.com/TurkuazLabs/TurkuazOffice/actions/runs/49141856810), [community preview](https://github.com/TurkuazLabs/TurkuazOffice/actions/runs/49141856812). [Windows job evidence](https://github.com/TurkuazLabs/TurkuazOffice/actions/runs/49141856812/job/151168404965): ordinary recovery restores exact revision 10 (raw EXE) and 11 (installed EXE); continued keyboard typing reaches revisions 12 and 13 respectively without duplication. Both pass persisted TKO integrity, menu navigation and journal recovery; installed fixture also passes owned uninstall preserving unowned data. Linux preview succeeds. Revision count varies with valid asynchronous grouping; exact content, not a fixed revision increment per key, is the contract.
+
+| Acceptance gate | Status |
+| --- | --- |
+| Browser-owned text node regression and native keyboard acceptance | PASS |
+| Ordinary autosave, intentional repetitions and middle edit | PASS |
+| Restart from acknowledged ordinary snapshot, continue typing, Save/New/Open and unchanged package digest | PASS on raw and installed EXE |
+| Opt-in journal recovery and exclusive native menus | PASS |
+| Generated unsigned local Setup install, exact payload and owned uninstall | PASS |
+| Independent user-machine confirmation of duplicate typing fix | NOT RUN / awaiting user result |
+| Interactive installer wizard, real IME sessions, default crash before first snapshot, large-document benchmarks | Not covered by this acceptance |
+
+Manual retest: use [verified test artifact](https://github.com/TurkuazLabs/TurkuazOffice/actions/runs/49141856812/artifacts/16687384792) (v0.3.1 Preview; not a production release). Extract ZIP; run TurkuazOffice-Setup.exe; use a new test directory, do not overwrite an existing installation or modify real documents. Start the newly installed Writer, create a disposable blank document, type words and repeated Enter using the physical keyboard, wait for recovery snapshot ready, edit in the middle of a word, Save/New/Open and compare exact text. Record the artifact/commit, whether duplicate typing recurs and the smallest reproducible steps. A user-machine PASS must be explicitly reported; do not infer it from CI. Do not publish a release or activate preview journal by default as a result of this checkpoint.
