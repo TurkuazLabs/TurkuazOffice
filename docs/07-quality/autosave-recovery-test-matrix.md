@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.42
+Version: 0.2.43
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -216,3 +216,7 @@ Tested source: `9fa5120eb4451cff7bbf00584e8c9d6e4d15b673` (PR #88, modules/write
 | Interactive installer wizard, real IME sessions, default crash before first snapshot, large-document benchmarks | Not covered by this acceptance |
 
 Manual retest: use [verified test artifact](https://github.com/TurkuazLabs/TurkuazOffice/actions/runs/49141856812/artifacts/16687384792) (v0.3.1 Preview; not a production release). Extract ZIP; run TurkuazOffice-Setup.exe; use a new test directory, do not overwrite an existing installation or modify real documents. Start the newly installed Writer, create a disposable blank document, type words and repeated Enter using the physical keyboard, wait for recovery snapshot ready, edit in the middle of a word, Save/New/Open and compare exact text. Record the artifact/commit, whether duplicate typing recurs and the smallest reproducible steps. A user-machine PASS must be explicitly reported; do not infer it from CI. Do not publish a release or activate preview journal by default as a result of this checkpoint.
+
+### P0.64 documentation contract correction (P0.65)
+
+- Documentation-only commit 2138f91 increased the roadmap header to 0.3.2 despite the existing product contract CURRENT_VERSION=0.3.1. Workspace run 49145963113 failed Project Contract at verify-project.sh line 416; the other five jobs passed. Restore the product-bound roadmap header to 0.3.1, keep the P0.64 evidence and user-machine acceptance gate, and use a repository-relative HTML comment header. Do not change product version, verifier, runtime code or test thresholds. New exact-head CI evidence remains pending.
