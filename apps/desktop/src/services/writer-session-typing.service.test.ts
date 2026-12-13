@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/services/writer-session-typing.service.test.ts
 // # 📌 Amac: Writer canli yazim sirasinda canonical revision ve dirty durumunu dogrular
 // # 📌 Modul - FileType: Test - TypeScript
-// Version: 0.2.10
+// Version: 0.2.11
 // Aciklama: Her basarili native commit kaydedilir; sonraki hata dirty durumunu silmez
 // Bagimli Oldugu Katman: Service -> Repo -> Tool
 
@@ -789,4 +789,56 @@ describe("WriterSessionService graceful window close", () => {
       service.cancelWindowClose();
     },
   );
+});
+
+describe("WriterSessionService close and autosave concurrency", () => {
+  it("awaits in-flight recovery, pauses new snapshots, and rejects stale discard approval", async () => {
+    const repository = new WriterSessionRepository();
+    repository.setNewDocument(document(0, "a"));
+    repository.setDocument(document(1, "ab"));
+    const snapshot = {
+      snapshotId: "snapshot-1", documentId: "writer-typing-test", title: "Typing",
+      sourcePath: null, persistedRevision: 0, recoveryRevision: 1, createdAtUnixMs: 1,
+    };
+    let finishSnapshot!: (value: typeof snapshot) => void;
+    const inFlight = new Promise<typeof snapshot>((resolve) => { finishSnapshot = resolve; });
+    const createRecoverySnapshot = vi.fn().mockReturnValueOnce(inFlight)
+      .mockResolvedValueOnce({ ...snapshot, snapshotId: "snapshot-2", recoveryRevision: 2 });
+    let decide!: (value: "discard") => void;
+    const choice = new Promise<"discard">((resolve) => { decide = resolve; });
+    const chooseWriterClose = vi.fn().mockReturnValue(choice);
+    const clearDocumentRecovery = vi.fn().mockResolvedValue(undefined);
+    const service = new WriterSessionService(
+      repository, { createRecoverySnapshot, clearDocumentRecovery } as never,
+      new TextOffsetTool(), { activeWriterParagraph: vi.fn().mockReturnValue(null) } as never,
+      { chooseWriterClose } as never, {} as never, {} as never,
+      {} as never, { text: vi.fn((key: string) => key) } as never,
+    );
+
+    const autosave = service.autosaveRecovery();
+    await vi.waitFor(() => expect(createRecoverySnapshot).toHaveBeenCalledTimes(1));
+    const close = service.prepareWindowClose();
+    expect(await service.prepareWindowClose()).toBe(false);
+    await service.autosaveRecovery();
+    expect(chooseWriterClose).not.toHaveBeenCalled();
+    expect(createRecoverySnapshot).toHaveBeenCalledTimes(1);
+
+    finishSnapshot(snapshot);
+    await autosave;
+    await vi.waitFor(() => expect(chooseWriterClose).toHaveBeenCalledTimes(1));
+    expect(repository.recoveryRevision()).toBe(1);
+    // Model another acknowledged mutation while the modal decision is pending.
+    // The original approval cannot authorize deletion of this newer revision.
+    repository.setDocument(document(2, "abc"));
+    await service.autosaveRecovery();
+    expect(createRecoverySnapshot).toHaveBeenCalledTimes(1);
+    decide("discard");
+    expect(await close).toBe(false);
+    expect(clearDocumentRecovery).not.toHaveBeenCalled();
+    expect(repository.document()?.plainText).toBe("abc");
+
+    await service.autosaveRecovery();
+    expect(createRecoverySnapshot).toHaveBeenCalledTimes(2);
+    expect(repository.recoveryRevision()).toBe(2);
+  });
 });

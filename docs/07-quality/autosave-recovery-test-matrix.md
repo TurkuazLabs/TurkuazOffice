@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.47
+Version: 0.2.48
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -242,3 +242,7 @@ Manual retest: use [verified test artifact](https://github.com/TurkuazLabs/Turku
 
 - P0.68 source a4c2c12: workspace 49160910964, audit 49160911024, preview 49160911025 PASS. Frontend 245/245 (36 files), typing service 41/41 and recovery panel 2/2. Windows job 151229331860 passed existing raw and installed acceptance; Setup artifact 16696805750. This does not yet prove actual three-choice native dialog interaction.
 - Extend existing Windows acceptance in a separate ordinary-runtime state root. Request native main-window close, require foreground same-process confirmation with exact localized title and all three unique enabled choices; invoke selected choice via UIA. Verify Cancel preserves exact document/revision and recovery acknowledgement; Discard exits with code zero and fresh restart opens a blank document without recovery; Save uses native Save As, exits, restarts without recovery and reopens exact saved text/revision and unchanged digest. Verify clean close exits without a prompt. Existing abrupt journal and ordinary recovery tests remain. New native dialog provider representation is unverified and may require a narrowly scoped adapter correction. No production changes; new CI pending. Manual retest of focus stripe and recovery UX remains open.
+
+## P0.70 - Close adapter and autosave concurrency coverage
+
+- P0.69 runs 49165851883 and 49165851932 were active during candidate preparation; do not cancel native close acceptance. P0.68 remains the verified installation baseline. Add three window adapter cases (duplicate close, approval failure, native destroy failure), eight dialog adapter cases (exact localized decision, unknown/dismissal defaults to cancel, error propagation) and one session concurrency case. Verify the close decision waits for an existing recovery snapshot, prevents new snapshot publication while pending, rejects a stale discard approval after a later revision, and resumes snapshot publication on cancellation. These are mocked adapter/service regressions, not proof of native dialog behavior. No production code or capability changes. Candidate tests have not run yet.
