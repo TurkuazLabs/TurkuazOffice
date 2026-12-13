@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/services/writer-session-typing.service.test.ts
 // # 📌 Amac: Writer canli yazim sirasinda canonical revision ve dirty durumunu dogrular
 // # 📌 Modul - FileType: Test - TypeScript
-// Version: 0.2.15
+// Version: 0.2.16
 // Aciklama: Her basarili native commit kaydedilir; sonraki hata dirty durumunu silmez
 // Bagimli Oldugu Katman: Service -> Repo -> Tool
 
@@ -1049,6 +1049,49 @@ describe("WriterSessionService history with mounted unfocused drafts", () => {
     expect(replaceParagraphText).toHaveBeenCalledExactlyOnceWith(before.id, "p2", liveText, null);
     expect(history).toHaveBeenCalledExactlyOnceWith(before.id);
     expect(repository.document()).toBe(afterHistory);
+    unregister();
+  });
+});
+
+describe("WriterSessionService recovery coverage for mounted drafts", () => {
+  it.each(["before-snapshot", "during-snapshot"] as const)("reports unacknowledged text %s without losing the canonical snapshot", async (timing) => {
+    const repository = new WriterSessionRepository();
+    repository.setNewDocument(document(0, "a"));
+    repository.setDocument(document(1, "ab"));
+    const editor = { dataset: { writerParagraphId: "p1" } } as unknown as HTMLElement;
+    let liveText = timing === "before-snapshot" ? "abç🙂" : "ab";
+    const firstSnapshot = {
+      snapshotId: "first", documentId: "writer-typing-test", title: "Typing",
+      sourcePath: null, persistedRevision: 0, recoveryRevision: 1, createdAtUnixMs: 1,
+    };
+    let finishSnapshot!: (value: typeof firstSnapshot) => void;
+    const pendingSnapshot = new Promise<typeof firstSnapshot>((resolve) => { finishSnapshot = resolve; });
+    const createRecoverySnapshot = vi.fn().mockReturnValueOnce(pendingSnapshot)
+      .mockResolvedValueOnce({ ...firstSnapshot, snapshotId: "second", recoveryRevision: 2 });
+    const service = new WriterSessionService(
+      repository, { createRecoverySnapshot } as never, new TextOffsetTool(),
+      { activeWriterParagraph: vi.fn().mockReturnValue(null),
+        plainText: vi.fn(() => liveText) } as never,
+      {} as never, {} as never, {} as never, {} as never, {} as never,
+    );
+    const unregister = service.registerRecoveryDraftFlusher(editor, () => null);
+    const autosave = service.autosaveRecovery();
+    await vi.waitFor(() => expect(createRecoverySnapshot).toHaveBeenCalledTimes(1));
+    liveText = "abç🙂";
+    finishSnapshot(firstSnapshot);
+    await autosave;
+    expect(repository.recoveryRevision()).toBe(1);
+    expect(repository.recoveryErrorCode()).not.toBeNull();
+    expect(repository.document()?.plainText).toBe("ab");
+    expect(liveText).toBe("abç🙂");
+    await service.autosaveRecovery();
+    expect(createRecoverySnapshot).toHaveBeenCalledTimes(1);
+    expect(repository.recoveryErrorCode()).not.toBeNull();
+    repository.setDocument(document(2, liveText));
+    await service.autosaveRecovery();
+    expect(createRecoverySnapshot).toHaveBeenCalledTimes(2);
+    expect(repository.recoveryRevision()).toBe(2);
+    expect(repository.recoveryErrorCode()).toBeNull();
     unregister();
   });
 });

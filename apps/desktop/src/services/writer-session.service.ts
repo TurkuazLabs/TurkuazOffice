@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/services/writer-session.service.ts
 // # 📌 Amac: Desktop Writer oturum, selection, typing-style ve typography is akisini koordine eder
 // # 📌 Modul - FileType: Service - TypeScript
-// # Version: 0.2.15
+// # Version: 0.2.16
 // # Aciklama: DOM, Repo, dialog, print, DOCX ve Tauri Tool uzerinden edit, import/export, Open/Save, preview, autosave recovery, dirty guard ve history kurallarini yurutur
 // Bagimli Oldugu Katman: Service -> Repo -> Tool
 
@@ -158,8 +158,9 @@ export class WriterSessionService {
       if (current === null || current.id !== expectedDocumentId || baseline === null) {
         return;
       }
-      const draftUnacknowledged = draft !== null &&
-        current.paragraphs.find((paragraph) => paragraph.id === draft.paragraphId)?.plainText !== draft.text;
+      const draftUnacknowledged = (draft !== null &&
+        current.paragraphs.find((paragraph) => paragraph.id === draft.paragraphId)?.plainText !== draft.text) ||
+        this.hasUnacknowledgedMountedDraft(current);
       if (!this.repository.dirty() || current.revision === this.repository.recoveryRevision()) {
         if (draftUnacknowledged) {
           this.repository.setRecoveryError(ERROR_CODES.unknown);
@@ -177,9 +178,10 @@ export class WriterSessionService {
           this.repository.savedRevision() === baseline
         ) {
           this.repository.markRecovery(snapshot);
-          if (draftUnacknowledged) {
+          if (draftUnacknowledged || this.hasUnacknowledgedMountedDraft(current)) {
             // The snapshot still protects prior acknowledged edits, but
-            // must not be represented as protecting the failed DOM draft.
+            // must not be represented as protecting a failed or newly typed
+            // DOM draft, including one received during the native IPC.
             this.repository.setRecoveryError(ERROR_CODES.unknown);
           }
         }

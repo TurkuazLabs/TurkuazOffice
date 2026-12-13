@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.54
+Version: 0.2.55
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -275,3 +275,8 @@ Manual retest: use [verified test artifact](https://github.com/TurkuazLabs/Turku
 
 - P0.74 workspace 49168401728 and audit 49168401738 completed successfully. Linux bundle job 151253217535 passed. Windows job 151253217295 advanced beyond the raw native UI acceptance into Installer build; installed acceptance must still complete before claiming the full package. P0.75 remains staged.
 - Extend the existing Undo/Redo queue boundary to reject unacknowledged mounted text regardless of focus. This closes a separate risk from the file-operation gate: an unfocused draft could otherwise disappear when undo removes its paragraph. Two parameterized cases model both history actions with an unfocused second paragraph, verify no native history mutation, then explicitly refocus and acknowledge the exact Unicode draft before history proceeds. No automatic stale draft replay. Unmounted draft retention remains outside scope. Candidate includes P0.75 and requires CI; do not cancel the current native installed acceptance.
+
+## P0.77 - Accurate recovery coverage for mounted drafts
+
+- The P0.74 raw Windows UI acceptance completed successfully; installed acceptance remains pending. Existing ordinary snapshot coverage is limited to acknowledged canonical revisions. A mounted unfocused draft, or text typed during snapshot IPC, must not be represented as fully protected.
+- Check mounted drafts before snapshot publication and again after acknowledgement. Retain the successful canonical snapshot and its exact revision, but report incomplete recovery coverage while unacknowledged text remains. Two deferred snapshot scenarios cover text present before and arriving during the native request, unchanged revision on repeated ticks, and successful recovery acknowledgement after the draft is committed. No change to snapshot storage or automatic replay. Candidate includes P0.75/P0.76 and requires CI. Preserve active Windows installed acceptance; no production release.
