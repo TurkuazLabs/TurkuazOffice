@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/services/writer-session-typing.service.test.ts
 // # 📌 Amac: Writer canli yazim sirasinda canonical revision ve dirty durumunu dogrular
 // # 📌 Modul - FileType: Test - TypeScript
-// Version: 0.2.14
+// Version: 0.2.15
 // Aciklama: Her basarili native commit kaydedilir; sonraki hata dirty durumunu silmez
 // Bagimli Oldugu Katman: Service -> Repo -> Tool
 
@@ -1006,6 +1006,49 @@ describe("WriterSessionService discard cleanup race", () => {
     await service.autosaveRecovery();
     expect(createRecoverySnapshot).toHaveBeenCalledExactlyOnceWith(original.id, null, 0);
     expect(repository.recoveryRevision()).toBe(failWrite ? 1 : 2);
+    unregister();
+  });
+});
+
+describe("WriterSessionService history with mounted unfocused drafts", () => {
+  it.each(["undo", "redo"] as const)("blocks %s until the unfocused draft is acknowledged", async (direction) => {
+    const repository = new WriterSessionRepository();
+    repository.setNewDocument(document(0, "a"));
+    const before = { ...document(1, "a"), plainText: "a\nb", paragraphs: [
+      paragraph("a"), { ...paragraph("b"), id: "p2" },
+    ] };
+    repository.setDocument(before);
+    const editor = { dataset: { writerParagraphId: "p2" } } as unknown as HTMLElement;
+    let liveText = "bç🙂";
+    let focused: HTMLElement | null = null;
+    const accepted = { ...before, revision: 2, plainText: "a\nbç🙂", paragraphs: [
+      paragraph("a"), { ...paragraph("bç🙂"), id: "p2" },
+    ] };
+    const afterHistory = document(3, "a");
+    const history = vi.fn().mockResolvedValue(afterHistory);
+    const replaceParagraphText = vi.fn().mockResolvedValue(accepted);
+    const service = new WriterSessionService(
+      repository, { undo: history, redo: history, replaceParagraphText } as never,
+      new TextOffsetTool(), {
+        activeWriterParagraph: vi.fn(() => focused),
+        plainText: vi.fn(() => liveText), readParagraphSelection: vi.fn().mockReturnValue(null),
+      } as never,
+      {} as never, {} as never, {} as never,
+      { pageLayout: vi.fn().mockReturnValue(null), resolveDocumentFonts: vi.fn().mockReturnValue([]) } as never,
+      {} as never,
+    );
+    const unregister = service.registerRecoveryDraftFlusher(editor, () => null);
+    await service[direction]();
+    expect(history).not.toHaveBeenCalled();
+    expect(replaceParagraphText).not.toHaveBeenCalled();
+    expect(repository.document()).toBe(before);
+    expect(repository.status()).toBe("error");
+    expect(liveText).toBe("bç🙂");
+    focused = editor;
+    await service[direction]();
+    expect(replaceParagraphText).toHaveBeenCalledExactlyOnceWith(before.id, "p2", liveText, null);
+    expect(history).toHaveBeenCalledExactlyOnceWith(before.id);
+    expect(repository.document()).toBe(afterHistory);
     unregister();
   });
 });

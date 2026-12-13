@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.53
+Version: 0.2.54
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -270,3 +270,8 @@ Manual retest: use [verified test artifact](https://github.com/TurkuazLabs/Turku
 
 - P0.74 frontend job 151253217225 passed 262/262 (38 files), including paragraph 11/11 and typing service 46/46. All five new frontend cases from P0.72/P0.73 passed. Native preview run 49168401705 remains active at review time.
 - Close approval was revalidated before ordinary recovery cleanup, but not after its asynchronous IPC. A concurrent queued write could therefore be acknowledged or fail during cleanup and still permit window destruction. Await the mutation queue after cleanup and revalidate the same document ID/revision, error state, active text and mounted drafts before approval. If no longer valid, keep the window open and resume ordinary autosave with invalidated recovery acknowledgement. Two deferred IPC regressions model successful and failed queued writes during cleanup, exact retained document/DOM draft and subsequent canonical snapshot recreation. Failed unacknowledged text remains in the mounted editor, not in the ordinary snapshot. This is a bounded post-cleanup check, not a complete shutdown transaction, unmounted draft ledger or OS termination guarantee. Candidate requires CI and must not cancel the active native run.
+
+## P0.76 - History guard for mounted unfocused drafts
+
+- P0.74 workspace 49168401728 and audit 49168401738 completed successfully. Linux bundle job 151253217535 passed. Windows job 151253217295 advanced beyond the raw native UI acceptance into Installer build; installed acceptance must still complete before claiming the full package. P0.75 remains staged.
+- Extend the existing Undo/Redo queue boundary to reject unacknowledged mounted text regardless of focus. This closes a separate risk from the file-operation gate: an unfocused draft could otherwise disappear when undo removes its paragraph. Two parameterized cases model both history actions with an unfocused second paragraph, verify no native history mutation, then explicitly refocus and acknowledge the exact Unicode draft before history proceeds. No automatic stale draft replay. Unmounted draft retention remains outside scope. Candidate includes P0.75 and requires CI; do not cancel the current native installed acceptance.
