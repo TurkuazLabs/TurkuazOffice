@@ -1,7 +1,7 @@
 # 📄 Dosya Yolu: REPO_ROOT/.github/workflows/community-preview.yml
 # 📌 Amac: Community Writer Preview icin Windows raw EXE ve Linux DEB/AppImage paketlerini gercek CI runner'larinda uretir
 # 📌 Modul - FileType: Config - YAML
-# Version: 0.3.10
+# Version: 0.3.11
 # Aciklama: Pull request ve manuel calistirmalarda TurkuazInstaller icin ham EXE, SHA-256 checksum ve GitHub Actions artifactlari uretir
 # Bagimli Oldugu Katman: CI | Distribution
 
@@ -199,6 +199,73 @@ jobs:
             "$hash  $name"
           }
           $hashes | Set-Content -LiteralPath (Join-Path $out 'SHA256SUMS.txt') -Encoding ascii
+
+      # @dev-id TO-TI-INSTALLED-WRITER-001
+      # Local unsigned test package, not signed release or GUI wizard acceptance.
+      - name: Install generated setup and verify installed Writer
+        timeout-minutes: 15
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = (Resolve-Path -LiteralPath 'dist/turkuaz-installer/TurkuazOffice-Setup.exe').Path
+          $raw = (Resolve-Path -LiteralPath 'dist/turkuaz-installer-payload/turkuaz-office-desktop.exe').Path
+          $cli = (Resolve-Path -LiteralPath 'turkuaz-installer-source/rust/target/release/turkuaz-installer.exe').Path
+          $root = Join-Path ([IO.Path]::GetTempPath()) ('turkuaz-office-install-smoke-' + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $root | Out-Null
+          $target = Join-Path $root 'installed'
+          if (Test-Path -LiteralPath $target) { throw 'Install target must not exist.' }
+          $start = [Diagnostics.ProcessStartInfo]::new()
+          $start.FileName = $setup
+          $start.WorkingDirectory = $root
+          $start.UseShellExecute = $false
+          $start.ArgumentList.Add('install-local-self')
+          $start.ArgumentList.Add('--target')
+          $start.ArgumentList.Add($target)
+          $process = $null
+          try {
+            $process = [Diagnostics.Process]::Start($start)
+            if (-not $process.WaitForExit(120000)) { throw 'Local Setup installation timed out.' }
+            if ($process.ExitCode -ne 0) { throw "Local Setup exit code: $($process.ExitCode)" }
+          } finally {
+            if ($null -ne $process) {
+              if (-not $process.HasExited) {
+                $process.Kill($true)
+                $null = $process.WaitForExit(10000)
+              }
+              $process.Dispose()
+            }
+          }
+          $exe = Join-Path $target 'turkuaz-office-desktop.exe'
+          $receipt = Join-Path $target '.turkuaz-local-install.json'
+          if (-not (Test-Path -LiteralPath $exe -PathType Leaf) -or
+              -not (Test-Path -LiteralPath $receipt -PathType Leaf)) {
+            throw 'Installed payload or ownership receipt missing.'
+          }
+          $expected = (Get-FileHash -LiteralPath $raw -Algorithm SHA256).Hash
+          if ((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash -ne $expected) {
+            throw 'Installed executable differs from staged payload.'
+          }
+          Write-Host 'PASS: generated Setup installed exact Writer executable and ownership receipt.'
+          # Reuse the existing native UI acceptance against installed bytes.
+          powershell.exe -NoProfile -NonInteractive -STA -File tools/run-writer-windows-ui-smoke.ps1 -Exe $exe
+          if ($LASTEXITCODE -ne 0) { throw 'Installed Writer UI acceptance failed.' }
+          if ((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash -ne $expected) {
+            throw 'Installed executable changed during Writer acceptance.'
+          }
+          # Uninstall only the owned test payload, and prove unowned data survives.
+          $sentinel = Join-Path $target 'unowned-user-data.txt'
+          if (Test-Path -LiteralPath $sentinel) { throw 'Unexpected sentinel collision.' }
+          Set-Content -LiteralPath $sentinel -Value 'disposable Office uninstall fixture' -Encoding utf8
+          $sentinelHash = (Get-FileHash -LiteralPath $sentinel -Algorithm SHA256).Hash
+          & $cli uninstall-local --package-id com.turkuazlabs.office --target $target --confirm-uninstall YES
+          if ($LASTEXITCODE -ne 0) { throw 'Local test package uninstall failed.' }
+          if ((Test-Path -LiteralPath $exe) -or (Test-Path -LiteralPath $receipt) -or
+              -not (Test-Path -LiteralPath $sentinel -PathType Leaf) -or
+              (Get-FileHash -LiteralPath $sentinel -Algorithm SHA256).Hash -ne $sentinelHash) {
+            throw 'Uninstall ownership or retained data verification failed.'
+          }
+          Write-Host 'PASS: installed Writer round trip and owned uninstall preserve unowned data.'
+          # Never recursively remove the target; the disposable runner owns it.
 
       - name: Upload TurkuazInstaller Windows setup
         uses: actions/upload-artifact@v4
