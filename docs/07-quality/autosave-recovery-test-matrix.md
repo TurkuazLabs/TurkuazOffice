@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.33
+Version: 0.2.34
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -165,3 +165,7 @@ Bagimli Oldugu Katman: Test
 ## Buffered structural input regressions (P0.51 candidate)
 
 - Independently extend the existing WriterSessionService Enter regression suite: delay the second native split acknowledgement, append another Enter and Unicode text while it is pending, and require file-operation flush to await the same mutation. On success require exactly three splits, one text replacement, four paragraphs with the original suffix preserved, and the final logical caret offset. On rejection retain every unacknowledged buffered entry in order, keep the last acknowledged document, report an error and do not perform subsequent mutation or focus restoration. These two deterministic service cases use mocked native IPC, not a Windows GUI or a native rapid typing test. Staged on top of the unpublished P0.50c candidate; CI execution is pending and the active acceptance run is not cancelled.
+
+## Writer menu interaction regressions (P0.52 candidate)
+
+- Extend the existing jsdom WriterRibbon regression: cycle every enabled menu in both directions, require exactly one open details element, preserve that element during tr-TR to en-US locale change, and keep shortcut hints. Escape during IME composition must not close the menu; ordinary Escape from the external editor closes it without moving focus. Escape with no open menu or after ribbon disposal must not be consumed. These are component DOM tests with mocked controller, not native keyboard/IME acceptance. Staged after P0.51 while Windows run 49073891933 remains active; execution pending.

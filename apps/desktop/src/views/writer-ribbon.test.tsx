@@ -3,7 +3,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/views/writer-ribbon.test.tsx
 // # 📌 Amac: Writer klasik menu format komutlarinda editor selection ve focus geri yuklemesini sabitler
 // # 📌 Modul - FileType: Test - TSX
-// Version: 0.12.1
+// Version: 0.12.2
 // Aciklama: Bicim menusunden inline format uygulandiktan sonra kayitli Writer selection'inin yeniden aktive edildigini dogrular
 // Bagimli Oldugu Katman: View -> Controller -> Language
 
@@ -136,13 +136,14 @@ describe("WriterRibbon classic format menu", () => {
       redo: vi.fn().mockResolvedValue(undefined),
     } as never;
 
+    const language = new LanguageService("tr-TR");
     const root = document.createElement("div");
     document.body.append(root);
     dispose = render(
       () => (
         <WriterRibbon
           controller={controller}
-          language={new LanguageService("tr-TR")}
+          language={language}
           onFind={() => undefined}
         />
       ),
@@ -193,6 +194,63 @@ describe("WriterRibbon classic format menu", () => {
     expect(openMenus()).toHaveLength(0);
     expect(escape.defaultPrevented).toBe(true);
     expect(document.activeElement).toBe(summaries[1]);
+
+    // Rapidly switch across every enabled menu: only the latest one may be open.
+    for (const summary of [...summaries, ...Array.from(summaries).reverse()]) {
+      if (summary.parentElement instanceof HTMLDetailsElement && summary.parentElement.open) {
+        summary.click();
+      }
+      summary.click();
+      expect(openMenus()).toHaveLength(1);
+      expect(openMenus()[0]).toBe(summary.parentElement);
+    }
+
+    // A live locale change must not create a second menu or lose the active one.
+    const activeMenu = openMenus()[0];
+    language.setLocale("en-US");
+    expect(root.querySelectorAll("summary")[0]?.textContent).toBe("File");
+    expect(openMenus()).toHaveLength(1);
+    expect(openMenus()[0]).toBe(activeMenu);
+    expect(root.textContent).toContain("Ctrl+N");
+
+    // Escape during IME composition belongs to the composition, not the menu.
+    const composingEscape = new KeyboardEvent("keydown", {
+      key: "Escape", bubbles: true, cancelable: true, isComposing: true,
+    });
+    activeMenu!.querySelector("summary")!.dispatchEvent(composingEscape);
+    expect(composingEscape.defaultPrevented).toBe(false);
+    expect(openMenus()).toHaveLength(1);
+
+    // Closing a menu from the editor must never steal the editor's focus.
+    const externalEditor = document.createElement("textarea");
+    document.body.append(externalEditor);
+    externalEditor.focus();
+    const editorEscape = new KeyboardEvent("keydown", {
+      key: "Escape", bubbles: true, cancelable: true,
+    });
+    externalEditor.dispatchEvent(editorEscape);
+    expect(openMenus()).toHaveLength(0);
+    expect(editorEscape.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(externalEditor);
+
+    // A closed ribbon must not consume Escape at all.
+    const closedEscape = new KeyboardEvent("keydown", {
+      key: "Escape", bubbles: true, cancelable: true,
+    });
+    externalEditor.dispatchEvent(closedEscape);
+    expect(closedEscape.defaultPrevented).toBe(false);
+
+    // Unmount removes the document-level listener, even if a menu was open.
+    summaries[0]!.click();
+    expect(openMenus()).toHaveLength(1);
+    dispose?.();
+    dispose = null;
+    const afterDisposeEscape = new KeyboardEvent("keydown", {
+      key: "Escape", bubbles: true, cancelable: true,
+    });
+    externalEditor.dispatchEvent(afterDisposeEscape);
+    expect(afterDisposeEscape.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(externalEditor);
   });
 
 });
