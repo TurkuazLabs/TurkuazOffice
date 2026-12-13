@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.48
+Version: 0.2.49
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -246,3 +246,7 @@ Manual retest: use [verified test artifact](https://github.com/TurkuazLabs/Turku
 ## P0.70 - Close adapter and autosave concurrency coverage
 
 - P0.69 runs 49165851883 and 49165851932 were active during candidate preparation; do not cancel native close acceptance. P0.68 remains the verified installation baseline. Add three window adapter cases (duplicate close, approval failure, native destroy failure), eight dialog adapter cases (exact localized decision, unknown/dismissal defaults to cancel, error propagation) and one session concurrency case. Verify the close decision waits for an existing recovery snapshot, prevents new snapshot publication while pending, rejects a stale discard approval after a later revision, and resumes snapshot publication on cancellation. These are mocked adapter/service regressions, not proof of native dialog behavior. No production code or capability changes. Candidate tests have not run yet.
+
+## P0.71 - Native close script parser correction
+
+- P0.69 source 604883c: workspace 49165851932 and reachability 49165851874 PASS; Linux preview passed. Windows job 151245091986 compiled and passed native window startup and clean process exit, but the existing PowerShell syntax gate rejected the added close-dialog script before UIA execution (UnexpectedToken t, then cascading parser errors). The smart apostrophe in the single-quoted English discard label was interpreted as a string delimiter. Construct the identical U+2019 label using an explicit character expression; keep exact localized matching and the parser gate. Activate the P0.70 regression candidate with this correction only after the previous run has finished. No native dialog interaction was executed in the failed run. New CI required; no production code or capability changes.

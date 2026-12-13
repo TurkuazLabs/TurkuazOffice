@@ -1,7 +1,7 @@
 ﻿# Dosya Yolu: REPO_ROOT/tools/run-writer-windows-ui-smoke.ps1
 # Amac: Staged Windows Writer EXE uzerinde native UI Automation kabul testi.
 # Modul - FileType: Test - PowerShell
-# Version: 0.2.11
+# Version: 0.2.12
 # Aciklama: Hosted CI, izole state, native UIA ve kullanici klavye girisi; debug portu yok.
 # Bagimli Oldugu Katman: CI -> Desktop View
 
@@ -588,7 +588,7 @@ function Submit-CloseDecision($Process, [IntPtr]$WriterHandle, [ValidateSet('Sav
     $titles = @('Kaydedilmemiş Değişiklikler', 'Unsaved Changes')
     $choices = @{
         Save = @('Kaydet', 'Save')
-        Discard = @('Kaydetme', 'Don’t Save')
+        Discard = @('Kaydetme', "Don$([char]0x2019)t Save")
         Cancel = @('İptal', 'Cancel')
     }
     $target = Wait-Condition "Owned three-choice close dialog: $Decision" {
