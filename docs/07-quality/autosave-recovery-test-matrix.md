@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.46
+Version: 0.2.47
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -237,3 +237,8 @@ Manual retest: use [verified test artifact](https://github.com/TurkuazLabs/Turku
 - P0.67 preview 49160078958 failed Windows and Linux TypeScript build because the comparison test fixture omitted required sourceRevision; fixed with null (unsaved source). Workspace frontend had the same failure. Do not claim prior UI acceptance passed.
 - Main-window lifetime adapter registers one Tauri close listener at suite bootstrap; native close is prevented until approval, concurrent requests are ignored, and only approved requests destroy the main window. Scoped core:window:allow-destroy is required by the Tauri window API. Existing dialog plugin 2.7.3 supports custom yes/no/cancel message buttons; unknown/dismissed results are cancel. Writer state is checked even when navigating away from Writer. Sheet lifecycle is unchanged.
 - Flush and await the mutation queue; reject unacknowledged mounted text, document/revision change and failed save. Pause ordinary autosave while the decision is pending. Cancel preserves existing snapshots; Save uses existing TKO save path, including Save As cancellation. Explicit Don't Save clears only current document ordinary recovery copies; clear failure blocks close, and invalidated recovery acknowledgement allows a new snapshot if native close fails. Closing startup recovery review does not delete any candidate. Eight service scenarios added. Opt-in journal discard marker, unmounted failed draft ledger, OS-forced shutdown and real native close dialog acceptance remain separate. CI pending; no production release.
+
+## P0.69 - Native normal-close acceptance
+
+- P0.68 source a4c2c12: workspace 49160910964, audit 49160911024, preview 49160911025 PASS. Frontend 245/245 (36 files), typing service 41/41 and recovery panel 2/2. Windows job 151229331860 passed existing raw and installed acceptance; Setup artifact 16696805750. This does not yet prove actual three-choice native dialog interaction.
+- Extend existing Windows acceptance in a separate ordinary-runtime state root. Request native main-window close, require foreground same-process confirmation with exact localized title and all three unique enabled choices; invoke selected choice via UIA. Verify Cancel preserves exact document/revision and recovery acknowledgement; Discard exits with code zero and fresh restart opens a blank document without recovery; Save uses native Save As, exits, restarts without recovery and reopens exact saved text/revision and unchanged digest. Verify clean close exits without a prompt. Existing abrupt journal and ordinary recovery tests remain. New native dialog provider representation is unverified and may require a narrowly scoped adapter correction. No production changes; new CI pending. Manual retest of focus stripe and recovery UX remains open.

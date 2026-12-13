@@ -1,7 +1,7 @@
 ﻿# Dosya Yolu: REPO_ROOT/tools/run-writer-windows-ui-smoke.ps1
 # Amac: Staged Windows Writer EXE uzerinde native UI Automation kabul testi.
 # Modul - FileType: Test - PowerShell
-# Version: 0.2.10
+# Version: 0.2.11
 # Aciklama: Hosted CI, izole state, native UIA ve kullanici klavye girisi; debug portu yok.
 # Bagimli Oldugu Katman: CI -> Desktop View
 
@@ -581,6 +581,64 @@ function Wait-SavedPath($Process, [string]$Path) {
     }
 }
 
+# @dev-id TO-WRITER-CLOSE-001
+# Require the launched process's foreground confirmation and all three
+# exact localized choices. No positional keys or other-window clicks.
+function Submit-CloseDecision($Process, [IntPtr]$WriterHandle, [ValidateSet('Save','Discard','Cancel')][string]$Decision) {
+    $titles = @('Kaydedilmemiş Değişiklikler', 'Unsaved Changes')
+    $choices = @{
+        Save = @('Kaydet', 'Save')
+        Discard = @('Kaydetme', 'Don’t Save')
+        Cancel = @('İptal', 'Cancel')
+    }
+    $target = Wait-Condition "Owned three-choice close dialog: $Decision" {
+        $dialog = Get-FileDialog $Process $WriterHandle
+        if ($null -eq $dialog -or $titles -cnotcontains $dialog.Current.Name) { return $null }
+        $all = $dialog.FindAll([Windows.Automation.TreeScope]::Descendants,
+            [Windows.Automation.Condition]::TrueCondition)
+        $selected = $null
+        foreach ($key in $choices.Keys) {
+            $names = $choices[$key]
+            $buttons = @($all | Where-Object {
+                ($_.Current.ControlType -eq [Windows.Automation.ControlType]::Button -or
+                 $_.Current.ClassName -eq 'Button') -and $_.Current.IsEnabled -and
+                 -not $_.Current.IsOffscreen -and $names -ccontains $_.Current.Name
+            })
+            if ($buttons.Count -ne 1) { return $null }
+            if ($key -eq $Decision) { $selected = $buttons[0] }
+        }
+        return $selected
+    }
+    $dialog = Get-FileDialog $Process $WriterHandle
+    if ($null -eq $dialog -or $titles -cnotcontains $dialog.Current.Name) {
+        throw 'Close dialog identity changed.'
+    }
+    $pattern = $null
+    if (-not $target.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
+        throw 'Native close decision does not expose InvokePattern.'
+    }
+    ([Windows.Automation.InvokePattern]$pattern).Invoke()
+    Write-Host "PASS: owned three-choice native close dialog selected $Decision."
+}
+
+function Request-WriterClose($Process) {
+    $Process.Refresh()
+    $handle = $Process.MainWindowHandle
+    if ($Process.HasExited -or $handle -eq [IntPtr]::Zero -or
+        $Process.MainWindowTitle -ne 'Turkuaz Office Writer') {
+        throw 'Writer close target is not the launched main window.'
+    }
+    if (-not $Process.CloseMainWindow()) { throw 'Native close request failed.' }
+    return $handle
+}
+
+function Wait-GracefulWriterExit($Process) {
+    if (-not $Process.WaitForExit(15000) -or $Process.ExitCode -ne 0) {
+        throw 'Approved Writer close did not exit successfully.'
+    }
+    $Process.Dispose()
+}
+
 function Stop-Writer($Process) {
     if ($null -eq $Process) { return }
     $Process.Refresh()
@@ -669,8 +727,64 @@ try {
         throw 'Ordinary typing persistence integrity failed.'
     }
     Write-Host 'PASS: default autosave, repeated words, middle edit and persisted TKO integrity.'
-    Stop-Writer $process
+    $null = Request-WriterClose $process
+    Wait-GracefulWriterExit $process
     $process = $null
+
+    # Separate ordinary-runtime root: discard must remove only this test
+    # document's recovery, and Cancel must keep both text and recovery.
+    $closeRoot = Join-Path $root 'ordinary-close'
+    New-Item -ItemType Directory -Path $closeRoot | Out-Null
+    $process = Start-Writer 'webview' -StateRoot $closeRoot -WithoutJournal
+    $blankClose = Wait-Document $process @('') -1 'Close fixture blank'
+    Focus-Editor $process 0
+    Send-WriterKeys $process 'close fixture'
+    $closeRevision = Wait-Document $process @('close fixture') $blankClose 'Close fixture typed'
+    $closeRevision = Wait-OrdinarySnapshot $process @('close fixture') $closeRevision 'Close fixture snapshot acknowledged'
+    $writerHandle = Request-WriterClose $process
+    Submit-CloseDecision $process $writerHandle 'Cancel'
+    $afterCancel = Wait-Document $process @('close fixture') ($closeRevision - 1) 'Cancel preserves exact text'
+    if ($afterCancel -ne $closeRevision) { throw 'Cancel changed the document revision.' }
+    $null = Wait-OrdinarySnapshot $process @('close fixture') $closeRevision 'Cancel preserves recovery acknowledgement'
+    $writerHandle = Request-WriterClose $process
+    Submit-CloseDecision $process $writerHandle 'Discard'
+    Wait-GracefulWriterExit $process
+    $process = $null
+    $process = Start-Writer 'webview-restart' -StateRoot $closeRoot -WithoutJournal
+    $blankAfterDiscard = Wait-Document $process @('') -1 'Restart after discard is blank'
+    if ($blankAfterDiscard -ne 0 -or @(Get-RecoveryButtons $process $recoverNames).Count -ne 0) {
+        throw 'Discarded document still offered for recovery.'
+    }
+    Focus-Editor $process 0
+    Send-WriterKeys $process 'save on close'
+    $saveCloseRevision = Wait-Document $process @('save on close') $blankAfterDiscard 'Save-close fixture typed'
+    $saveCloseRevision = Wait-OrdinarySnapshot $process @('save on close') $saveCloseRevision 'Save-close snapshot acknowledged'
+    $closeSavePath = Join-Path $closeRoot 'close-save.tko'
+    $writerHandle = Request-WriterClose $process
+    Submit-CloseDecision $process $writerHandle 'Save'
+    Submit-FileDialog $process $writerHandle $closeSavePath 'Save'
+    Wait-GracefulWriterExit $process
+    $process = $null
+    if (-not (Test-Path -LiteralPath $closeSavePath -PathType Leaf) -or
+        (Get-Item -LiteralPath $closeSavePath).Length -eq 0) { throw 'Save-close file missing.' }
+    $closeHash = (Get-FileHash -LiteralPath $closeSavePath -Algorithm SHA256).Hash
+    $process = Start-Writer 'webview-saved' -StateRoot $closeRoot -WithoutJournal
+    $blankAfterSave = Wait-Document $process @('') -1 'Restart after save-close is blank'
+    if ($blankAfterSave -ne 0) { throw 'Unexpected startup revision.' }
+    Focus-Editor $process 0
+    $writerHandle = $process.MainWindowHandle
+    Send-WriterKeys $process '^o'
+    Submit-FileDialog $process $writerHandle $closeSavePath 'Open'
+    $openedClose = Wait-Document $process @('save on close') ($saveCloseRevision - 1) 'Save-close document reopened exactly'
+    Wait-SavedPath $process $closeSavePath
+    if ($openedClose -ne $saveCloseRevision -or
+        (Get-FileHash -LiteralPath $closeSavePath -Algorithm SHA256).Hash -ne $closeHash) {
+        throw 'Save-close document integrity failed.'
+    }
+    $null = Request-WriterClose $process
+    Wait-GracefulWriterExit $process
+    $process = $null
+    Write-Host 'PASS: normal close Cancel, Discard, Save, restart and exact TKO integrity.'
 
     $process = Start-Writer 'webview-first'
     $initial = Wait-Document $process @('') -1 'Blank Writer UIA editor'
