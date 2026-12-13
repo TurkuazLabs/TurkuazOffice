@@ -3,7 +3,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/views/writer-paragraph.test.tsx
 // # 📌 Amac: Writer Enter focus gecisinde stale blur commit tekrarini engeller
 // # 📌 Modul - FileType: Test - TSX
-// Version: 0.2.5
+// Version: 0.2.6
 // Aciklama: Enter ile split basladiginda eski contenteditable paragraf blur olsa bile ikinci kez commit edilmedigini dogrular
 // Bagimli Oldugu Katman: View -> Controller
 
@@ -12,6 +12,8 @@ import { render } from "solid-js/web";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { LanguageService } from "../language/language-service";
+import { DomSelectionTool } from "../tools/dom-selection.tool";
+import { TextOffsetTool } from "../tools/text-offset.tool";
 import type { WriterParagraphView, WriterPendingSplitInput } from "./writer-types";
 import { WriterParagraphEditor } from "./writer-paragraph";
 
@@ -205,6 +207,65 @@ describe("WriterParagraphEditor keyboard navigation", () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(root.querySelector("textarea")?.value).toBe("kalan");
+  });
+
+  it("removes browser-owned sibling text on acknowledgement without duplicating words or moving the caret", async () => {
+    const initial = { ...PARAGRAPH, plainText: "", runs: [{ ...PARAGRAPH.runs[0]!, text: "" }] };
+    const [paragraph, setParagraph] = createSignal<WriterParagraphView>(initial);
+    const tool = new DomSelectionTool(new TextOffsetTool());
+    let selection: ReturnType<DomSelectionTool["readParagraphSelection"]> = null;
+    const commitParagraphFromEditor = vi.fn().mockResolvedValue(undefined);
+    const controller = {
+      registerRecoveryDraftFlusher: vi.fn().mockReturnValue(() => undefined),
+      captureSelection: vi.fn((id: string, editor: HTMLElement) => {
+        selection = tool.readParagraphSelection(editor, id);
+        return selection;
+      }),
+      restoreSelection: vi.fn((_id: string, editor: HTMLElement) =>
+        selection !== null && tool.restoreParagraphSelection(editor, selection)),
+      clearTypingStyle: vi.fn(),
+      commitParagraphFromEditor,
+    } as never;
+    const root = document.createElement("div");
+    document.body.append(root);
+    dispose = render(() => (
+      <WriterParagraphEditor paragraph={paragraph()} controller={controller}
+        language={new LanguageService("tr-TR")} canMergeWithPrevious={false}
+        readOnly={false} renderScale={1} fontResolutions={[]} />
+    ), root);
+    const editor = root.querySelector<HTMLDivElement>(".writer-paragraph")!;
+    editor.focus();
+    // A browser may create a text node beside the empty styled span instead
+    // of modifying its existing child. This node is not owned by Solid.
+    const browserText = document.createTextNode("burak");
+    editor.append(browserText);
+    window.getSelection()!.collapse(browserText, browserText.length);
+    editor.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: "k" }));
+    const accepted = { ...initial, plainText: "burak", runs: [{ ...initial.runs[0]!, text: "burak" }] };
+    setParagraph(accepted);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(editor.textContent).toBe("burak");
+    expect(editor.childNodes).toHaveLength(1);
+    expect(browserText.parentNode).toBeNull();
+    expect(tool.readParagraphSelection(editor, "p1")).toEqual({ paragraphId: "p1", startOffset: 5, endOffset: 5 });
+    // A second native insertion outside the styled run survives a stale
+    // acknowledgement and is canonicalized only when the new text arrives.
+    const suffix = document.createTextNode(" test");
+    editor.append(suffix);
+    window.getSelection()!.collapse(suffix, suffix.length);
+    editor.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: "t" }));
+    setParagraph({ ...accepted, runs: [...accepted.runs] });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(editor.textContent).toBe("burak test");
+    expect(suffix.parentNode).toBe(editor);
+    setParagraph({ ...accepted, plainText: "burak test", runs: [{ ...accepted.runs[0]!, text: "burak test" }] });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(editor.textContent).toBe("burak test");
+    expect(editor.childNodes).toHaveLength(1);
+    expect(tool.readParagraphSelection(editor, "p1")).toEqual({ paragraphId: "p1", startOffset: 10, endOffset: 10 });
   });
 
   it("accepts undo and redo snapshots in an unchanged focused editor", async () => {

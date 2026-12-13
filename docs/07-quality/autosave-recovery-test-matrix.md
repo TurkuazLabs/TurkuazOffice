@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.38
+Version: 0.2.39
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -186,3 +186,7 @@ Bagimli Oldugu Katman: Test
 ## Native ribbon menu exclusivity (P0.58 candidate)
 
 - Baseline run 49078945145 / job 150969322673 passed the complete staged EXE recovery, Save/New/Open and unchanged TKO SHA256 sequence; the Installer artifact was produced. Extend the existing native acceptance entrypoint after the verified document round trip. Locate the four existing writer-menu UIA groups and localized summary buttons, activate each through foreground-checked keyboard Enter, require exactly one group with visible command buttons after each switch, then Escape closes it and retains Format summary focus. Toggle File open/closed, verify the same exact document and revision and unchanged saved digest. No command execution, DOM injection, alternate entrypoint or production code changes. UIA popup representation and keyboard focus require actual runner verification. This candidate is staged while installed acceptance run 49108735652 is active; do not cancel that run. The shared acceptance script is reused for staged and installed EXE.
+
+## Browser-owned DOM text duplication (P0.60)
+
+- User's 2026-12-13 installed Writer screenshot shows duplicate-looking words (burakburak, testtestte), five paragraphs, revision 14. Real user acceptance failed despite earlier paste-based CI success. Exact trigger not yet reproduced on Windows. Code inspection identifies competing ownership of contenteditable children: the browser may insert text outside Solid-managed spans; replacing only known runs can leave those nodes alongside canonical text. Eliminate framework child reconciliation inside the editor. Build canonical styled spans in a detached fragment and replace all children only at the existing accepted snapshot boundary; preserve newer active drafts and capture current logical selection before replacing acknowledged text. Existing paragraph identity, split buffering, IME guard, history and persistence paths are retained. Add deterministic DOM regression with browser-created sibling text, stale and current acknowledgement, exact run count and logical caret. Add real native keyboard acceptance (no clipboard) in a fresh ordinary runtime with preview journal disabled: type burak once, append a word without resetting caret, rapid Enter plus typing, then exact paragraphs/revision after settling. Reuse this entrypoint for the installed EXE. These new tests and the hypothesis still require execution; do not label the reported defect resolved before actual validation. No production release; prefer this data integrity fix over ongoing menu acceptance.

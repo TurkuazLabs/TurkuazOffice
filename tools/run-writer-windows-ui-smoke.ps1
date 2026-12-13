@@ -1,7 +1,7 @@
 ﻿# Dosya Yolu: REPO_ROOT/tools/run-writer-windows-ui-smoke.ps1
 # Amac: Staged Windows Writer EXE uzerinde native UI Automation kabul testi.
 # Modul - FileType: Test - PowerShell
-# Version: 0.2.6
+# Version: 0.2.7
 # Aciklama: Hosted CI, izole state, native UIA ve kullanici klavye girisi; debug portu yok.
 # Bagimli Oldugu Katman: CI -> Desktop View
 
@@ -141,15 +141,19 @@ function Wait-Condition([string]$Label, [scriptblock]$Check) {
     throw "$Label timed out. Last transient error: $last"
 }
 
-function Start-Writer([string]$Profile) {
+function Start-Writer([string]$Profile, [string]$StateRoot = $root, [switch]$WithoutJournal) {
     $start = New-Object System.Diagnostics.ProcessStartInfo
     $start.FileName = $Exe
     $start.Arguments = '--module=writer'
-    $start.WorkingDirectory = $root
+    $start.WorkingDirectory = $StateRoot
     $start.UseShellExecute = $false
-    $start.EnvironmentVariables['LOCALAPPDATA'] = $root
-    $start.EnvironmentVariables['WEBVIEW2_USER_DATA_FOLDER'] = Join-Path $root $Profile
-    $start.EnvironmentVariables['TURKUAZ_OFFICE_RECOVERY_JOURNAL'] = '1'
+    $start.EnvironmentVariables['LOCALAPPDATA'] = $StateRoot
+    $start.EnvironmentVariables['WEBVIEW2_USER_DATA_FOLDER'] = Join-Path $StateRoot $Profile
+    if ($WithoutJournal) {
+        $start.EnvironmentVariables.Remove('TURKUAZ_OFFICE_RECOVERY_JOURNAL')
+    } else {
+        $start.EnvironmentVariables['TURKUAZ_OFFICE_RECOVERY_JOURNAL'] = '1'
+    }
     # Enable renderer accessibility, not a remote debugging listener.
     $start.EnvironmentVariables['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS'] = '--force-renderer-accessibility'
     return [Diagnostics.Process]::Start($start)
@@ -542,6 +546,30 @@ function Stop-Writer($Process) {
 $process = $null
 try {
     Test-RevisionText
+
+    # Real ordinary keyboard input, not clipboard insertion. Exercise the
+    # default non-preview runtime in its own state and profile first.
+    $typingRoot = Join-Path $root 'ordinary-keyboard'
+    New-Item -ItemType Directory -Path $typingRoot | Out-Null
+    $process = Start-Writer 'webview' -StateRoot $typingRoot -WithoutJournal
+    $initialTyping = Wait-Document $process @('') -1 'Ordinary typing blank document'
+    if ($initialTyping -ne 0) { throw 'Ordinary typing document is not new.' }
+    Focus-Editor $process 0
+    Send-WriterKeys $process 'burak'
+    $word = Wait-Document $process @('burak') $initialTyping 'Typed burak once'
+    # Do not refocus, reposition the caret or select all between words.
+    # This must detect any caret reset or duplicate native text nodes.
+    Send-WriterKeys $process ' test'
+    $sentence = Wait-Document $process @('burak test') $word 'Typed second word once'
+    Send-WriterKeys $process '{ENTER}burak{ENTER}test'
+    $typedLines = Wait-Document $process @('burak test', 'burak', 'test') $sentence 'Fast Enter and ordinary typing'
+    Start-Sleep -Milliseconds 750
+    $settled = Wait-Document $process @('burak test', 'burak', 'test') ($typedLines - 1) 'Typing settled without duplicate text'
+    if ($settled -ne $typedLines) { throw 'Unexpected revision after typing settled.' }
+    Write-Host 'PASS: ordinary keyboard words, caret continuity, rapid Enter and no duplicate text.'
+    Stop-Writer $process
+    $process = $null
+
     $process = Start-Writer 'webview-first'
     $initial = Wait-Document $process @('') -1 'Blank Writer UIA editor'
     if ($initial -ne 0) { throw "Unexpected initial revision: $initial" }

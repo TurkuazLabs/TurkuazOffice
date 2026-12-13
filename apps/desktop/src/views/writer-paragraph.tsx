@@ -1,11 +1,11 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/views/writer-paragraph.tsx
 // # 📌 Amac: Writer paragraph runlarini IME-aware contenteditable rich-text yuzeyinde render eder
 // # 📌 Modul - FileType: View - TSX
-// # Version: 0.2.6
+// # Version: 0.2.7
 // # Aciklama: Typography, paragraph alignment, clipboard, DOM input ve selection eventlerini Controller'a aktarir
 // Bagimli Oldugu Katman: View -> Controller -> Language
 
-import { createEffect, createSignal, Index, onCleanup, onMount, Show, type Accessor } from "solid-js";
+import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js";
 
 import { WRITER_PARAGRAPH_MARKER_VALUE } from "../config/dom-contract";
 import { CARET_NAVIGATION_KEYS, KEYBOARD_KEYS } from "../config/keyboard";
@@ -28,11 +28,8 @@ interface WriterParagraphProps {
 
 export function WriterParagraphEditor(props: WriterParagraphProps) {
   const [isComposing, setIsComposing] = createSignal(false);
-  const [renderedRuns, setRenderedRuns] = createSignal<readonly WriterRunView[]>(
-    props.paragraph.runs,
-  );
-  let renderedParagraphId = props.paragraph.id;
-  let acknowledgedText = props.paragraph.plainText;
+  let renderedParagraphId: string | undefined;
+  let acknowledgedText = "";
   let editor!: HTMLDivElement;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let typingGroup: string | undefined;
@@ -45,11 +42,37 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
   let renderGeneration = 0;
   let disposed = false;
 
+  // The browser can insert, split or remove text nodes in contenteditable.
+  // Solid must not reconcile children that the browser has independently
+  // mutated. Replace the whole accepted run tree, including untracked nodes.
+  const renderRuns = (
+    runs: readonly WriterRunView[],
+    scale: number,
+    resolutions: readonly WriterResolvedFontView[],
+  ) => {
+    const fragment = document.createDocumentFragment();
+    for (const run of runs) {
+      const span = document.createElement("span");
+      const resolution = resolutions.find((item) => item.requestedFamily === run.style.fontFamily);
+      span.dataset.writerRunId = run.id;
+      span.classList.toggle("writer-run--bold", run.style.bold);
+      span.classList.toggle("writer-run--italic", run.style.italic);
+      span.classList.toggle("writer-run--underline", run.style.underline);
+      span.style.fontFamily = resolution?.cssStack ?? run.style.fontFamily;
+      span.style.fontSize = `${(run.style.fontSizeHalfPoints / 2) * scale}pt`;
+      span.textContent = run.text;
+      fragment.append(span);
+    }
+    editor.replaceChildren(fragment);
+  };
+
   createEffect(() => {
     const nextParagraphId = props.paragraph.id;
     const nextRuns = props.paragraph.runs;
     const nextText = props.paragraph.plainText;
     props.paragraph.style.alignment;
+    const scale = props.renderScale;
+    const resolutions = props.fontResolutions;
     const generation = ++renderGeneration;
     const authoritativeSplit = splitPending;
 
@@ -58,7 +81,7 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
       acknowledgedText = nextText;
       typingGroup = undefined;
       clearPendingCommit();
-      setRenderedRuns([...nextRuns]);
+      renderRuns(nextRuns, scale, resolutions);
       return;
     }
 
@@ -83,7 +106,11 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
           typingGroup = undefined;
           clearPendingCommit();
         }
-        setRenderedRuns([...nextRuns]);
+        if (editorIsActive && !authoritativeSplit && liveText === nextText) {
+          // Preserve the current logical caret before removing browser nodes.
+          captureSelection();
+        }
+        renderRuns(nextRuns, scale, resolutions);
         if (editorIsActive && !authoritativeSplit) {
           props.controller.restoreSelection(props.paragraph.id, editor);
         }
@@ -224,16 +251,6 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
     }
   };
 
-  const runStyle = (run: WriterRunView) => {
-    const resolution = props.fontResolutions.find(
-      (item) => item.requestedFamily === run.style.fontFamily,
-    );
-    return {
-      "font-family": resolution?.cssStack ?? run.style.fontFamily,
-      "font-size": `${(run.style.fontSizeHalfPoints / 2) * props.renderScale}pt`,
-    };
-  };
-
   return (
     <>
     <div
@@ -346,25 +363,6 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
         }
       }}
     >
-      <Show when={renderedRuns()} keyed>
-        {(runs) => (
-          <Index each={runs}>
-            {(run: Accessor<WriterRunView>) => (
-          <span
-            data-writer-run-id={run().id}
-            classList={{
-              "writer-run--bold": run().style.bold,
-              "writer-run--italic": run().style.italic,
-              "writer-run--underline": run().style.underline,
-            }}
-            style={runStyle(run())}
-          >
-            {run().text}
-          </span>
-            )}
-          </Index>
-        )}
-      </Show>
     </div>
     <Show when={hasUnappliedInput()}>
       <div role="alert">
