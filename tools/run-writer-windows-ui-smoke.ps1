@@ -1,7 +1,7 @@
 ﻿# Dosya Yolu: REPO_ROOT/tools/run-writer-windows-ui-smoke.ps1
 # Amac: Staged Windows Writer EXE uzerinde native UI Automation kabul testi.
 # Modul - FileType: Test - PowerShell
-# Version: 0.2.3
+# Version: 0.2.4
 # Aciklama: Hosted CI, izole state, native UIA ve kullanici klavye girisi; debug portu yok.
 # Bagimli Oldugu Katman: CI -> Desktop View
 
@@ -15,6 +15,7 @@ Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 using System.Collections.Generic;
+using System.Text;
 public static class WriterSmokeWindow {
     private delegate bool EnumProc(IntPtr hwnd, IntPtr param);
     [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr hwnd, EnumProc callback, IntPtr param);
@@ -30,6 +31,86 @@ public static class WriterSmokeWindow {
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hwnd, StringBuilder name, int size);
+    [DllImport("user32.dll")] private static extern int GetDlgCtrlID(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern bool IsChild(IntPtr parent, IntPtr child);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern bool IsWindowEnabled(IntPtr hwnd);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint message, UIntPtr wParam,
+        string lParam, uint flags, uint timeout, out UIntPtr result);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr SendMessageTimeout(IntPtr hwnd, uint message, UIntPtr wParam,
+        StringBuilder lParam, uint flags, uint timeout, out UIntPtr result);
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool PostMessage(IntPtr hwnd, uint message, UIntPtr wParam, IntPtr lParam);
+
+    private const int FileNameId = 1001;
+    private const int ConfirmId = 1;
+    private const uint WmSetText = 0x000C;
+    private const uint WmGetText = 0x000D;
+    private const uint BmClick = 0x00F5;
+    private const uint AbortIfHung = 0x0002;
+    private const uint MessageTimeoutMs = 3000;
+    private const int MaxPathChars = 32768;
+
+    private static string ClassName(IntPtr hwnd) {
+        var name = new StringBuilder(256);
+        GetClassName(hwnd, name, name.Capacity);
+        return name.ToString();
+    }
+    private static bool IsOwnedDialog(IntPtr dialog, uint pid) {
+        uint owner;
+        GetWindowThreadProcessId(dialog, out owner);
+        return dialog != IntPtr.Zero && dialog == GetForegroundWindow() &&
+            owner == pid && ClassName(dialog) == "#32770";
+    }
+    private static bool MatchesControl(IntPtr dialog, IntPtr control, uint pid, string className, int id) {
+        uint owner;
+        GetWindowThreadProcessId(control, out owner);
+        return owner == pid && IsChild(dialog, control) && IsWindowVisible(control) &&
+            IsWindowEnabled(control) && GetDlgCtrlID(control) == id && ClassName(control) == className;
+    }
+    private static IntPtr FindControl(IntPtr dialog, uint pid, string className, int id) {
+        if (!IsOwnedDialog(dialog, pid)) return IntPtr.Zero;
+        var matches = new List<IntPtr>();
+        EnumChildWindows(dialog, (hwnd, param) => {
+            if (MatchesControl(dialog, hwnd, pid, className, id)) matches.Add(hwnd);
+            return matches.Count < 2;
+        }, IntPtr.Zero);
+        return matches.Count == 1 ? matches[0] : IntPtr.Zero;
+    }
+    public static IntPtr FileNameControl(IntPtr dialog, uint pid) {
+        return FindControl(dialog, pid, "Edit", FileNameId);
+    }
+    public static IntPtr ConfirmControl(IntPtr dialog, uint pid) {
+        return FindControl(dialog, pid, "Button", ConfirmId);
+    }
+    public static void SetFileName(IntPtr dialog, uint pid, IntPtr control, string path) {
+        if (!IsOwnedDialog(dialog, pid) || FileNameControl(dialog, pid) != control ||
+            control == IntPtr.Zero || String.IsNullOrEmpty(path) || path.Length >= MaxPathChars) {
+            throw new InvalidOperationException("File name control identity changed.");
+        }
+        UIntPtr result;
+        if (SendMessageTimeout(control, WmSetText, UIntPtr.Zero, path,
+            AbortIfHung, MessageTimeoutMs, out result) == IntPtr.Zero || result == UIntPtr.Zero) {
+            throw new InvalidOperationException("Native file name write failed.");
+        }
+        var text = new StringBuilder(MaxPathChars);
+        if (SendMessageTimeout(control, WmGetText, new UIntPtr((uint)text.Capacity), text,
+            AbortIfHung, MessageTimeoutMs, out result) == IntPtr.Zero ||
+            !String.Equals(text.ToString(), path, StringComparison.Ordinal)) {
+            throw new InvalidOperationException("Native file name readback differs.");
+        }
+    }
+    public static void ConfirmFileDialog(IntPtr dialog, uint pid, IntPtr control) {
+        if (!IsOwnedDialog(dialog, pid) || ConfirmControl(dialog, pid) != control || control == IntPtr.Zero) {
+            throw new InvalidOperationException("Native confirmation control identity changed.");
+        }
+        if (!PostMessage(control, BmClick, UIntPtr.Zero, IntPtr.Zero)) {
+            throw new InvalidOperationException("Native confirmation click failed.");
+        }
+    }
 }
 '@
 
@@ -315,30 +396,26 @@ function Get-FileDialog($Process, [IntPtr]$WriterHandle) {
 
 function Submit-FileDialog($Process, [IntPtr]$WriterHandle, [string]$Path, [string[]]$ButtonNames) {
     $dialog = Wait-Condition 'Owned native file dialog' { Get-FileDialog $Process $WriterHandle }
-    $editCondition = [Windows.Automation.PropertyCondition]::new(
-        [Windows.Automation.AutomationElement]::ControlTypeProperty,
-        [Windows.Automation.ControlType]::Edit)
-    $fileName = Wait-Condition 'Native file name input' {
-        $matches = @($dialog.FindAll([Windows.Automation.TreeScope]::Descendants, $editCondition) |
-            Where-Object {
-                $_.Current.IsEnabled -and
-                ($_.Current.AutomationId -eq '1001' -or
-                    @('File name:', 'File name', 'Dosya adı:', 'Dosya adı') -ccontains $_.Current.Name)
-            })
-        if ($matches.Count -ne 1) { return $null }
-        return $matches[0]
+    $handle = [WriterSmokeWindow]::GetForegroundWindow()
+    $pidValue = [uint32]$Process.Id
+    # Actual runner UIA exposes Edit/1001 and Button/1 as Pane, not
+    # Edit/Button. Match their native HWND class and ID, never address-bar
+    # ToolbarWindow32/1001 or a shell list property.
+    $fileName = Wait-Condition 'Owned native file name Edit/1001' {
+        $control = [WriterSmokeWindow]::FileNameControl($handle, $pidValue)
+        if ($control -eq [IntPtr]::Zero) { return $null }
+        return $control
     }
-    $value = [Windows.Automation.ValuePattern]$fileName.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
-    $value.SetValue($Path)
-    if ($value.Current.Value -cne $Path) { throw 'Native file name value was not accepted.' }
-    $button = Wait-Condition 'Native file dialog confirmation' {
-        $matches = @(Get-Elements $dialog $ButtonNames ([Windows.Automation.ControlType]::Button) |
-            Where-Object { $_.Current.IsEnabled -and $_.Current.AutomationId -eq '1' })
-        if ($matches.Count -ne 1) { return $null }
-        return $matches[0]
+    [WriterSmokeWindow]::SetFileName($handle, $pidValue, $fileName, $Path)
+    $button = Wait-Condition 'Owned native confirmation Button/1' {
+        $control = [WriterSmokeWindow]::ConfirmControl($handle, $pidValue)
+        if ($control -eq [IntPtr]::Zero) { return $null }
+        $element = [Windows.Automation.AutomationElement]::FromHandle($control)
+        if ($ButtonNames -cnotcontains $element.Current.Name) { return $null }
+        return $control
     }
-    $pattern = [Windows.Automation.InvokePattern]$button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern)
-    $pattern.Invoke()
+    [WriterSmokeWindow]::ConfirmFileDialog($handle, $pidValue, $button)
+    Write-Host 'PASS: native file name readback and owned confirmation click.'
 }
 
 function Wait-SavedPath($Process, [string]$Path) {

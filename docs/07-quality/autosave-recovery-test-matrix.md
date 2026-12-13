@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.34
+Version: 0.2.35
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -169,3 +169,8 @@ Bagimli Oldugu Katman: Test
 ## Writer menu interaction regressions (P0.52 candidate)
 
 - Extend the existing jsdom WriterRibbon regression: cycle every enabled menu in both directions, require exactly one open details element, preserve that element during tr-TR to en-US locale change, and keep shortcut hints. Escape during IME composition must not close the menu; ordinary Escape from the external editor closes it without moving focus. Escape with no open menu or after ribbon disposal must not be consumed. These are component DOM tests with mocked controller, not native keyboard/IME acceptance. Staged after P0.51 while Windows run 49073891933 remains active; execution pending.
+
+## Native file dialog provider mismatch (P0.54)
+
+- Run 49074895736 / job 150956552124: all nine revision parser cases passed, blank editor revision 0, Unicode paste revision 1, Enter revision 2, second paragraph revision 3, undo revision 4, redo and recovered exact paragraphs revision 5. The actual Save As dialog opened but UIA exposed its native Edit/1001 and Button/1 as Pane, so the previous type-filtered reader timed out. Workspace CI run 49074895713 passed all six jobs, including 226 frontend tests (Enter suite 8, ribbon suite 2). P0.51 and P0.52 component/service regressions are verified; Save/New/Open remains incomplete.
+- Keep UIA for the Writer editor and recovery buttons. For the native file dialog only, select a unique enabled visible child HWND matching exact class and ID: Edit/1001 and Button/1. Revalidate the foreground #32770 dialog, process ownership and child identity before each action; reject unrelated ToolbarWindow32/1001 and other controls. Use bounded WM_SETTEXT/WM_GETTEXT and exact Unicode path readback, then post BM_CLICK to the verified confirmation control. Success still requires the subsequent disk, statusbar, blank-document, reopen and SHA256 checks. No global keyboard fallback, security policy changes, new dependencies or production IPC. Updated native dialog behavior requires actual runner execution; installed-payload acceptance remains pending.
