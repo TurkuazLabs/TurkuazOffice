@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/services/writer-session-typing.service.test.ts
 // # 📌 Amac: Writer canli yazim sirasinda canonical revision ve dirty durumunu dogrular
 // # 📌 Modul - FileType: Test - TypeScript
-// Version: 0.2.16
+// Version: 0.2.17
 // Aciklama: Her basarili native commit kaydedilir; sonraki hata dirty durumunu silmez
 // Bagimli Oldugu Katman: Service -> Repo -> Tool
 
@@ -1092,6 +1092,67 @@ describe("WriterSessionService recovery coverage for mounted drafts", () => {
     expect(createRecoverySnapshot).toHaveBeenCalledTimes(2);
     expect(repository.recoveryRevision()).toBe(2);
     expect(repository.recoveryErrorCode()).toBeNull();
+    unregister();
+  });
+});
+
+describe("WriterSessionService save dialog revalidation", () => {
+  it.each([
+    ["saveDocument", "different-document"], ["saveDocumentAs", "different-document"],
+    ["saveDocument", "unacknowledged-draft"], ["saveDocumentAs", "unacknowledged-draft"],
+    ["saveDocument", "acknowledged-edit"], ["saveDocumentAs", "acknowledged-edit"],
+  ] as const)("revalidates %s after %s while Save As is open", async (command, change) => {
+    const repository = new WriterSessionRepository();
+    repository.setNewDocument(document(0, "a"));
+    const original = document(1, "ab");
+    repository.setDocument(original);
+    const later = document(2, "abç🙂");
+    const replacement = { ...document(0, "different"), id: "replacement-document" };
+    const editor = { dataset: { writerParagraphId: "p1" } } as unknown as HTMLElement;
+    let liveText = "ab";
+    let choosePath!: (path: string) => void;
+    const pendingPath = new Promise<string>((resolve) => { choosePath = resolve; });
+    const saveTko = vi.fn().mockReturnValue(pendingPath);
+    const saveDocument = vi.fn().mockResolvedValue({ document: later, path: "fixture.tko" });
+    const service = new WriterSessionService(
+      repository, { saveDocument,
+        getFileSession: vi.fn().mockResolvedValue(null), recordRecentFile: vi.fn().mockResolvedValue([]) } as never,
+      new TextOffsetTool(),
+      { activeWriterParagraph: vi.fn().mockReturnValue(null),
+        plainText: vi.fn(() => liveText) } as never,
+      { saveTko } as never, {} as never, {} as never,
+      { pageLayout: vi.fn().mockReturnValue(null), resolveDocumentFonts: vi.fn().mockReturnValue([]) } as never,
+      { text: vi.fn((key: string) => key) } as never,
+    );
+    const unregister = service.registerRecoveryDraftFlusher(editor, () => null);
+    const save = service[command]();
+    await vi.waitFor(() => expect(saveTko).toHaveBeenCalledTimes(1));
+    if (change === "different-document") {
+      repository.setNewDocument(replacement);
+      liveText = replacement.plainText;
+    } else {
+      liveText = later.plainText;
+      if (change === "acknowledged-edit") {
+        repository.setDocument(later);
+      }
+    }
+    choosePath("fixture.tko");
+    await save;
+
+    if (change === "acknowledged-edit") {
+      expect(saveDocument).toHaveBeenCalledExactlyOnceWith(original.id, "fixture.tko");
+      expect(repository.document()).toEqual(later);
+      expect(repository.dirty()).toBe(false);
+    } else {
+      expect(saveDocument).not.toHaveBeenCalled();
+      expect(repository.filePath()).toBeNull();
+      expect(repository.document()).toBe(change === "different-document" ? replacement : original);
+      expect(repository.dirty()).toBe(change === "unacknowledged-draft");
+      if (change === "unacknowledged-draft") {
+        expect(repository.status()).toBe("error");
+        expect(liveText).toBe(later.plainText);
+      }
+    }
     unregister();
   });
 });

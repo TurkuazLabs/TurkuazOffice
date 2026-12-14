@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.57
+Version: 0.2.58
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -290,3 +290,13 @@ Manual retest: use [verified test artifact](https://github.com/TurkuazLabs/Turku
 
 - P0.78 workspace 49222948476 and audit 49222948462 PASS; frontend 268/268 and typing 52/52. Preview 49222948519 attempt 1 passed ordinary crash recovery, normal close Cancel/Discard/Save, Save As cancellation and exact TKO round trip; Undo reached revision 4, Redo timed out with ready status and revision 4. Root cause not established. Attempt 2 Windows job 151500442471 built successfully but timed out before finding the first native Writer window; no history interaction ran in that attempt. Linux passed. Do not conflate these failures or mark either acceptance passed.
 - Keep production source identical to P0.78 for isolation; P0.79 candidate 414ae84 remains staged, not included. Extend initial startup readiness to bounded 120 seconds with process/window/title/journal-root observations on change, require all original conditions and clean exit. After Undo require exact expected text, revision, foreground and UIA focused-element identity for a continuous 600 ms before sending Ctrl+Y once. No retry of history input, no bypass or weakened revision assertions. If focus identity cannot be established, fail at the explicit readiness boundary instead of mislabeling a missing input as a Redo failure. New Windows CI required; neither a runner-only nor a production-only cause is yet proven.
+
+## P0.79 - Revalidate Save and Save As after native dialog
+
+- P0.78 frontend job 151428567033 passed 268/268 (38 files), typing service 52/52. All six P0.75-P0.77 additions passed. Preview 49222948519 and workspace 49222948476 remain active at review time; audit 49222948462 passed.
+- Both Save and Save As formerly checked the document before opening a native path dialog, then invoked persistence without rechecking inside the mutation queue. Share a single persistence boundary, TO-WRITER-SAVE-001, that checks the original document ID and unacknowledged active/mounted text before the native write. Same-document acknowledged edits can still be saved at the newest revision. A different document or unacknowledged draft blocks persistence and never marks that revision saved. Six tests cover both commands with document replacement, unacknowledged draft and acknowledged newer revision during the dialog. No changes to native storage, file format or export/open workflows. Candidate pending CI; preserve active package acceptance.
+
+## P0.82 - Verified native baseline and save dialog activation
+
+- P0.81 source 566ea01: workspace 49268989749, audit 49268989968 and community preview 49268989828 all PASS. Windows job 151582046269 observed initial window title Turkuaz Office, then the Writer title and isolated journal root within the original timeout. Both raw and installed Windows tests passed normal close and exact TKO integrity; Undo reached revision 4, exact focused history readiness passed and Redo reached revision 5. The prior timeouts are not proven to have a single root cause. Installed round trip and owned uninstall also passed. Verified Setup artifact 16742684140 (16319039 bytes, not expired when checked). Test package only.
+- Apply P0.79 production and test changes from candidate 414ae84 onto the now verified P0.81 branch. Both service and service-test baseline blobs matched the original candidate parent exactly. Preserve P0.81 workflow and UI smoke changes. Six new regressions require new CI; no production release or merge. Manual visual acceptance remains outstanding.

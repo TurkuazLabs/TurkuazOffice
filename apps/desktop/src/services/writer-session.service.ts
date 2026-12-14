@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/services/writer-session.service.ts
 // # 📌 Amac: Desktop Writer oturum, selection, typing-style ve typography is akisini koordine eder
 // # 📌 Modul - FileType: Service - TypeScript
-// # Version: 0.2.16
+// # Version: 0.2.17
 // # Aciklama: DOM, Repo, dialog, print, DOCX ve Tauri Tool uzerinden edit, import/export, Open/Save, preview, autosave recovery, dirty guard ve history kurallarini yurutur
 // Bagimli Oldugu Katman: Service -> Repo -> Tool
 
@@ -508,18 +508,7 @@ export class WriterSessionService {
       return;
     }
 
-    await this.enqueue(async () => {
-      this.repository.setLoading();
-      try {
-        const result = await this.writerTool.saveDocument(document.id, path);
-        this.repository.setSavedDocument(result);
-        this.refreshLayoutEnvironment();
-        await this.refreshFileSession();
-        await this.recordRecentFile(result.path);
-      } catch (error: unknown) {
-        this.repository.setError(this.errorCode(error));
-      }
-    });
+    await this.persistDocumentToPath(document.id, path);
   }
 
   public async exportDocx(): Promise<void> {
@@ -599,10 +588,28 @@ export class WriterSessionService {
     if (path === null) {
       return;
     }
-    await this.enqueue(async () => {
+    await this.persistDocumentToPath(document.id, path);
+  }
+
+  // @dev-id TO-WRITER-SAVE-001
+  // A native file dialog yields to other work. Revalidate the original
+  // document and all mounted drafts inside the queue before disk persistence.
+  private persistDocumentToPath(expectedDocumentId: string, path: string): Promise<void> {
+    return this.enqueue(async () => {
+      const current = this.repository.document();
+      if (current === null || current.id !== expectedDocumentId) {
+        return;
+      }
+      if (!this.isReadOnly() &&
+          (this.activeEditorHasNewerText(current) || this.hasUnacknowledgedMountedDraft(current))) {
+        if (this.repository.status() !== "error") {
+          this.repository.setError(ERROR_CODES.unknown);
+        }
+        return;
+      }
       this.repository.setLoading();
       try {
-        const result = await this.writerTool.saveDocument(document.id, path);
+        const result = await this.writerTool.saveDocument(current.id, path);
         this.repository.setSavedDocument(result);
         this.refreshLayoutEnvironment();
         await this.refreshFileSession();
