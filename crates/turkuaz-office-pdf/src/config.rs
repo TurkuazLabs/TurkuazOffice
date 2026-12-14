@@ -1,7 +1,7 @@
 // Dosya Yolu: REPO_ROOT/crates/turkuaz-office-pdf/src/config.rs
 // Amac: PDF ingress limitlerini tanimlar
 // Modul - FileType: Config - Rust
-// Version: 0.3.0
+// Version: 0.4.0
 // Aciklama: Strict header/trailer ve bounded read kontrati
 // Bagimli Oldugu Katman: Config
 
@@ -18,3 +18,8 @@ pub(crate) const XREF_ENTRY_BYTES: usize = 20;
 
 /// Maximum inspected prefix of each indirect object header.
 pub const MAX_OBJECT_HEADER_BYTES: usize = 128;
+
+/// Strict initial trailer dictionary resource limits.
+pub const MAX_TRAILER_DICTIONARY_BYTES: usize = 64 * 1024;
+pub const MAX_DIRECT_VALUE_DEPTH: usize = 16;
+pub const MAX_DIRECT_VALUE_NODES: usize = 4096;

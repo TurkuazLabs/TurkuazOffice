@@ -1,7 +1,7 @@
 // Dosya Yolu: REPO_ROOT/crates/turkuaz-office-pdf/src/model.rs
 // Amac: PDF preflight read modelini tanimlar
 // Modul - FileType: Model - Rust
-// Version: 0.3.0
+// Version: 0.4.0
 // Aciklama: Immutable bytes ve syntax envelope metadata
 // Bagimli Oldugu Katman: Model
 
@@ -80,4 +80,33 @@ pub struct ClassicObjectHeader {
     pub byte_offset: usize,
     /// First byte after the obj keyword; may be whitespace or a delimiter.
     pub header_end: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PdfObjectReference {
+    pub object_number: u32,
+    pub generation: u16,
+}
+
+pub type PdfDictionary = std::collections::BTreeMap<Vec<u8>, PdfValue>;
+
+/// Limited direct-value syntax; references are never followed here.
+#[derive(Debug, PartialEq, Eq)]
+pub enum PdfValue {
+    Null,
+    Boolean(bool),
+    Integer(i64),
+    Name(Vec<u8>),
+    HexString(Vec<u8>),
+    Reference(PdfObjectReference),
+    Array(Vec<PdfValue>),
+    Dictionary(PdfDictionary),
+}
+
+/// Metadata from a supported final classic trailer, not a validated PDF.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ClassicTrailer {
+    pub size: u64,
+    pub root: PdfObjectReference,
+    pub dictionary: PdfDictionary,
 }

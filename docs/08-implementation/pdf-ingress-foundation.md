@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/08-implementation/pdf-ingress-foundation.md
 Amac: Bagimsiz PDF modulunun ilk girdi kontratini kaydeder
 Modul - FileType: Documentation - Markdown
-Version: 0.3.1
+Version: 0.4.0
 Aciklama: Bounded reader ve strict envelope preflight; parser/renderer kabul siniri
 Bagimli Oldugu Katman: Documentation -> Service -> Model
 -->
@@ -119,3 +119,34 @@ check/clippy adimlari calismadi. Iki dosyada dort exact CI format
 hunk'i uygulandi. Davranis, public API ve test sayisi degismedi.
 Yeni exact SHA CI bekleniyor. Yerel Rust toolchain yok; belge body,
 trailer dictionary, page tree, encryption ve renderer henuz acik.
+
+## P-PDF.06 - Bounded direct values and classic trailer
+
+P-PDF.05 SHA 4b5765a: Rust quality 151823580326 PASS, Linux Rust
+151823581015 PASS, audit 49337594996 PASS; workspace 49337594634 and
+preview 49337594606 were still running when this slice began.
+
+New read_classic_trailer(&PdfEnvelope) reuses read_classic_xref and
+reads the final trailer dictionary without scanning object bodies.
+The private direct-value service supports dictionaries, arrays,
+integer, boolean, null, byte names, hex strings and unresolved
+indirect references. PDF name #xx decoding precedes duplicate-key
+and policy checks. Literal strings and real numbers are not yet
+supported. Maximum input is 64 KiB, maximum value depth 16 and
+maximum value nodes 4096. These are conservative product limits.
+
+Strict classic trailer policy rejects /Encrypt, /Prev and /XRefStm
+(including escaped name spellings), requires direct integer /Size
+matching highest indexed ID + 1, and requires /Root to reference
+an in-use xref record with the exact generation. No resolution of
+the catalog, encryption detection beyond this trailer, prior revision
+traversal, stream parsing or render authorization. Unknown supported
+syntax is inert data only. ISO reference: PDF Association clause 7.3
+and 7.5.5 errata https://pdf-issues.pdfa.org/32000-2-2020/clause07.html .
+
+Eight new integration tests cover nested syntax, comments, escaped
+keys, duplicate rejection, policy keys, size/root, unsupported values,
+and depth/node/byte budgets. New source remains candidate until the
+current baseline CI completes. No external dependencies, IPC, desktop,
+Writer, Sheet, Cargo workspace or lock changes. Local Rust toolchain
+unavailable; exact candidate compilation and formatting are NOT RUN.
