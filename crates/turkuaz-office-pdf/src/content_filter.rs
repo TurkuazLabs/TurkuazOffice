@@ -302,8 +302,8 @@ pub fn decode_classic_page_contents(
     envelope: &PdfEnvelope,
     page_index: usize,
 ) -> Result<ClassicDecodedPage, ClassicDecodeError> {
-    let raw = read_classic_page_contents(envelope, page_index)
-        .map_err(ClassicDecodeError::Content)?;
+    let raw =
+        read_classic_page_contents(envelope, page_index).map_err(ClassicDecodeError::Content)?;
     let mut budget = Budget {
         remaining: MAX_CONTENT_DECODE_WORK_BYTES,
     };

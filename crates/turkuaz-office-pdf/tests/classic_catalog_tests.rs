@@ -279,13 +279,14 @@ fn rejects_malformed_nested_children_and_counts() {
 #[test]
 fn rejects_dangling_or_wrong_generation_nested_reference() {
     for reference_text in ["9 0 R", "4 1 R"] {
-        let branch = format!(
-            "<< /Type /Pages /Parent 2 0 R /Count 1 /Kids [{reference_text}] >>\nendobj\n"
-        );
+        let branch =
+            format!("<< /Type /Pages /Parent 2 0 R /Count 1 /Kids [{reference_text}] >>\nendobj\n");
         let leaf = "<< /Type /Page /Parent 3 0 R >>\nendobj\n";
         assert!(matches!(
             inspect_tree(&[CATALOG, PAGES, &branch, leaf]),
-            Err(ClassicPageTreeError::Catalog(ClassicCatalogError::InvalidReference(_)))
+            Err(ClassicPageTreeError::Catalog(
+                ClassicCatalogError::InvalidReference(_)
+            ))
         ));
     }
 }
@@ -350,7 +351,8 @@ fn inherits_geometry_and_keeps_sibling_overrides_local() {
 
 #[test]
 fn resolves_nested_crop_decimal_rotation_and_scale() {
-    let root = "<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [100.5 200.5 -.5 -.5] >>\nendobj\n";
+    let root =
+        "<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [100.5 200.5 -.5 -.5] >>\nendobj\n";
     let branch = "<< /Type /Pages /Parent 2 0 R /Count 1 /Kids [4 0 R] /CropBox [-10 10 90.5 210] /Rotate -90 >>\nendobj\n";
     let leaf = "<< /Type /Page /Parent 3 0 R /UserUnit 2.5 >>\nendobj\n";
     let layout = inspect_layout(&[CATALOG, root, branch, leaf]).unwrap();
@@ -374,45 +376,68 @@ fn rejects_missing_or_invalid_media_box() {
     let missing = "<< /Type /Page /Parent 2 0 R >>\nendobj\n";
     assert_eq!(
         inspect_layout(&[CATALOG, PAGES, missing]),
-        Err(ClassicPageTreeError::Geometry(PageGeometryError::MissingMediaBox(reference(3))))
+        Err(ClassicPageTreeError::Geometry(
+            PageGeometryError::MissingMediaBox(reference(3))
+        ))
     );
-    for box_value in ["[0 0 0 100]", "[0 0 100]", "[0 0 /X 100]", "4 0 R", "[0 0 1000000001 100]"] {
+    for box_value in [
+        "[0 0 0 100]",
+        "[0 0 100]",
+        "[0 0 /X 100]",
+        "4 0 R",
+        "[0 0 1000000001 100]",
+    ] {
         let leaf = format!("<< /Type /Page /Parent 2 0 R /MediaBox {box_value} >>\nendobj\n");
         assert_eq!(
             inspect_layout(&[CATALOG, PAGES, &leaf]),
-            Err(ClassicPageTreeError::Geometry(PageGeometryError::InvalidMediaBox(reference(3))))
+            Err(ClassicPageTreeError::Geometry(
+                PageGeometryError::InvalidMediaBox(reference(3))
+            ))
         );
     }
 }
 
 #[test]
 fn rejects_invalid_or_disjoint_crop_box() {
-    let bad = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /CropBox [0 0 0 1] >>\nendobj\n";
+    let bad =
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /CropBox [0 0 0 1] >>\nendobj\n";
     let disjoint = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /CropBox [200 200 300 300] >>\nendobj\n";
     assert_eq!(
         inspect_layout(&[CATALOG, PAGES, bad]),
-        Err(ClassicPageTreeError::Geometry(PageGeometryError::InvalidCropBox(reference(3))))
+        Err(ClassicPageTreeError::Geometry(
+            PageGeometryError::InvalidCropBox(reference(3))
+        ))
     );
     assert_eq!(
         inspect_layout(&[CATALOG, PAGES, disjoint]),
-        Err(ClassicPageTreeError::Geometry(PageGeometryError::EmptyVisibleBox(reference(3))))
+        Err(ClassicPageTreeError::Geometry(
+            PageGeometryError::EmptyVisibleBox(reference(3))
+        ))
     );
 }
 
 #[test]
 fn rejects_invalid_rotation_and_user_unit() {
     for value in ["45", "90.0", "/Bad"] {
-        let leaf = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Rotate {value} >>\nendobj\n");
+        let leaf = format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Rotate {value} >>\nendobj\n"
+        );
         assert_eq!(
             inspect_layout(&[CATALOG, PAGES, &leaf]),
-            Err(ClassicPageTreeError::Geometry(PageGeometryError::InvalidRotation(reference(3))))
+            Err(ClassicPageTreeError::Geometry(
+                PageGeometryError::InvalidRotation(reference(3))
+            ))
         );
     }
     for value in ["0", "-1", "75001", "/Bad", "4 0 R"] {
-        let leaf = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /UserUnit {value} >>\nendobj\n");
+        let leaf = format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /UserUnit {value} >>\nendobj\n"
+        );
         assert_eq!(
             inspect_layout(&[CATALOG, PAGES, &leaf]),
-            Err(ClassicPageTreeError::Geometry(PageGeometryError::InvalidUserUnit(reference(3))))
+            Err(ClassicPageTreeError::Geometry(
+                PageGeometryError::InvalidUserUnit(reference(3))
+            ))
         );
     }
 }

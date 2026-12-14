@@ -7,8 +7,8 @@
 
 use turkuaz_office_pdf::{
     ClassicContentError, ClassicDecodeError, ClassicPageContents, ContentFilterError,
-    MAX_CONTENT_STREAM_BYTES, PdfEnvelope, decode_classic_page_contents,
-    PdfObjectReference, PdfValue, read_classic_page_contents, read_pdf_envelope,
+    MAX_CONTENT_STREAM_BYTES, PdfEnvelope, PdfObjectReference, PdfValue,
+    decode_classic_page_contents, read_classic_page_contents, read_pdf_envelope,
 };
 
 fn fixture(contents: &str, objects: &[&[u8]]) -> PdfEnvelope {
@@ -29,14 +29,20 @@ fn fixture(contents: &str, objects: &[&[u8]]) -> PdfEnvelope {
         body.extend_from_slice(object);
     }
     let offset = body.len();
-    body.extend_from_slice(format!(
-        "xref\n{records}trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{offset}\n%%EOF\n"
-    ).as_bytes());
+    body.extend_from_slice(
+        format!(
+            "xref\n{records}trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{offset}\n%%EOF\n"
+        )
+        .as_bytes(),
+    );
     read_pdf_envelope(body.as_slice()).unwrap()
 }
 
 fn reference(object_number: u32) -> PdfObjectReference {
-    PdfObjectReference { object_number, generation: 0 }
+    PdfObjectReference {
+        object_number,
+        generation: 0,
+    }
 }
 
 fn read(envelope: &PdfEnvelope) -> Result<ClassicPageContents<'_>, ClassicContentError> {
@@ -71,13 +77,19 @@ fn reads_indirect_length_and_preserves_filter_metadata() {
 
 #[test]
 fn preserves_contents_order_and_repeats() {
-    let pdf = fixture("/Contents [5 0 R 4 0 R 5 0 R]", &[
-        b"<< /Length 1 >>\nstream\na\nendstream\nendobj\n",
-        b"<< /Length 1 >>\nstream\nb\nendstream\nendobj\n",
-    ]);
+    let pdf = fixture(
+        "/Contents [5 0 R 4 0 R 5 0 R]",
+        &[
+            b"<< /Length 1 >>\nstream\na\nendstream\nendobj\n",
+            b"<< /Length 1 >>\nstream\nb\nendstream\nendobj\n",
+        ],
+    );
     let result = read(&pdf).unwrap();
     let bytes: Vec<_> = result.streams.iter().map(|stream| stream.bytes).collect();
-    assert_eq!(bytes, vec![b"b".as_slice(), b"a".as_slice(), b"b".as_slice()]);
+    assert_eq!(
+        bytes,
+        vec![b"b".as_slice(), b"a".as_slice(), b"b".as_slice()]
+    );
 }
 
 #[test]
@@ -85,9 +97,15 @@ fn handles_empty_contents_and_bounds_page_index() {
     for contents in ["", "/Contents null", "/Contents []"] {
         let pdf = fixture(contents, &[]);
         assert!(read(&pdf).unwrap().streams.is_empty());
-        assert_eq!(read_classic_page_contents(&pdf, 1), Err(ClassicContentError::PageOutOfRange));
+        assert_eq!(
+            read_classic_page_contents(&pdf, 1),
+            Err(ClassicContentError::PageOutOfRange)
+        );
     }
-    let pdf = fixture("/Contents 4 0 R", &[b"<< /Length 0 >>\nstream\n\nendstream\nendobj\n"]);
+    let pdf = fixture(
+        "/Contents 4 0 R",
+        &[b"<< /Length 0 >>\nstream\n\nendstream\nendobj\n"],
+    );
     assert!(read(&pdf).unwrap().streams[0].bytes.is_empty());
 }
 
@@ -95,7 +113,10 @@ fn handles_empty_contents_and_bounds_page_index() {
 fn rejects_malformed_contents_and_missing_streams() {
     for contents in ["/Contents 4", "/Contents [4]", "/Contents /Bad"] {
         let pdf = fixture(contents, &[]);
-        assert_eq!(read(&pdf), Err(ClassicContentError::InvalidContents(reference(3))));
+        assert_eq!(
+            read(&pdf),
+            Err(ClassicContentError::InvalidContents(reference(3)))
+        );
     }
     let pdf = fixture("/Contents 9 0 R", &[]);
     assert!(matches!(read(&pdf), Err(ClassicContentError::Object(_))));
@@ -106,12 +127,18 @@ fn rejects_invalid_lengths_and_wrong_generation() {
     for length in ["-1", "1.0", "null"] {
         let stream = format!("<< /Length {length} >>\nstream\na\nendstream\nendobj\n");
         let pdf = fixture("/Contents 4 0 R", &[stream.as_bytes()]);
-        assert_eq!(read(&pdf), Err(ClassicContentError::InvalidLength(reference(4))));
+        assert_eq!(
+            read(&pdf),
+            Err(ClassicContentError::InvalidLength(reference(4)))
+        );
     }
-    let pdf = fixture("/Contents 4 0 R", &[
-        b"<< /Length 5 1 R >>\nstream\na\nendstream\nendobj\n",
-        b"1\nendobj\n",
-    ]);
+    let pdf = fixture(
+        "/Contents 4 0 R",
+        &[
+            b"<< /Length 5 1 R >>\nstream\na\nendstream\nendobj\n",
+            b"1\nendobj\n",
+        ],
+    );
     assert!(matches!(read(&pdf), Err(ClassicContentError::Object(_))));
 }
 
@@ -124,25 +151,52 @@ fn rejects_mismatched_length_and_delimiters() {
         b"<< /Length 1 >>\nstream\na\nendstream\nendobj\nextra\n".as_slice(),
     ] {
         let pdf = fixture("/Contents 4 0 R", &[stream]);
-        assert_eq!(read(&pdf), Err(ClassicContentError::InvalidBoundary(reference(4))));
+        assert_eq!(
+            read(&pdf),
+            Err(ClassicContentError::InvalidBoundary(reference(4)))
+        );
     }
-    let pdf = fixture("/Contents 4 0 R", &[b"<< /Length 999 >>\nstream\na\nendstream\nendobj\n"]);
-    assert_eq!(read(&pdf), Err(ClassicContentError::InvalidLength(reference(4))));
+    let pdf = fixture(
+        "/Contents 4 0 R",
+        &[b"<< /Length 999 >>\nstream\na\nendstream\nendobj\n"],
+    );
+    assert_eq!(
+        read(&pdf),
+        Err(ClassicContentError::InvalidLength(reference(4)))
+    );
 }
 
 #[test]
 fn rejects_external_streams_and_invalid_filters() {
-    let pdf = fixture("/Contents 4 0 R", &[b"<< /Length 1 /F /External >>\nstream\na\nendstream\nendobj\n"]);
-    assert_eq!(read(&pdf), Err(ClassicContentError::ExternalStream(reference(4))));
-    let pdf = fixture("/Contents 4 0 R", &[b"<< /Length 1 /Filter [1] >>\nstream\na\nendstream\nendobj\n"]);
-    assert_eq!(read(&pdf), Err(ClassicContentError::InvalidFilter(reference(4))));
+    let pdf = fixture(
+        "/Contents 4 0 R",
+        &[b"<< /Length 1 /F /External >>\nstream\na\nendstream\nendobj\n"],
+    );
+    assert_eq!(
+        read(&pdf),
+        Err(ClassicContentError::ExternalStream(reference(4)))
+    );
+    let pdf = fixture(
+        "/Contents 4 0 R",
+        &[b"<< /Length 1 /Filter [1] >>\nstream\na\nendstream\nendobj\n"],
+    );
+    assert_eq!(
+        read(&pdf),
+        Err(ClassicContentError::InvalidFilter(reference(4)))
+    );
 }
 
 #[test]
 fn enforces_single_and_aggregate_raw_byte_budgets() {
-    let stream = format!("<< /Length {} >>\nstream\n\nendstream\nendobj\n", MAX_CONTENT_STREAM_BYTES + 1);
+    let stream = format!(
+        "<< /Length {} >>\nstream\n\nendstream\nendobj\n",
+        MAX_CONTENT_STREAM_BYTES + 1
+    );
     let pdf = fixture("/Contents 4 0 R", &[stream.as_bytes()]);
-    assert_eq!(read(&pdf), Err(ClassicContentError::StreamByteLimit(reference(4))));
+    assert_eq!(
+        read(&pdf),
+        Err(ClassicContentError::StreamByteLimit(reference(4)))
+    );
     let mut stream = format!("<< /Length {MAX_CONTENT_STREAM_BYTES} >>\nstream\n").into_bytes();
     stream.resize(stream.len() + MAX_CONTENT_STREAM_BYTES, b'q');
     stream.extend_from_slice(b"\nendstream\nendobj\n");
@@ -191,19 +245,31 @@ fn decodes_ascii85_full_partial_and_zero_groups() {
     assert_eq!(decoded.streams[0].bytes, b"\0\0\0\0Hello world!");
     let stream = encoded_stream("/Filter /ASCII85Decode", b"@/~>");
     let pdf = fixture("/Contents 4 0 R", &[&stream]);
-    assert_eq!(decode_classic_page_contents(&pdf, 0).unwrap().streams[0].bytes, b"a");
+    assert_eq!(
+        decode_classic_page_contents(&pdf, 0).unwrap().streams[0].bytes,
+        b"a"
+    );
 }
 
 #[test]
 fn decodes_run_length_literal_and_repeat_packets() {
-    let stream = encoded_stream("/Filter /RunLengthDecode", &[2, b'a', b'b', b'c', 254, b'x', 128]);
+    let stream = encoded_stream(
+        "/Filter /RunLengthDecode",
+        &[2, b'a', b'b', b'c', 254, b'x', 128],
+    );
     let pdf = fixture("/Contents 4 0 R", &[&stream]);
-    assert_eq!(decode_classic_page_contents(&pdf, 0).unwrap().streams[0].bytes, b"abcxxx");
+    assert_eq!(
+        decode_classic_page_contents(&pdf, 0).unwrap().streams[0].bytes,
+        b"abcxxx"
+    );
 }
 
 #[test]
 fn applies_filter_chain_in_order_and_preserves_stream_order() {
-    let a = encoded_stream("/Filter [/ASCIIHexDecode /RunLengthDecode] /DecodeParms [null null]", b"006180>");
+    let a = encoded_stream(
+        "/Filter [/ASCIIHexDecode /RunLengthDecode] /DecodeParms [null null]",
+        b"006180>",
+    );
     let b = encoded_stream("", b"q Q");
     let pdf = fixture("/Contents [5 0 R 4 0 R 5 0 R]", &[&a, &b]);
     let decoded = decode_classic_page_contents(&pdf, 0).unwrap();
@@ -216,7 +282,11 @@ fn applies_filter_chain_in_order_and_preserves_stream_order() {
 fn rejects_missing_markers_malformed_data_and_trailing_bytes() {
     use ContentFilterError::{InvalidData, MissingEndMarker, TrailingData};
     for (filter, bytes, error) in [
-        ("/Filter /ASCIIHexDecode", b"61".as_slice(), MissingEndMarker),
+        (
+            "/Filter /ASCIIHexDecode",
+            b"61".as_slice(),
+            MissingEndMarker,
+        ),
         ("/Filter /ASCIIHexDecode", b"GG>".as_slice(), InvalidData),
         ("/Filter /ASCIIHexDecode", b"61>x".as_slice(), TrailingData),
         ("/Filter /ASCII85Decode", b"!~>".as_slice(), InvalidData),
@@ -233,7 +303,11 @@ fn rejects_missing_markers_malformed_data_and_trailing_bytes() {
 
 #[test]
 fn rejects_unsupported_filters_parameters_and_excessive_stages() {
-    assert_filter_error("/Filter /LZWDecode", b"", ContentFilterError::UnsupportedFilter);
+    assert_filter_error(
+        "/Filter /LZWDecode",
+        b"",
+        ContentFilterError::UnsupportedFilter,
+    );
     assert_filter_error(
         "/Filter /ASCIIHexDecode /DecodeParms << /Predictor 2 >>",
         b">",
@@ -247,28 +321,42 @@ fn rejects_unsupported_filters_parameters_and_excessive_stages() {
 fn bounds_run_length_expansion_and_total_decoded_page() {
     let mut payload = vec![129, b'x'].repeat(131_073);
     payload.push(128);
-    assert_filter_error("/Filter /RunLengthDecode", &payload, ContentFilterError::OutputLimit);
+    assert_filter_error(
+        "/Filter /RunLengthDecode",
+        &payload,
+        ContentFilterError::OutputLimit,
+    );
     let mut payload = vec![129, b'x'].repeat(65_536);
     payload.push(128);
     let stream = encoded_stream("/Filter /RunLengthDecode", &payload);
     let pdf = fixture("/Contents [4 0 R 4 0 R 4 0 R]", &[&stream]);
-    assert_eq!(decode_classic_page_contents(&pdf, 0), Err(ClassicDecodeError::PageOutputLimit));
+    assert_eq!(
+        decode_classic_page_contents(&pdf, 0),
+        Err(ClassicDecodeError::PageOutputLimit)
+    );
 }
 
 #[test]
 fn decodes_empty_page_and_propagates_raw_errors() {
     let pdf = fixture("", &[]);
-    assert!(decode_classic_page_contents(&pdf, 0).unwrap().streams.is_empty());
+    assert!(
+        decode_classic_page_contents(&pdf, 0)
+            .unwrap()
+            .streams
+            .is_empty()
+    );
     assert_eq!(
         decode_classic_page_contents(&pdf, 1),
-        Err(ClassicDecodeError::Content(ClassicContentError::PageOutOfRange))
+        Err(ClassicDecodeError::Content(
+            ClassicContentError::PageOutOfRange
+        ))
     );
 }
 
 // Independent zlib fixture, generated with Python's zlib.compress.
 const ZLIB_TEXT: &[u8] = &[
-    120, 156, 115, 10, 81, 208, 119, 51, 84, 48, 52, 82, 8, 73, 83, 208, 240, 72,
-    205, 201, 201, 215, 84, 8, 201, 82, 112, 13, 1, 0, 84, 169, 6, 182,
+    120, 156, 115, 10, 81, 208, 119, 51, 84, 48, 52, 82, 8, 73, 83, 208, 240, 72, 205, 201, 201,
+    215, 84, 8, 201, 82, 112, 13, 1, 0, 84, 169, 6, 182,
 ];
 
 #[test]
@@ -276,11 +364,17 @@ fn decodes_independent_zlib_vectors() {
     for (payload, expected) in [
         (ZLIB_TEXT, b"BT /F1 12 Tf (Hello) Tj ET".as_slice()),
         (&[120, 156, 3, 0, 0, 0, 0, 1][..], b"".as_slice()),
-        (&[120, 1, 1, 3, 0, 252, 255, 113, 32, 81, 1, 231, 0, 227][..], b"q Q".as_slice()),
+        (
+            &[120, 1, 1, 3, 0, 252, 255, 113, 32, 81, 1, 231, 0, 227][..],
+            b"q Q".as_slice(),
+        ),
     ] {
         let stream = encoded_stream("/Filter /FlateDecode", payload);
         let pdf = fixture("/Contents 4 0 R", &[&stream]);
-        assert_eq!(decode_classic_page_contents(&pdf, 0).unwrap().streams[0].bytes, expected);
+        assert_eq!(
+            decode_classic_page_contents(&pdf, 0).unwrap().streams[0].bytes,
+            expected
+        );
     }
 }
 
@@ -307,7 +401,11 @@ fn rejects_corrupt_checksum_truncation_and_wrong_wrapper() {
         bad_checksum.as_slice(),
         &[43, 84, 8, 4, 0][..],
     ] {
-        assert_filter_error("/Filter /FlateDecode", payload, ContentFilterError::InvalidData);
+        assert_filter_error(
+            "/Filter /FlateDecode",
+            payload,
+            ContentFilterError::InvalidData,
+        );
     }
 }
 
@@ -315,9 +413,17 @@ fn rejects_corrupt_checksum_truncation_and_wrong_wrapper() {
 fn rejects_trailing_and_concatenated_zlib_streams() {
     let mut trailing = ZLIB_TEXT.to_vec();
     trailing.push(0);
-    assert_filter_error("/Filter /FlateDecode", &trailing, ContentFilterError::TrailingData);
+    assert_filter_error(
+        "/Filter /FlateDecode",
+        &trailing,
+        ContentFilterError::TrailingData,
+    );
     let doubled = ZLIB_TEXT.repeat(2);
-    assert_filter_error("/Filter /FlateDecode", &doubled, ContentFilterError::TrailingData);
+    assert_filter_error(
+        "/Filter /FlateDecode",
+        &doubled,
+        ContentFilterError::TrailingData,
+    );
 }
 
 #[test]
@@ -331,8 +437,8 @@ fn rejects_unimplemented_flate_predictor() {
 
 #[test]
 fn bounds_flate_output_across_chunks() {
-    use std::io::Write;
     use flate2::{Compression, write::ZlibEncoder};
+    use std::io::Write;
     use turkuaz_office_pdf::MAX_DECODED_CONTENT_BYTES;
 
     let block = [b'q'; 8192];
@@ -342,13 +448,17 @@ fn bounds_flate_output_across_chunks() {
     }
     encoder.write_all(b"x").unwrap();
     let compressed = encoder.finish().unwrap();
-    assert_filter_error("/Filter /FlateDecode", &compressed, ContentFilterError::OutputLimit);
+    assert_filter_error(
+        "/Filter /FlateDecode",
+        &compressed,
+        ContentFilterError::OutputLimit,
+    );
 }
 
 #[test]
 fn decodes_large_dynamic_block_across_chunks() {
-    use std::io::Write;
     use flate2::{Compression, write::ZlibEncoder};
+    use std::io::Write;
 
     let expected = b"0.125 2 5 7 re f\n".repeat(4096);
     let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
@@ -356,5 +466,8 @@ fn decodes_large_dynamic_block_across_chunks() {
     let compressed = encoder.finish().unwrap();
     let stream = encoded_stream("/Filter /FlateDecode", &compressed);
     let pdf = fixture("/Contents 4 0 R", &[&stream]);
-    assert_eq!(decode_classic_page_contents(&pdf, 0).unwrap().streams[0].bytes, expected);
+    assert_eq!(
+        decode_classic_page_contents(&pdf, 0).unwrap().streams[0].bytes,
+        expected
+    );
 }

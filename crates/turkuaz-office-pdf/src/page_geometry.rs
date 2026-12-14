@@ -6,7 +6,9 @@
 // Bagimli Oldugu Katman: Service -> Model -> Config
 
 use crate::config::{MAX_PAGE_COORDINATE, MAX_PAGE_USER_UNIT};
-use crate::model::{ClassicPageGeometry, PdfDictionary, PdfObjectReference, PdfRectangle, PdfValue};
+use crate::model::{
+    ClassicPageGeometry, PdfDictionary, PdfObjectReference, PdfRectangle, PdfValue,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PageGeometryError {
@@ -26,7 +28,9 @@ pub(crate) struct InheritedGeometry {
 }
 
 fn present<'a>(dictionary: &'a PdfDictionary, key: &[u8]) -> Option<&'a PdfValue> {
-    dictionary.get(key).filter(|value| !matches!(value, PdfValue::Null))
+    dictionary
+        .get(key)
+        .filter(|value| !matches!(value, PdfValue::Null))
 }
 
 fn number(value: &PdfValue) -> Option<f64> {

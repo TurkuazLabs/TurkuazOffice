@@ -10,8 +10,8 @@ use std::collections::BTreeSet;
 use crate::catalog::{ClassicCatalogError, DictionaryIndex, has_type, read_catalog_indexed};
 use crate::config::{MAX_CLASSIC_XREF_ENTRIES, MAX_PAGE_TREE_DEPTH};
 use crate::model::{
-    ClassicCatalog, ClassicPageGeometry, ClassicPageLayout, ClassicPageTree, PdfDictionary, PdfEnvelope,
-    PdfObjectReference, PdfValue,
+    ClassicCatalog, ClassicPageGeometry, ClassicPageLayout, ClassicPageTree, PdfDictionary,
+    PdfEnvelope, PdfObjectReference, PdfValue,
 };
 use crate::page_geometry::{InheritedGeometry, PageGeometryError};
 
@@ -40,7 +40,9 @@ pub enum ClassicPageTreeError {
 /// Rejects unsupported catalogs, invalid dictionaries, repeated nodes,
 /// parent mismatches, malformed counts/children and resource-limit violations.
 /// Page geometry, content streams and renderability are not validated.
-pub fn read_classic_page_tree(envelope: &PdfEnvelope) -> Result<ClassicPageTree, ClassicPageTreeError> {
+pub fn read_classic_page_tree(
+    envelope: &PdfEnvelope,
+) -> Result<ClassicPageTree, ClassicPageTreeError> {
     traverse(envelope, false).map(|layout| layout.tree)
 }
 

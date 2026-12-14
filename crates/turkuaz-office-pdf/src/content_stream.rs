@@ -13,7 +13,9 @@ use crate::config::{
 use crate::direct_value::{
     DirectValueError, read_dictionary_prefix, read_indirect_integer, skip_space, token,
 };
-use crate::model::{ClassicContentStream, ClassicPageContents, PdfEnvelope, PdfObjectReference, PdfValue};
+use crate::model::{
+    ClassicContentStream, ClassicPageContents, PdfEnvelope, PdfObjectReference, PdfValue,
+};
 use crate::page_tree::{ClassicPageTreeError, read_tree_indexed};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,8 +46,13 @@ pub fn read_classic_page_contents(
     page_index: usize,
 ) -> Result<ClassicPageContents<'_>, ClassicContentError> {
     let (tree, index) = read_tree_indexed(envelope).map_err(ClassicContentError::Tree)?;
-    let page = *tree.pages.get(page_index).ok_or(ClassicContentError::PageOutOfRange)?;
-    let dictionary = index.dictionary_at(page).map_err(ClassicContentError::Object)?;
+    let page = *tree
+        .pages
+        .get(page_index)
+        .ok_or(ClassicContentError::PageOutOfRange)?;
+    let dictionary = index
+        .dictionary_at(page)
+        .map_err(ClassicContentError::Object)?;
     let references = match dictionary.get(b"Contents".as_slice()) {
         None | Some(PdfValue::Null) => Vec::new(),
         Some(PdfValue::Reference(reference)) => vec![*reference],
@@ -87,26 +94,37 @@ fn read_stream<'a>(
     index: &DictionaryIndex<'a>,
     reference: PdfObjectReference,
 ) -> Result<(ClassicContentStream<'a>, usize), ClassicContentError> {
-    let (_, body) = index.object_at(reference).map_err(ClassicContentError::Object)?;
+    let (_, body) = index
+        .object_at(reference)
+        .map_err(ClassicContentError::Object)?;
     let prefix = &body[..body.len().min(MAX_DICTIONARY_OBJECT_BYTES)];
     let (dictionary, rest) = read_dictionary_prefix(prefix)
         .map_err(|error| ClassicContentError::Dictionary(reference, error))?;
-    if [b"F".as_slice(), b"FFilter".as_slice(), b"FDecodeParms".as_slice()]
-        .iter()
-        .any(|key| dictionary.contains_key(*key))
+    if [
+        b"F".as_slice(),
+        b"FFilter".as_slice(),
+        b"FDecodeParms".as_slice(),
+    ]
+    .iter()
+    .any(|key| dictionary.contains_key(*key))
     {
         return Err(ClassicContentError::ExternalStream(reference));
     }
     match dictionary.get(b"Filter".as_slice()) {
         None | Some(PdfValue::Null | PdfValue::Name(_)) => {}
         Some(PdfValue::Array(filters))
-            if !filters.is_empty() && filters.iter().all(|value| matches!(value, PdfValue::Name(_))) => {}
+            if !filters.is_empty()
+                && filters
+                    .iter()
+                    .all(|value| matches!(value, PdfValue::Name(_))) => {}
         _ => return Err(ClassicContentError::InvalidFilter(reference)),
     }
     let length = match dictionary.get(b"Length".as_slice()) {
         Some(PdfValue::Integer(length)) => *length,
         Some(PdfValue::Reference(length_ref)) => {
-            let (_, length_body) = index.object_at(*length_ref).map_err(ClassicContentError::Object)?;
+            let (_, length_body) = index
+                .object_at(*length_ref)
+                .map_err(ClassicContentError::Object)?;
             if length_body.len() > MAX_DICTIONARY_OBJECT_BYTES {
                 return Err(ClassicContentError::InvalidLength(reference));
             }
@@ -115,7 +133,8 @@ fn read_stream<'a>(
         }
         _ => return Err(ClassicContentError::InvalidLength(reference)),
     };
-    let length = usize::try_from(length).map_err(|_| ClassicContentError::InvalidLength(reference))?;
+    let length =
+        usize::try_from(length).map_err(|_| ClassicContentError::InvalidLength(reference))?;
     if length > MAX_CONTENT_STREAM_BYTES {
         return Err(ClassicContentError::StreamByteLimit(reference));
     }
@@ -130,7 +149,9 @@ fn read_stream<'a>(
         .strip_prefix(b"\r\n")
         .or_else(|| after_keyword.strip_prefix(b"\n"))
         .ok_or(ClassicContentError::InvalidBoundary(reference))?;
-    let bytes = payload.get(..length).ok_or(ClassicContentError::InvalidLength(reference))?;
+    let bytes = payload
+        .get(..length)
+        .ok_or(ClassicContentError::InvalidLength(reference))?;
     let tail = &payload[length..];
     let tail = tail
         .strip_prefix(b"\r\n")

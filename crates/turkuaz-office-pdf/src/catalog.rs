@@ -160,7 +160,9 @@ impl<'a> DictionaryIndex<'a> {
         // @dev-id TO-PDF-CATALOG-001
         // Sorted physical offsets avoid a full index scan per tree node.
         // The next indexed offset bounds parsing, not stream ownership.
-        let next = self.offsets.partition_point(|&offset| offset <= header.byte_offset);
+        let next = self
+            .offsets
+            .partition_point(|&offset| offset <= header.byte_offset);
         let end = self
             .offsets
             .get(next)
