@@ -883,14 +883,10 @@ fn raster_dash_caps_extend_each_visible_run() {
 }
 
 #[test]
-fn raster_dash_rejects_closed_seams_zero_entries_and_amplification() {
+fn raster_dash_rejects_zero_entries_and_amplification() {
     use turkuaz_office_pdf::{ClassicRasterError, RasterError, rasterize_classic_path_page};
 
     for (bytes, expected) in [
-        (
-            b"[2 2] 0 d 1 1 4 4 re S".as_slice(),
-            RasterError::UnsupportedStroke,
-        ),
         (
             b"[0 2] 0 d 1 1 m 5 1 l S".as_slice(),
             RasterError::UnsupportedStroke,
@@ -988,4 +984,81 @@ fn raster_stroke_round_cubic_bounds_subdivision() {
             ..
         })
     ));
+}
+
+#[test]
+fn raster_dash_closed_seam_joins_first_and_last_runs() {
+    use turkuaz_office_pdf::rasterize_classic_path_page;
+
+    let pdf = fixture_with_geometry(
+        &[b"2 w [6 4] 0 d 2 2 4 4 re S"],
+        "/MediaBox [0 0 8 8]",
+    );
+    let image = rasterize_classic_path_page(&pdf, 0, 72.0, 1.0).unwrap();
+    // Both painted runs meet at the original bottom-left corner.
+    assert_eq!(image.pixel(1, 6), Some(raster_rgb(0, 0, 0)));
+    assert_eq!(image.pixel(6, 2), Some(raster_rgb(255, 255, 255)));
+    assert_eq!(image.pixel(3, 3), Some(raster_rgb(255, 255, 255)));
+}
+
+#[test]
+fn raster_dash_closed_seam_does_not_join_across_initial_gap() {
+    use turkuaz_office_pdf::rasterize_classic_path_page;
+
+    let pdf = fixture_with_geometry(
+        &[b"2 w [6 4] 6 d 2 2 4 4 re S"],
+        "/MediaBox [0 0 8 8]",
+    );
+    let image = rasterize_classic_path_page(&pdf, 0, 72.0, 1.0).unwrap();
+    assert_eq!(image.pixel(1, 6), Some(raster_rgb(255, 255, 255)));
+    assert_eq!(image.pixel(1, 5), Some(raster_rgb(0, 0, 0)));
+    assert_eq!(image.pixel(3, 6), Some(raster_rgb(255, 255, 255)));
+}
+
+#[test]
+fn raster_dash_fully_painted_closed_loop_matches_solid() {
+    use turkuaz_office_pdf::rasterize_classic_path_page;
+
+    let dashed = fixture_with_geometry(
+        &[b"2 w [20 2] 0 d 2 2 4 4 re S"],
+        "/MediaBox [0 0 8 8]",
+    );
+    let solid = fixture_with_geometry(&[b"2 w 2 2 4 4 re S"], "/MediaBox [0 0 8 8]");
+    assert_eq!(
+        rasterize_classic_path_page(&dashed, 0, 72.0, 1.0).unwrap(),
+        rasterize_classic_path_page(&solid, 0, 72.0, 1.0).unwrap()
+    );
+}
+
+#[test]
+fn raster_dash_explicit_return_before_close_matches_rectangle() {
+    use turkuaz_office_pdf::rasterize_classic_path_page;
+
+    let explicit = fixture_with_geometry(
+        &[b"2 w [6 4] 0 d 2 2 m 6 2 l 6 6 l 2 6 l 2 2 l h S"],
+        "/MediaBox [0 0 8 8]",
+    );
+    let rectangle = fixture_with_geometry(
+        &[b"2 w [6 4] 0 d 2 2 4 4 re S"],
+        "/MediaBox [0 0 8 8]",
+    );
+    assert_eq!(
+        rasterize_classic_path_page(&explicit, 0, 72.0, 1.0).unwrap(),
+        rasterize_classic_path_page(&rectangle, 0, 72.0, 1.0).unwrap()
+    );
+}
+
+#[test]
+fn raster_dash_closed_subpaths_restart_independently() {
+    use turkuaz_office_pdf::rasterize_classic_path_page;
+
+    let pdf = fixture_with_geometry(
+        &[b"2 w [6 4] 0 d 2 2 4 4 re 10 2 4 4 re S"],
+        "/MediaBox [0 0 16 8]",
+    );
+    let image = rasterize_classic_path_page(&pdf, 0, 72.0, 1.0).unwrap();
+    assert_eq!(image.pixel(1, 6), Some(raster_rgb(0, 0, 0)));
+    assert_eq!(image.pixel(9, 6), Some(raster_rgb(0, 0, 0)));
+    assert_eq!(image.pixel(6, 2), Some(raster_rgb(255, 255, 255)));
+    assert_eq!(image.pixel(14, 2), Some(raster_rgb(255, 255, 255)));
 }

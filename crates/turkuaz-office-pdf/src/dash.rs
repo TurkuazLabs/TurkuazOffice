@@ -1,8 +1,8 @@
 // Dosya Yolu: REPO_ROOT/crates/turkuaz-office-pdf/src/dash.rs
-// Amac: Acik dogrusal alt yollari sinirli kesikli cizgi parcalarina ayirir
+// Amac: Dogrusal alt yollari sinirli kesikli cizgi parcalarina ayirir
 // Modul - FileType: Service - Rust
-// Version: 0.1.0
-// Aciklama: Positive dash arrays, phase and continuous open-path runs
+// Version: 0.2.0
+// Aciklama: Positive dash arrays, phase and closed-seam continuity
 // Bagimli Oldugu Katman: Service -> Model -> Config
 
 use crate::config::{DASH_STEP_WORK, MAX_DASH_STEPS, MAX_VECTOR_SEGMENTS};
@@ -90,6 +90,10 @@ struct Splitter<'a> {
     phase: f64,
     cursor: Cursor<'a>,
     current: Option<PdfPoint>,
+    start: Option<PdfPoint>,
+    subpath_offset: usize,
+    starts_on: bool,
+    ends_on: bool,
     active: bool,
     steps: usize,
     segments: Vec<PdfPathSegment>,
@@ -127,7 +131,8 @@ impl Splitter<'_> {
             if next <= position || next > length {
                 return Err(RasterError::DashPrecision);
             }
-            if self.cursor.on() {
+            self.ends_on = self.cursor.on();
+            if self.ends_on {
                 let a = interpolate(start, end, position, length);
                 let b = interpolate(start, end, next, length);
                 if a == b {
@@ -154,10 +159,51 @@ impl Splitter<'_> {
         self.current = Some(end);
         Ok(())
     }
+
+    // @dev-id TO-PDF-DASH-002
+    // At a closed seam, merge the two painted runs if both touch the
+    // original start. A wholly painted loop remains a closed subpath,
+    // so it has a join instead of two caps. Do not merge through a gap.
+    fn close(
+        &mut self,
+        charge: &mut impl FnMut(u64) -> Result<(), RasterError>,
+    ) -> Result<(), RasterError> {
+        let start = self.start.ok_or(RasterError::InvalidPath)?;
+        let current = self.current.ok_or(RasterError::InvalidPath)?;
+        if current != start {
+            self.line(start, charge)?;
+        }
+        if self.starts_on && self.ends_on {
+            let runs = &mut self.segments[self.subpath_offset..];
+            charge(u64::try_from(runs.len()).map_err(|_| RasterError::WorkLimit)? * 2)?;
+            if runs.first() != Some(&PdfPathSegment::Move(start))
+                || runs.last() != Some(&PdfPathSegment::Line(start))
+            {
+                return Err(RasterError::DashPrecision);
+            }
+            let last_move = runs
+                .iter()
+                .rposition(|segment| matches!(segment, PdfPathSegment::Move(_)))
+                .ok_or(RasterError::InvalidPath)?;
+            if last_move == 0 {
+                push(&mut self.segments, PdfPathSegment::Close)?;
+            } else {
+                let last_len = runs.len() - last_move;
+                runs.rotate_right(last_len);
+                let _ = self.segments.remove(self.subpath_offset + last_len);
+            }
+        }
+        self.current = None;
+        self.start = None;
+        self.active = false;
+        self.starts_on = false;
+        self.ends_on = false;
+        Ok(())
+    }
 }
 
-/// Returns normalized open, straight, positive-entry dash runs. Closed
-/// seams, zero entries (dot patterns) and curves are intentionally rejected.
+/// Returns normalized straight, positive-entry dash runs with closed
+/// seam continuity. Zero entries (dot patterns) and curves are rejected.
 pub(crate) fn split_linear_dashes(
     paint: &ClassicPathPaint,
     mut charge: impl FnMut(u64) -> Result<(), RasterError>,
@@ -169,6 +215,10 @@ pub(crate) fn split_linear_dashes(
         phase,
         cursor: Cursor::new(pattern, phase)?,
         current: None,
+        start: None,
+        subpath_offset: 0,
+        starts_on: false,
+        ends_on: false,
         active: false,
         steps: 0,
         segments: Vec::new(),
@@ -178,10 +228,14 @@ pub(crate) fn split_linear_dashes(
             PdfPathSegment::Move(point) => {
                 splitter.cursor = Cursor::new(splitter.pattern, splitter.phase)?;
                 splitter.current = Some(point);
+                splitter.start = Some(point);
+                splitter.subpath_offset = splitter.segments.len();
+                splitter.starts_on = splitter.cursor.on();
+                splitter.ends_on = false;
                 splitter.active = false;
             }
             PdfPathSegment::Line(point) => splitter.line(point, &mut charge)?,
-            PdfPathSegment::Close => return Err(RasterError::UnsupportedStroke),
+            PdfPathSegment::Close => splitter.close(&mut charge)?,
             PdfPathSegment::Cubic { .. } => return Err(RasterError::UnsupportedCurve),
         }
     }

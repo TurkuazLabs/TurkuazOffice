@@ -477,7 +477,7 @@ pub fn rasterize_classic_fill_page(
 }
 
 /// Rasterizes path fills and straight-line strokes with butt/round/square
-/// caps and miter/round/bevel joins. Positive dash arrays on open paths
+/// caps and miter/round/bevel joins. Positive dash arrays on linear paths
 /// and solid cubic strokes with round caps and joins are supported.
 /// Unsupported styles fail without returning
 /// a partial page. Uses the same raster pipeline as the fill-only API.

@@ -657,3 +657,22 @@ anisotropic CTM, unsupported dashed curves and subdivision limit.
 Previous SHA 5bbd10b Windows/Linux 164 each PASS; five rustfmt hunks
 corrected at 7f2e9ce. New candidate Rust compile/fmt/clippy/tests
 NOT RUN. No merge/release.
+
+## P-PDF.25E.1 - Closed linear dash seams
+
+GOAL: close the final linear edge using the existing phase cursor.
+When painted runs meet at the original seam, rotate only that
+subpath's generated segments and remove the redundant Move so the
+stroke outline emits a join. A wholly painted loop gets Close.
+Do not join through a gap, and do not carry phase across subpaths.
+Charge seam traversal/reordering to the existing work budget;
+preserve splitting, segment and edge limits. No new dependencies.
+Zero-entry patterns, dashed cubics, hairlines and non-round curved
+stroke variants remain unsupported; defer those independently.
+
+ACCEPTANCE: five synthetic tests for painted seam join, initial gap,
+fully painted closed loop, explicit return before Close, and independent
+closed subpaths. Prior exact SHA 7f2e9ce Rust quality and Ubuntu
+tests PASS; Windows was pending during this review. The parent cubic
+stroke candidate and this follow-up are not yet verified by Rust CI.
+No merge/release.
