@@ -310,3 +310,31 @@ graphics instruction parser, real-document acceptance and sandbox.
 Candidate compilation, fmt, clippy and new tests NOT RUN locally.
 No release or merge. Prior exact SHA 5425142 Windows/Linux tests
 PASS; workspace format FAIL, known hunks corrected in candidates.
+
+## P-PDF.13 - Bounded FlateDecode
+
+GOAL: decode PDF zlib/DEFLATE content in the existing ordered filter
+pipeline. Use exact flate2 1.1.11 with the explicit miniz_oxide
+feature instead of a new home-grown DEFLATE implementation.
+Upstream package and feature documentation:
+https://docs.rs/crate/flate2/1.1.11
+https://docs.rs/crate/flate2/1.1.11/features
+The upstream flate2 license is MIT OR Apache-2.0. One new direct
+dependency in this crate; resolved workspace dependencies and backend
+feature unification, transitive licenses, SCA and SBOM require CI
+evidence. Cargo.lock was not available at the inspected ref; do not
+fabricate one or claim resolved dependency reproducibility.
+
+Use an 8 KiB scratch buffer, exact zlib end status, backend checksum
+verification, progress checks and rejection of trailing or concatenated
+data. Raw DEFLATE/GZIP and preset-dictionary streams are unsupported.
+Existing 16 MiB stage/page and 64 MiB work budgets remain in force.
+Predictor parameters are explicitly rejected, not silently ignored.
+
+ACCEPTANCE: seven additional tests for independent Python zlib vectors,
+filter chains, checksum/truncation/wrapper rejection, trailing data,
+unsupported predictor, expansion and multi-chunk decoding.
+The independent fixture bytes were generated locally with Python;
+Rust compilation, fmt, clippy, Rust tests and dependency audit NOT RUN.
+BLOCKERS: LZW, predictors, broader object syntax, graphics commands,
+real PDF fixtures, and sandboxed rendering. No merge or release.

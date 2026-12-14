@@ -1,14 +1,17 @@
 // Dosya Yolu: REPO_ROOT/crates/turkuaz-office-pdf/src/content_filter.rs
 // Amac: PDF sayfa akislari icin sinirli temel filtre cozumleme
 // Modul - FileType: Service - Rust
-// Version: 0.1.0
-// Aciklama: ASCIIHex, ASCII85, RunLength; bounded ordered filter stages
+// Version: 0.2.0
+// Aciklama: ASCIIHex, ASCII85, RunLength, Flate; bounded ordered filter stages
 // Bagimli Oldugu Katman: Service -> Model -> Config
 
 use std::borrow::Cow;
 
+use flate2::{Decompress, FlushDecompress, Status};
+
 use crate::config::{
-    MAX_CONTENT_DECODE_WORK_BYTES, MAX_CONTENT_FILTERS, MAX_DECODED_CONTENT_BYTES,
+    FLATE_OUTPUT_CHUNK_BYTES, MAX_CONTENT_DECODE_WORK_BYTES, MAX_CONTENT_FILTERS,
+    MAX_DECODED_CONTENT_BYTES,
 };
 use crate::content_stream::{ClassicContentError, read_classic_page_contents};
 use crate::model::{
@@ -42,6 +45,7 @@ enum Filter {
     Hex,
     Ascii85,
     RunLength,
+    Flate,
 }
 
 impl Filter {
@@ -50,6 +54,7 @@ impl Filter {
             b"ASCIIHexDecode" => Ok(Self::Hex),
             b"ASCII85Decode" => Ok(Self::Ascii85),
             b"RunLengthDecode" => Ok(Self::RunLength),
+            b"FlateDecode" => Ok(Self::Flate),
             _ => Err(ContentFilterError::UnsupportedFilter),
         }
     }
@@ -229,6 +234,44 @@ fn run_length(mut input: &[u8], output: &mut Output<'_>) -> Result<(), ContentFi
     Err(ContentFilterError::MissingEndMarker)
 }
 
+// @dev-id TO-PDF-FLATE-001
+// Accept exactly one zlib stream. Check progress, checksum/end status,
+// trailing bytes and the shared output/work budgets on every chunk.
+fn flate(input: &[u8], output: &mut Output<'_>) -> Result<(), ContentFilterError> {
+    let mut decoder = Decompress::new(true);
+    let mut chunk = [0u8; FLATE_OUTPUT_CHUNK_BYTES];
+    let mut offset = 0usize;
+    loop {
+        let before_in = decoder.total_in();
+        let before_out = decoder.total_out();
+        let status = decoder
+            .decompress(&input[offset..], &mut chunk, FlushDecompress::None)
+            .map_err(|_| ContentFilterError::InvalidData)?;
+        let consumed = usize::try_from(decoder.total_in() - before_in)
+            .map_err(|_| ContentFilterError::InvalidData)?;
+        let produced = usize::try_from(decoder.total_out() - before_out)
+            .map_err(|_| ContentFilterError::InvalidData)?;
+        offset = offset
+            .checked_add(consumed)
+            .filter(|&next| next <= input.len())
+            .ok_or(ContentFilterError::InvalidData)?;
+        let bytes = chunk
+            .get(..produced)
+            .ok_or(ContentFilterError::InvalidData)?;
+        output.append(bytes)?;
+        if status == Status::StreamEnd {
+            return if offset == input.len() {
+                Ok(())
+            } else {
+                Err(ContentFilterError::TrailingData)
+            };
+        }
+        if consumed == 0 && produced == 0 {
+            return Err(ContentFilterError::InvalidData);
+        }
+    }
+}
+
 fn decode_stage(
     filter: Filter,
     input: &[u8],
@@ -243,6 +286,7 @@ fn decode_stage(
         Filter::Hex => hex(input, &mut output)?,
         Filter::Ascii85 => ascii85(input, &mut output)?,
         Filter::RunLength => run_length(input, &mut output)?,
+        Filter::Flate => flate(input, &mut output)?,
     }
     Ok(output.bytes)
 }

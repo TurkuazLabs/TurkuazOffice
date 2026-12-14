@@ -233,7 +233,7 @@ fn rejects_missing_markers_malformed_data_and_trailing_bytes() {
 
 #[test]
 fn rejects_unsupported_filters_parameters_and_excessive_stages() {
-    assert_filter_error("/Filter /FlateDecode", b"", ContentFilterError::UnsupportedFilter);
+    assert_filter_error("/Filter /LZWDecode", b"", ContentFilterError::UnsupportedFilter);
     assert_filter_error(
         "/Filter /ASCIIHexDecode /DecodeParms << /Predictor 2 >>",
         b">",
@@ -263,4 +263,98 @@ fn decodes_empty_page_and_propagates_raw_errors() {
         decode_classic_page_contents(&pdf, 1),
         Err(ClassicDecodeError::Content(ClassicContentError::PageOutOfRange))
     );
+}
+
+// Independent zlib fixture, generated with Python's zlib.compress.
+const ZLIB_TEXT: &[u8] = &[
+    120, 156, 115, 10, 81, 208, 119, 51, 84, 48, 52, 82, 8, 73, 83, 208, 240, 72,
+    205, 201, 201, 215, 84, 8, 201, 82, 112, 13, 1, 0, 84, 169, 6, 182,
+];
+
+#[test]
+fn decodes_independent_zlib_vectors() {
+    for (payload, expected) in [
+        (ZLIB_TEXT, b"BT /F1 12 Tf (Hello) Tj ET".as_slice()),
+        (&[120, 156, 3, 0, 0, 0, 0, 1][..], b"".as_slice()),
+        (&[120, 1, 1, 3, 0, 252, 255, 113, 32, 81, 1, 231, 0, 227][..], b"q Q".as_slice()),
+    ] {
+        let stream = encoded_stream("/Filter /FlateDecode", payload);
+        let pdf = fixture("/Contents 4 0 R", &[&stream]);
+        assert_eq!(decode_classic_page_contents(&pdf, 0).unwrap().streams[0].bytes, expected);
+    }
+}
+
+#[test]
+fn decodes_hex_then_flate_in_filter_order() {
+    let stream = encoded_stream(
+        "/Filter [/ASCIIHexDecode /FlateDecode]",
+        b"789c730a51d0773354303452084953d0f048cdc9c9d75408c952700d010054a906b6>",
+    );
+    let pdf = fixture("/Contents 4 0 R", &[&stream]);
+    assert_eq!(
+        decode_classic_page_contents(&pdf, 0).unwrap().streams[0].bytes,
+        b"BT /F1 12 Tf (Hello) Tj ET"
+    );
+}
+
+#[test]
+fn rejects_corrupt_checksum_truncation_and_wrong_wrapper() {
+    let mut bad_checksum = ZLIB_TEXT.to_vec();
+    *bad_checksum.last_mut().unwrap() ^= 1;
+    for payload in [
+        b"".as_slice(),
+        &ZLIB_TEXT[..ZLIB_TEXT.len() - 1],
+        bad_checksum.as_slice(),
+        &[43, 84, 8, 4, 0][..],
+    ] {
+        assert_filter_error("/Filter /FlateDecode", payload, ContentFilterError::InvalidData);
+    }
+}
+
+#[test]
+fn rejects_trailing_and_concatenated_zlib_streams() {
+    let mut trailing = ZLIB_TEXT.to_vec();
+    trailing.push(0);
+    assert_filter_error("/Filter /FlateDecode", &trailing, ContentFilterError::TrailingData);
+    let doubled = ZLIB_TEXT.repeat(2);
+    assert_filter_error("/Filter /FlateDecode", &doubled, ContentFilterError::TrailingData);
+}
+
+#[test]
+fn rejects_unimplemented_flate_predictor() {
+    assert_filter_error(
+        "/Filter /FlateDecode /DecodeParms << /Predictor 12 /Columns 3 >>",
+        ZLIB_TEXT,
+        ContentFilterError::UnsupportedParameters,
+    );
+}
+
+#[test]
+fn bounds_flate_output_across_chunks() {
+    use std::io::Write;
+    use flate2::{Compression, write::ZlibEncoder};
+    use turkuaz_office_pdf::MAX_DECODED_CONTENT_BYTES;
+
+    let block = [b'q'; 8192];
+    let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
+    for _ in 0..(MAX_DECODED_CONTENT_BYTES / block.len()) {
+        encoder.write_all(&block).unwrap();
+    }
+    encoder.write_all(b"x").unwrap();
+    let compressed = encoder.finish().unwrap();
+    assert_filter_error("/Filter /FlateDecode", &compressed, ContentFilterError::OutputLimit);
+}
+
+#[test]
+fn decodes_large_dynamic_block_across_chunks() {
+    use std::io::Write;
+    use flate2::{Compression, write::ZlibEncoder};
+
+    let expected = b"0.125 2 5 7 re f\n".repeat(4096);
+    let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
+    encoder.write_all(&expected).unwrap();
+    let compressed = encoder.finish().unwrap();
+    let stream = encoded_stream("/Filter /FlateDecode", &compressed);
+    let pdf = fixture("/Contents 4 0 R", &[&stream]);
+    assert_eq!(decode_classic_page_contents(&pdf, 0).unwrap().streams[0].bytes, expected);
 }

@@ -46,3 +46,6 @@ pub const MAX_PAGE_STREAM_METADATA_BYTES: usize = 2 * 1024 * 1024;
 pub const MAX_DECODED_CONTENT_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_CONTENT_FILTERS: usize = 8;
 pub const MAX_CONTENT_DECODE_WORK_BYTES: usize = 64 * 1024 * 1024;
+
+/// Fixed scratch buffer for incremental zlib decoding.
+pub(crate) const FLATE_OUTPUT_CHUNK_BYTES: usize = 8 * 1024;
