@@ -922,10 +922,7 @@ fn raster_stroke_flat_round_cubic_matches_line() {
         &[b"2 w 1 J 1 j 2 3 m 3 3 5 3 6 3 c S"],
         "/MediaBox [0 0 8 6]",
     );
-    let line = fixture_with_geometry(
-        &[b"2 w 1 J 1 j 2 3 m 6 3 l S"],
-        "/MediaBox [0 0 8 6]",
-    );
+    let line = fixture_with_geometry(&[b"2 w 1 J 1 j 2 3 m 6 3 l S"], "/MediaBox [0 0 8 6]");
     assert_eq!(
         rasterize_classic_path_page(&curve, 0, 72.0, 1.0).unwrap(),
         rasterize_classic_path_page(&line, 0, 72.0, 1.0).unwrap()
@@ -986,10 +983,7 @@ fn raster_stroke_round_cubic_bounds_subdivision() {
 fn raster_dash_closed_seam_joins_first_and_last_runs() {
     use turkuaz_office_pdf::rasterize_classic_path_page;
 
-    let pdf = fixture_with_geometry(
-        &[b"2 w [6 4] 0 d 2 2 4 4 re S"],
-        "/MediaBox [0 0 8 8]",
-    );
+    let pdf = fixture_with_geometry(&[b"2 w [6 4] 0 d 2 2 4 4 re S"], "/MediaBox [0 0 8 8]");
     let image = rasterize_classic_path_page(&pdf, 0, 72.0, 1.0).unwrap();
     // Both painted runs meet at the original bottom-left corner.
     assert_eq!(image.pixel(1, 6), Some(raster_rgb(0, 0, 0)));
@@ -1001,10 +995,7 @@ fn raster_dash_closed_seam_joins_first_and_last_runs() {
 fn raster_dash_closed_seam_does_not_join_across_initial_gap() {
     use turkuaz_office_pdf::rasterize_classic_path_page;
 
-    let pdf = fixture_with_geometry(
-        &[b"2 w [6 4] 6 d 2 2 4 4 re S"],
-        "/MediaBox [0 0 8 8]",
-    );
+    let pdf = fixture_with_geometry(&[b"2 w [6 4] 6 d 2 2 4 4 re S"], "/MediaBox [0 0 8 8]");
     let image = rasterize_classic_path_page(&pdf, 0, 72.0, 1.0).unwrap();
     assert_eq!(image.pixel(1, 6), Some(raster_rgb(255, 255, 255)));
     assert_eq!(image.pixel(1, 5), Some(raster_rgb(0, 0, 0)));
@@ -1015,10 +1006,7 @@ fn raster_dash_closed_seam_does_not_join_across_initial_gap() {
 fn raster_dash_fully_painted_closed_loop_matches_solid() {
     use turkuaz_office_pdf::rasterize_classic_path_page;
 
-    let dashed = fixture_with_geometry(
-        &[b"2 w [20 2] 0 d 2 2 4 4 re S"],
-        "/MediaBox [0 0 8 8]",
-    );
+    let dashed = fixture_with_geometry(&[b"2 w [20 2] 0 d 2 2 4 4 re S"], "/MediaBox [0 0 8 8]");
     let solid = fixture_with_geometry(&[b"2 w 2 2 4 4 re S"], "/MediaBox [0 0 8 8]");
     assert_eq!(
         rasterize_classic_path_page(&dashed, 0, 72.0, 1.0).unwrap(),
@@ -1034,10 +1022,7 @@ fn raster_dash_explicit_return_before_close_matches_rectangle() {
         &[b"2 w [6 4] 0 d 2 2 m 6 2 l 6 6 l 2 6 l 2 2 l h S"],
         "/MediaBox [0 0 8 8]",
     );
-    let rectangle = fixture_with_geometry(
-        &[b"2 w [6 4] 0 d 2 2 4 4 re S"],
-        "/MediaBox [0 0 8 8]",
-    );
+    let rectangle = fixture_with_geometry(&[b"2 w [6 4] 0 d 2 2 4 4 re S"], "/MediaBox [0 0 8 8]");
     assert_eq!(
         rasterize_classic_path_page(&explicit, 0, 72.0, 1.0).unwrap(),
         rasterize_classic_path_page(&rectangle, 0, 72.0, 1.0).unwrap()

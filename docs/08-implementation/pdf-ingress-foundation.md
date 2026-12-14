@@ -696,3 +696,9 @@ Prior exact SHA 7f2e9ce workspace-ci 49396948838 all six jobs PASS,
 164 PDF tests per OS on the prior verified baseline. Cubic/closed
 dash candidates activated at bf48e35; new CI is pending. Hairline
 candidate Rust compile/fmt/clippy/tests NOT RUN. No merge/release.
+
+P-PDF.25F.1 verification: bf48e35 workspace-ci 49398939943
+Windows/Ubuntu each 174 PDF tests PASS, web/frontend/WASM PASS.
+Rust quality failed Format only; applied all five exact test-file
+format hunks from job 152043073922 to the hairline candidate.
+Clippy was not reached. New exact SHA CI required. No merge/release.
