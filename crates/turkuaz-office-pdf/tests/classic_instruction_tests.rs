@@ -43,7 +43,7 @@ fn fixture(payloads: &[&[u8]]) -> PdfEnvelope {
     body.extend_from_slice(
         format!("xref\n{records}trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n").as_bytes(),
     );
-    read_pdf_envelope(&body).unwrap()
+    read_pdf_envelope(body.as_slice()).unwrap()
 }
 
 fn reference(object_number: u32) -> PdfObjectReference {

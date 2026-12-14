@@ -470,3 +470,10 @@ discard, malformed transitions/numeric bounds, unfinished paths/stacks
 and aggregate segment/paint limits. P-PDF.18 exact-SHA CI is in
 progress at candidate creation. Local compile/fmt/clippy/tests
 NOT RUN. No merge/release.
+
+CI follow-up: workspace run 49376187331 on b275d38 failed Cargo
+Check and Windows Test Workspace with E0277 in the instruction-test
+fixture: &Vec<u8> does not implement Read. Use body.as_slice(),
+matching the existing envelope fixture contract. This is a test
+fixture correction, not a production API change. Exact new SHA
+compile, fmt, clippy and tests still require CI. No merge/release.
