@@ -96,6 +96,8 @@ pub enum PdfValue {
     Null,
     Boolean(bool),
     Integer(i64),
+    /// Validated decimal token, preserved without binary rounding.
+    Real(String),
     Name(Vec<u8>),
     HexString(Vec<u8>),
     Reference(PdfObjectReference),
@@ -128,4 +130,44 @@ pub struct ClassicPageTree {
     pub pages_root: PdfObjectReference,
     pub page_count: u32,
     pub pages: Vec<PdfObjectReference>,
+}
+
+/// Normalized rectangle in PDF default user-space coordinates.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PdfRectangle {
+    pub left: f64,
+    pub bottom: f64,
+    pub right: f64,
+    pub top: f64,
+}
+
+impl PdfRectangle {
+    #[must_use]
+    pub fn width(&self) -> f64 {
+        self.right - self.left
+    }
+
+    #[must_use]
+    pub fn height(&self) -> f64 {
+        self.top - self.bottom
+    }
+}
+
+/// Resolved page geometry; dimensions account for crop, rotation and UserUnit.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ClassicPageGeometry {
+    pub page: PdfObjectReference,
+    pub media_box: PdfRectangle,
+    pub crop_box: PdfRectangle,
+    pub rotation_degrees: u16,
+    pub user_unit: f64,
+    pub width_points: f64,
+    pub height_points: f64,
+}
+
+/// Geometry in the same order as the validated page tree.
+#[derive(Debug, PartialEq)]
+pub struct ClassicPageLayout {
+    pub tree: ClassicPageTree,
+    pub pages: Vec<ClassicPageGeometry>,
 }

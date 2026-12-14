@@ -114,7 +114,11 @@ fn validates_required_size_and_root_against_xref() {
 fn rejects_unsupported_and_malformed_values() {
     for value in [
         "(literal)",
-        "1.5",
+        "1e3",
+        "1.2.3",
+        ".",
+        "-.",
+        "NaN",
         "<GG>",
         "/Bad#X0",
         "[1 2",
@@ -155,4 +159,22 @@ fn enforces_trailer_byte_budget_before_parsing() {
         inspect(&format!("<< /Size 2 /Root 1 0 R /Extra /{large} >>")),
         Err(ClassicTrailerError::ByteLimit)
     );
+}
+
+#[test]
+fn reads_decimal_tokens_without_rounding_or_reference_coercion() {
+    let trailer = inspect("<< /Size 2 /Root 1 0 R /Extra [1.5 -.25 +2. 0.0] >>").unwrap();
+    assert_eq!(
+        trailer.dictionary.get(b"Extra".as_slice()),
+        Some(&PdfValue::Array(
+            ["1.5", "-.25", "+2.", "0.0"]
+                .into_iter()
+                .map(|value| PdfValue::Real(value.to_owned()))
+                .collect()
+        ))
+    );
+    assert!(inspect("<< /Size 2.0 /Root 1 0 R >>").is_err());
+    assert!(inspect("<< /Size 2 /Root 1.0 0 R >>").is_err());
+    let too_long = format!("0.{}", "1".repeat(64));
+    assert!(inspect(&format!("<< /Size 2 /Root 1 0 R /Extra {too_long} >>")).is_err());
 }

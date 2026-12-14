@@ -44,8 +44,9 @@ pub fn read_classic_catalog(envelope: &PdfEnvelope) -> Result<ClassicCatalog, Cl
 pub(crate) fn read_catalog_indexed(
     envelope: &PdfEnvelope,
 ) -> Result<(ClassicCatalog, DictionaryIndex<'_>), ClassicCatalogError> {
-    let table = read_classic_xref(envelope)
-        .map_err(|error| ClassicCatalogError::Trailer(ClassicTrailerError::CrossReference(error)))?;
+    let table = read_classic_xref(envelope).map_err(|error| {
+        ClassicCatalogError::Trailer(ClassicTrailerError::CrossReference(error))
+    })?;
     let trailer =
         read_trailer_from_table(envelope, &table).map_err(ClassicCatalogError::Trailer)?;
     let headers = read_object_headers_from_table(envelope, &table)
@@ -70,7 +71,8 @@ pub(crate) fn read_catalog_indexed(
     let Some(PdfValue::Integer(count)) = pages.get(b"Count".as_slice()) else {
         return Err(ClassicCatalogError::InvalidCount);
     };
-    let declared_page_count = u32::try_from(*count).map_err(|_| ClassicCatalogError::InvalidCount)?;
+    let declared_page_count =
+        u32::try_from(*count).map_err(|_| ClassicCatalogError::InvalidCount)?;
     if usize::try_from(declared_page_count).map_or(true, |n| n > MAX_CLASSIC_XREF_ENTRIES) {
         return Err(ClassicCatalogError::InvalidCount);
     }

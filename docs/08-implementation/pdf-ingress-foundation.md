@@ -220,3 +220,38 @@ BLOCKERS: literal strings and real numbers, inherited MediaBox/CropBox,
 Rotate, content streams, stream ownership, broader PDF profiles and
 renderer sandbox remain open. No dependency, lockfile, desktop or
 other module change. Candidate only; no merge, release or tag.
+
+## P-PDF.10 - Direct page geometry and inherited attributes
+
+P-PDF.08 5425142: audit 49369453674 PASS. Rust quality job
+151938005814 failed at Format (three rustfmt hunks in catalog.rs
+and lib.rs); remaining workspace jobs were running at inspection.
+Exact known catalog formatting fixes and corresponding lib import
+formatting were incorporated in this candidate. P-PDF.09 is not
+compiler-verified and the active branch is unchanged.
+
+GOAL: resolve direct MediaBox, CropBox and Rotate by nearest ancestor
+or leaf. The same bounded tree traversal serves read_classic_page_tree
+and read_classic_page_layout. Geometry validation is opt-in and tree
+metadata remains independently available. Null is treated as absent
+for geometry attributes. Normalize rectangle endpoints, intersect crop
+with media, default crop to effective media and rotate to zero.
+Normalize integer multiples of 90, and apply page-local UserUnit
+(default 1) to visible dimensions in PDF points. The model exposes
+effective clipped crop, media and rotated width/height. Decimal
+tokens are preserved as validated strings in PdfValue::Real, no
+exponents or special float values, then converted to bounded f64
+for geometry. Strict product limits: 64-byte real token, absolute
+coordinates <= 1e9, positive UserUnit <= 75000. Precision is f64,
+not an exact rational geometry engine.
+
+ACCEPTANCE: nine new integration tests (decimal tokens and eight
+layout tests), including defaults, nested inheritance, sibling
+isolation, null, reversed corners, clipping, rotation and unit,
+invalid boxes/scale, and tree/count regression. Existing unsupported
+real test updated to reject malformed/exponential tokens. Local
+fmt/check/clippy and all new tests NOT RUN (toolchain unavailable).
+BLOCKERS: indirect geometry values, literal strings, compressed
+objects, incremental/encrypted profiles, content/resource resolution
+and sandboxed rendering. No dependency or other module changes.
+No merge/release. Candidate is separate from active CI.

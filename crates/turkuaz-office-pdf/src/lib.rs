@@ -10,6 +10,7 @@ mod config;
 mod direct_value;
 mod model;
 mod object_header;
+mod page_geometry;
 mod page_tree;
 mod service;
 mod trailer;
@@ -18,16 +19,18 @@ mod xref;
 pub use catalog::{ClassicCatalogError, read_classic_catalog};
 pub use config::{
     MAX_CLASSIC_XREF_ENTRIES, MAX_DICTIONARY_OBJECT_BYTES, MAX_DIRECT_VALUE_DEPTH,
-    MAX_DIRECT_VALUE_NODES,
-    MAX_OBJECT_HEADER_BYTES, MAX_PAGE_TREE_DEPTH, MAX_PDF_INPUT_BYTES, MAX_TRAILER_DICTIONARY_BYTES,
+    MAX_DIRECT_VALUE_NODES, MAX_OBJECT_HEADER_BYTES, MAX_PAGE_COORDINATE, MAX_PAGE_TREE_DEPTH,
+    MAX_PAGE_USER_UNIT, MAX_PDF_INPUT_BYTES, MAX_REAL_TOKEN_BYTES, MAX_TRAILER_DICTIONARY_BYTES,
 };
 pub use direct_value::DirectValueError;
 pub use model::{
-    ClassicCatalog, ClassicObjectHeader, ClassicPageTree, ClassicTrailer, ClassicXrefEntry, ClassicXrefEntryKind,
-    ClassicXrefTable, PdfDictionary, PdfEnvelope, PdfHeaderVersion, PdfObjectReference, PdfValue,
+    ClassicCatalog, ClassicObjectHeader, ClassicPageGeometry, ClassicPageLayout, ClassicPageTree,
+    ClassicTrailer, ClassicXrefEntry, ClassicXrefEntryKind, ClassicXrefTable, PdfDictionary,
+    PdfEnvelope, PdfHeaderVersion, PdfObjectReference, PdfRectangle, PdfValue,
 };
 pub use object_header::{ClassicObjectHeaderError, read_classic_object_headers};
-pub use page_tree::{ClassicPageTreeError, read_classic_page_tree};
+pub use page_geometry::PageGeometryError;
+pub use page_tree::{ClassicPageTreeError, read_classic_page_layout, read_classic_page_tree};
 pub use service::{PdfInputError, read_pdf_envelope};
 pub use trailer::{ClassicTrailerError, read_classic_trailer};
 pub use xref::{ClassicXrefError, read_classic_xref};

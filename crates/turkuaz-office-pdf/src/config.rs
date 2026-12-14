@@ -29,3 +29,8 @@ pub const MAX_DICTIONARY_OBJECT_BYTES: usize = 64 * 1024;
 
 /// Maximum number of edges from the root to a page-tree node.
 pub const MAX_PAGE_TREE_DEPTH: usize = 64;
+
+/// Strict numeric token and page-coordinate limits, not PDF format maxima.
+pub const MAX_REAL_TOKEN_BYTES: usize = 64;
+pub const MAX_PAGE_COORDINATE: f64 = 1_000_000_000.0;
+pub const MAX_PAGE_USER_UNIT: f64 = 75_000.0;

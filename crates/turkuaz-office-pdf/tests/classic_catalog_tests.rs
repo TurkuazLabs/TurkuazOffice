@@ -6,8 +6,10 @@
 // Bagimli Oldugu Katman: Service -> Model
 
 use turkuaz_office_pdf::{
-    ClassicCatalog, ClassicCatalogError, ClassicPageTree, ClassicPageTreeError, ClassicTrailerError, DirectValueError,
-    MAX_DICTIONARY_OBJECT_BYTES, MAX_PAGE_TREE_DEPTH, PdfEnvelope, PdfObjectReference, read_classic_catalog, read_classic_page_tree, read_pdf_envelope,
+    ClassicCatalog, ClassicCatalogError, ClassicPageLayout, ClassicPageTree, ClassicPageTreeError,
+    ClassicTrailerError, DirectValueError, MAX_DICTIONARY_OBJECT_BYTES, MAX_PAGE_TREE_DEPTH,
+    PageGeometryError, PdfEnvelope, PdfObjectReference, PdfRectangle, read_classic_catalog,
+    read_classic_page_layout, read_classic_page_tree, read_pdf_envelope,
 };
 
 const CATALOG: &str = "<< /Type /Catalog /Pages 2 0 R >>\nendobj\n";
@@ -308,5 +310,133 @@ fn rejects_excessive_tree_depth() {
         Err(ClassicPageTreeError::DepthLimit(reference(
             u32::try_from(MAX_PAGE_TREE_DEPTH + 3).unwrap()
         )))
+    );
+}
+
+fn inspect_layout(objects: &[&str]) -> Result<ClassicPageLayout, ClassicPageTreeError> {
+    read_classic_page_layout(&envelope(objects, ""))
+}
+
+fn near(actual: f64, expected: f64) {
+    assert!((actual - expected).abs() < 1e-9, "{actual} != {expected}");
+}
+
+#[test]
+fn resolves_default_geometry_in_points() {
+    let layout = inspect_layout(&[CATALOG, PAGES, PAGE]).unwrap();
+    assert_eq!(layout.tree.page_count, 1);
+    assert_eq!(layout.pages.len(), 1);
+    let page = &layout.pages[0];
+    assert_eq!(page.page, reference(3));
+    assert_eq!(page.rotation_degrees, 0);
+    assert_eq!(page.media_box, page.crop_box);
+    near(page.width_points, 612.0);
+    near(page.height_points, 792.0);
+    near(page.user_unit, 1.0);
+}
+
+#[test]
+fn inherits_geometry_and_keeps_sibling_overrides_local() {
+    let root = "<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] /MediaBox [0 0 600 800] /Rotate 90 >>\nendobj\n";
+    let a = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 200] /Rotate 0 >>\nendobj\n";
+    let b = "<< /Type /Page /Parent 2 0 R /MediaBox null >>\nendobj\n";
+    let layout = inspect_layout(&[CATALOG, root, a, b]).unwrap();
+    near(layout.pages[0].width_points, 100.0);
+    near(layout.pages[0].height_points, 200.0);
+    near(layout.pages[1].width_points, 800.0);
+    near(layout.pages[1].height_points, 600.0);
+    assert_eq!(layout.pages[1].rotation_degrees, 90);
+}
+
+#[test]
+fn resolves_nested_crop_decimal_rotation_and_scale() {
+    let root = "<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [100.5 200.5 -.5 -.5] >>\nendobj\n";
+    let branch = "<< /Type /Pages /Parent 2 0 R /Count 1 /Kids [4 0 R] /CropBox [-10 10 90.5 210] /Rotate -90 >>\nendobj\n";
+    let leaf = "<< /Type /Page /Parent 3 0 R /UserUnit 2.5 >>\nendobj\n";
+    let layout = inspect_layout(&[CATALOG, root, branch, leaf]).unwrap();
+    let page = &layout.pages[0];
+    assert_eq!(page.rotation_degrees, 270);
+    assert_eq!(
+        page.crop_box,
+        PdfRectangle {
+            left: -0.5,
+            bottom: 10.0,
+            right: 90.5,
+            top: 200.5,
+        }
+    );
+    near(page.width_points, 476.25);
+    near(page.height_points, 227.5);
+}
+
+#[test]
+fn rejects_missing_or_invalid_media_box() {
+    let missing = "<< /Type /Page /Parent 2 0 R >>\nendobj\n";
+    assert_eq!(
+        inspect_layout(&[CATALOG, PAGES, missing]),
+        Err(ClassicPageTreeError::Geometry(PageGeometryError::MissingMediaBox(reference(3))))
+    );
+    for box_value in ["[0 0 0 100]", "[0 0 100]", "[0 0 /X 100]", "4 0 R", "[0 0 1000000001 100]"] {
+        let leaf = format!("<< /Type /Page /Parent 2 0 R /MediaBox {box_value} >>\nendobj\n");
+        assert_eq!(
+            inspect_layout(&[CATALOG, PAGES, &leaf]),
+            Err(ClassicPageTreeError::Geometry(PageGeometryError::InvalidMediaBox(reference(3))))
+        );
+    }
+}
+
+#[test]
+fn rejects_invalid_or_disjoint_crop_box() {
+    let bad = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /CropBox [0 0 0 1] >>\nendobj\n";
+    let disjoint = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /CropBox [200 200 300 300] >>\nendobj\n";
+    assert_eq!(
+        inspect_layout(&[CATALOG, PAGES, bad]),
+        Err(ClassicPageTreeError::Geometry(PageGeometryError::InvalidCropBox(reference(3))))
+    );
+    assert_eq!(
+        inspect_layout(&[CATALOG, PAGES, disjoint]),
+        Err(ClassicPageTreeError::Geometry(PageGeometryError::EmptyVisibleBox(reference(3))))
+    );
+}
+
+#[test]
+fn rejects_invalid_rotation_and_user_unit() {
+    for value in ["45", "90.0", "/Bad"] {
+        let leaf = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Rotate {value} >>\nendobj\n");
+        assert_eq!(
+            inspect_layout(&[CATALOG, PAGES, &leaf]),
+            Err(ClassicPageTreeError::Geometry(PageGeometryError::InvalidRotation(reference(3))))
+        );
+    }
+    for value in ["0", "-1", "75001", "/Bad", "4 0 R"] {
+        let leaf = format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /UserUnit {value} >>\nendobj\n");
+        assert_eq!(
+            inspect_layout(&[CATALOG, PAGES, &leaf]),
+            Err(ClassicPageTreeError::Geometry(PageGeometryError::InvalidUserUnit(reference(3))))
+        );
+    }
+}
+
+#[test]
+fn normalizes_rotation_without_inheriting_user_unit() {
+    let root = "<< /Type /Pages /Count 1 /Kids [3 0 R] /Rotate 450 /UserUnit 2 >>\nendobj\n";
+    let layout = inspect_layout(&[CATALOG, root, PAGE]).unwrap();
+    assert_eq!(layout.pages[0].rotation_degrees, 90);
+    near(layout.pages[0].user_unit, 1.0);
+    near(layout.pages[0].width_points, 792.0);
+}
+
+#[test]
+fn tree_only_api_does_not_require_geometry_but_layout_requires_counts() {
+    let leaf = "<< /Type /Page /Parent 2 0 R >>\nendobj\n";
+    assert_eq!(inspect_tree(&[CATALOG, PAGES, leaf]).unwrap().page_count, 1);
+    let root = "<< /Type /Pages /Count 2 /Kids [3 0 R] >>\nendobj\n";
+    assert_eq!(
+        inspect_layout(&[CATALOG, root, PAGE]),
+        Err(ClassicPageTreeError::CountMismatch {
+            node: reference(2),
+            declared: 2,
+            actual: 1,
+        })
     );
 }

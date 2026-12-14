@@ -9,11 +9,16 @@ use std::collections::BTreeSet;
 
 use crate::catalog::{ClassicCatalogError, DictionaryIndex, has_type, read_catalog_indexed};
 use crate::config::{MAX_CLASSIC_XREF_ENTRIES, MAX_PAGE_TREE_DEPTH};
-use crate::model::{ClassicPageTree, PdfDictionary, PdfEnvelope, PdfObjectReference, PdfValue};
+use crate::model::{
+    ClassicPageGeometry, ClassicPageLayout, ClassicPageTree, PdfDictionary, PdfEnvelope,
+    PdfObjectReference, PdfValue,
+};
+use crate::page_geometry::{InheritedGeometry, PageGeometryError};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ClassicPageTreeError {
     Catalog(ClassicCatalogError),
+    Geometry(PageGeometryError),
     RepeatedNode(PdfObjectReference),
     DepthLimit(PdfObjectReference),
     NodeLimit,
@@ -35,21 +40,41 @@ pub enum ClassicPageTreeError {
 /// Rejects unsupported catalogs, invalid dictionaries, repeated nodes,
 /// parent mismatches, malformed counts/children and resource-limit violations.
 /// Page geometry, content streams and renderability are not validated.
-pub fn read_classic_page_tree(
+pub fn read_classic_page_tree(envelope: &PdfEnvelope) -> Result<ClassicPageTree, ClassicPageTreeError> {
+    traverse(envelope, false).map(|layout| layout.tree)
+}
+
+/// Resolves direct page geometry along the same validated tree traversal.
+/// # Errors
+/// Returns tree errors or typed geometry errors for missing/unsupported boxes,
+/// invalid rotations, invalid scale or nonpositive visible dimensions.
+pub fn read_classic_page_layout(
     envelope: &PdfEnvelope,
-) -> Result<ClassicPageTree, ClassicPageTreeError> {
+) -> Result<ClassicPageLayout, ClassicPageTreeError> {
+    traverse(envelope, true)
+}
+
+fn traverse(
+    envelope: &PdfEnvelope,
+    geometry: bool,
+) -> Result<ClassicPageLayout, ClassicPageTreeError> {
     let (catalog, index) = read_catalog_indexed(envelope).map_err(ClassicPageTreeError::Catalog)?;
     let mut traversal = Traversal {
         index: &index,
         seen: BTreeSet::from([catalog.catalog.object_number]),
         pages: Vec::new(),
+        geometry: Vec::new(),
     };
-    let page_count = traversal.visit(catalog.pages_root, None, 0)?;
-    Ok(ClassicPageTree {
-        catalog: catalog.catalog,
-        pages_root: catalog.pages_root,
-        page_count,
-        pages: traversal.pages,
+    let inherited = geometry.then(InheritedGeometry::default);
+    let page_count = traversal.visit(catalog.pages_root, None, 0, inherited)?;
+    Ok(ClassicPageLayout {
+        tree: ClassicPageTree {
+            catalog: catalog.catalog,
+            pages_root: catalog.pages_root,
+            page_count,
+            pages: traversal.pages,
+        },
+        pages: traversal.geometry,
     })
 }
 
@@ -57,6 +82,7 @@ struct Traversal<'a, 'b> {
     index: &'a DictionaryIndex<'b>,
     seen: BTreeSet<u32>,
     pages: Vec<PdfObjectReference>,
+    geometry: Vec<ClassicPageGeometry>,
 }
 
 impl Traversal<'_, '_> {
@@ -65,6 +91,7 @@ impl Traversal<'_, '_> {
         node: PdfObjectReference,
         parent: Option<PdfObjectReference>,
         depth: usize,
+        inherited: Option<InheritedGeometry>,
     ) -> Result<u32, ClassicPageTreeError> {
         // @dev-id TO-PDF-PAGETREE-001
         // Reject cycles and shared descendants before parsing them again.
@@ -78,18 +105,32 @@ impl Traversal<'_, '_> {
         if self.seen.len() > MAX_CLASSIC_XREF_ENTRIES {
             return Err(ClassicPageTreeError::NodeLimit);
         }
-        let dictionary = self.index.dictionary_at(node).map_err(ClassicPageTreeError::Catalog)?;
+        let dictionary = self
+            .index
+            .dictionary_at(node)
+            .map_err(ClassicPageTreeError::Catalog)?;
         match (parent, dictionary.get(b"Parent".as_slice())) {
             (None, None) => {}
             (Some(expected), Some(PdfValue::Reference(actual))) if expected == *actual => {}
             _ => return Err(ClassicPageTreeError::InvalidParent(node)),
         }
+        let inherited = inherited
+            .map(|value| value.resolve(node, &dictionary))
+            .transpose()
+            .map_err(ClassicPageTreeError::Geometry)?;
         if has_type(&dictionary, b"Pages") {
-            return self.visit_branch(node, depth, &dictionary);
+            return self.visit_branch(node, depth, &dictionary, inherited);
         }
         if parent.is_some() && has_type(&dictionary, b"Page") {
             if dictionary.contains_key(b"Kids".as_slice()) {
                 return Err(ClassicPageTreeError::InvalidChildren(node));
+            }
+            if let Some(value) = inherited {
+                self.geometry.push(
+                    value
+                        .finish(node, &dictionary)
+                        .map_err(ClassicPageTreeError::Geometry)?,
+                );
             }
             self.pages.push(node);
             return Ok(1);
@@ -102,11 +143,13 @@ impl Traversal<'_, '_> {
         node: PdfObjectReference,
         depth: usize,
         dictionary: &PdfDictionary,
+        inherited: Option<InheritedGeometry>,
     ) -> Result<u32, ClassicPageTreeError> {
         let Some(PdfValue::Integer(count)) = dictionary.get(b"Count".as_slice()) else {
             return Err(ClassicPageTreeError::InvalidCount(node));
         };
-        let declared = u32::try_from(*count).map_err(|_| ClassicPageTreeError::InvalidCount(node))?;
+        let declared =
+            u32::try_from(*count).map_err(|_| ClassicPageTreeError::InvalidCount(node))?;
         if usize::try_from(declared).map_or(true, |n| n > MAX_CLASSIC_XREF_ENTRIES) {
             return Err(ClassicPageTreeError::InvalidCount(node));
         }
@@ -119,7 +162,7 @@ impl Traversal<'_, '_> {
                 return Err(ClassicPageTreeError::InvalidChildren(node));
             };
             actual = actual
-                .checked_add(self.visit(*reference, Some(node), depth + 1)?)
+                .checked_add(self.visit(*reference, Some(node), depth + 1, inherited)?)
                 .ok_or(ClassicPageTreeError::NodeLimit)?;
         }
         if actual != declared {

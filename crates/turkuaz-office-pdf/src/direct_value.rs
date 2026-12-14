@@ -5,7 +5,7 @@
 // Aciklama: Dictionary, array, name, integer, reference ve hex string subset
 // Bagimli Oldugu Katman: Service -> Model -> Config
 
-use crate::config::{MAX_DIRECT_VALUE_DEPTH, MAX_DIRECT_VALUE_NODES};
+use crate::config::{MAX_DIRECT_VALUE_DEPTH, MAX_DIRECT_VALUE_NODES, MAX_REAL_TOKEN_BYTES};
 use crate::model::{PdfDictionary, PdfObjectReference, PdfValue};
 use crate::service::is_pdf_whitespace;
 
@@ -96,6 +96,33 @@ fn hex_digit(byte: u8) -> Option<u8> {
 
 fn integer(bytes: &[u8]) -> Option<i64> {
     std::str::from_utf8(bytes).ok()?.parse().ok()
+}
+
+// @dev-id TO-PDF-NUMBER-001
+// A PDF real is a signed decimal, never exponent notation or a special float.
+fn real(bytes: &[u8]) -> Option<String> {
+    if bytes.len() > MAX_REAL_TOKEN_BYTES {
+        return None;
+    }
+    let digits = match bytes.first() {
+        Some(b'+' | b'-') => &bytes[1..],
+        _ => bytes,
+    };
+    let mut dot = false;
+    let mut has_digit = false;
+    for &byte in digits {
+        if byte.is_ascii_digit() {
+            has_digit = true;
+        } else if byte == b'.' && !dot {
+            dot = true;
+        } else {
+            return None;
+        }
+    }
+    if !dot || !has_digit {
+        return None;
+    }
+    std::str::from_utf8(bytes).ok().map(str::to_owned)
 }
 
 fn reference(number: i64, input: &[u8]) -> Option<(PdfObjectReference, &[u8])> {
@@ -235,7 +262,11 @@ impl Parser<'_> {
             b"false" => Ok(PdfValue::Boolean(false)),
             b"" => Err(DirectValueError::InvalidSyntax),
             _ => {
-                let number = integer(raw).ok_or(DirectValueError::UnsupportedValue)?;
+                let Some(number) = integer(raw) else {
+                    return real(raw)
+                        .map(PdfValue::Real)
+                        .ok_or(DirectValueError::UnsupportedValue);
+                };
                 if let Some((value, remaining)) = reference(number, rest) {
                     self.input = remaining;
                     Ok(PdfValue::Reference(value))
