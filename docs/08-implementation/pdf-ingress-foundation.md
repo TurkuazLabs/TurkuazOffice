@@ -338,3 +338,25 @@ The independent fixture bytes were generated locally with Python;
 Rust compilation, fmt, clippy, Rust tests and dependency audit NOT RUN.
 BLOCKERS: LZW, predictors, broader object syntax, graphics commands,
 real PDF fixtures, and sandboxed rendering. No merge or release.
+
+## P-PDF.15 - Bounded LZWDecode
+
+GOAL: add MSB-first LZW 9-12 bit decoding, clear/EOD codes,
+EarlyChange 0/1 (default 1), dictionary growth and special next-code
+expansion. Fixed 4096-entry prefix/suffix tables and 4096-byte
+scratch, no per-entry string allocation. Reuse existing decoded
+output/work limits and ordered filter stages. Strict first clear,
+explicit EOD, zero final padding and no trailing bytes. At table
+capacity, continue reading valid codes until clear/EOD.
+DecodeParms now validates LZW EarlyChange only, accepts direct
+dictionary for a single named filter or aligned array for a filter
+array; unknown/indirect parameters fail closed. TIFF/PNG predictors
+remain unsupported. No new dependency or lockfile edits.
+
+ACCEPTANCE: six synthetic tests for literals, special case, reset,
+both width schedules through 12 bits and table saturation, filter
+chain, invalid codes/padding/parameters and bounded expansion.
+Prior exact SHA 7ea715f: Windows/Linux Rust tests PASS (84 PDF
+tests each), format FAIL. Exact rustfmt hunks applied in 236c780,
+whose CI is in progress at candidate preparation. Local compilation,
+fmt, clippy and new Rust tests NOT RUN. No merge/release.

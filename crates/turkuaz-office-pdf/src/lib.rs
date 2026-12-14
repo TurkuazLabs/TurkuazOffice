@@ -10,6 +10,7 @@ mod config;
 mod content_filter;
 mod content_stream;
 mod direct_value;
+mod lzw;
 mod model;
 mod object_header;
 mod page_geometry;

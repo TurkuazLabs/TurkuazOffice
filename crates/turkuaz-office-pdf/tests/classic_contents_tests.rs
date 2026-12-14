@@ -304,7 +304,7 @@ fn rejects_missing_markers_malformed_data_and_trailing_bytes() {
 #[test]
 fn rejects_unsupported_filters_parameters_and_excessive_stages() {
     assert_filter_error(
-        "/Filter /LZWDecode",
+        "/Filter /DCTDecode",
         b"",
         ContentFilterError::UnsupportedFilter,
     );
@@ -469,5 +469,134 @@ fn decodes_large_dynamic_block_across_chunks() {
     assert_eq!(
         decode_classic_page_contents(&pdf, 0).unwrap().streams[0].bytes,
         expected
+    );
+}
+
+// Pack explicitly sized MSB-first codes independently of the decoder.
+fn pack_lzw(codes: &[(u16, u8)]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut pending = 0u32;
+    let mut count = 0u8;
+    for &(code, width) in codes {
+        assert!(code < (1u16 << width));
+        pending = (pending << width) | u32::from(code);
+        count += width;
+        while count >= 8 {
+            count -= 8;
+            bytes.push(u8::try_from(pending >> count).unwrap());
+            pending &= (1u32 << count) - 1;
+        }
+    }
+    if count != 0 {
+        bytes.push(u8::try_from(pending << (8 - count)).unwrap());
+    }
+    bytes
+}
+
+fn decoded_lzw(filter: &str, codes: &[(u16, u8)]) -> Vec<u8> {
+    let stream = encoded_stream(filter, &pack_lzw(codes));
+    let pdf = fixture("/Contents 4 0 R", &[&stream]);
+    decode_classic_page_contents(&pdf, 0).unwrap().streams.remove(0).bytes
+}
+
+#[test]
+fn decodes_lzw_literals_special_case_and_clear() {
+    let codes = [
+        (256, 9), (65, 9), (258, 9), (259, 9), (256, 9), (66, 9), (257, 9),
+    ];
+    assert_eq!(decoded_lzw("/Filter /LZWDecode", &codes), b"AAAAAAB");
+    assert!(decoded_lzw("/Filter /LZWDecode", &[(256, 9), (257, 9)]).is_empty());
+}
+
+#[test]
+fn decodes_lzw_both_early_change_width_transitions_and_full_table() {
+    for early in [0usize, 1] {
+        let mut codes = vec![(256, 9)];
+        for i in 0..4000 {
+            // Decoder width changes after 254/255, 766/767,
+            // and 1790/1791 emitted literal codes respectively.
+            let width = if i < 255 - early {
+                9
+            } else if i < 767 - early {
+                10
+            } else if i < 1791 - early {
+                11
+            } else {
+                12
+            };
+            codes.push((65, width));
+        }
+        codes.extend_from_slice(&[(256, 12), (66, 9), (257, 9)]);
+        let filter = format!("/Filter /LZWDecode /DecodeParms << /EarlyChange {early} >>");
+        let mut expected = vec![b'A'; 4000];
+        expected.push(b'B');
+        assert_eq!(decoded_lzw(&filter, &codes), expected);
+    }
+}
+
+#[test]
+fn decodes_lzw_in_filter_chain_with_aligned_parameters() {
+    let payload = pack_lzw(&[(256, 9), (65, 9), (257, 9)]);
+    let mut hex = String::new();
+    use std::fmt::Write;
+    for byte in payload {
+        write!(&mut hex, "{byte:02x}").unwrap();
+    }
+    hex.push('>');
+    let stream = encoded_stream(
+        "/Filter [/ASCIIHexDecode /LZWDecode] /DecodeParms [null << /EarlyChange 0 >>]",
+        hex.as_bytes(),
+    );
+    let pdf = fixture("/Contents 4 0 R", &[&stream]);
+    assert_eq!(decode_classic_page_contents(&pdf, 0).unwrap().streams[0].bytes, b"A");
+}
+
+#[test]
+fn rejects_lzw_invalid_code_missing_clear_end_and_trailing() {
+    use ContentFilterError::{InvalidData, MissingEndMarker, TrailingData};
+    for (codes, error) in [
+        (vec![(65, 9), (257, 9)], InvalidData),
+        (vec![(256, 9), (258, 9), (257, 9)], InvalidData),
+        (vec![(256, 9), (65, 9), (260, 9), (257, 9)], InvalidData),
+        (vec![(256, 9), (65, 9)], MissingEndMarker),
+    ] {
+        assert_filter_error("/Filter /LZWDecode", &pack_lzw(&codes), error);
+    }
+    let mut payload = pack_lzw(&[(256, 9), (65, 9), (257, 9)]);
+    payload.push(0);
+    assert_filter_error("/Filter /LZWDecode", &payload, TrailingData);
+    let mut padding = pack_lzw(&[(256, 9), (257, 9)]);
+    *padding.last_mut().unwrap() |= 1;
+    assert_filter_error("/Filter /LZWDecode", &padding, TrailingData);
+}
+
+#[test]
+fn rejects_lzw_invalid_parameters() {
+    let payload = pack_lzw(&[(256, 9), (257, 9)]);
+    for parameters in [
+        "<< /EarlyChange 2 >>",
+        "<< /EarlyChange 1.0 >>",
+        "<< /Predictor 2 >>",
+        "4 0 R",
+    ] {
+        let filter = format!("/Filter /LZWDecode /DecodeParms {parameters}");
+        assert_filter_error(&filter, &payload, ContentFilterError::UnsupportedParameters);
+    }
+}
+
+#[test]
+fn bounds_lzw_expansion() {
+    let mut codes = vec![(256, 9), (65, 9)];
+    for code in 258..4096u16 {
+        let width = if code < 511 { 9 } else if code < 1023 { 10 }
+            else if code < 2047 { 11 } else { 12 };
+        codes.push((code, width));
+    }
+    codes.extend(std::iter::repeat_n((4095, 12), 3000));
+    codes.push((257, 12));
+    assert_filter_error(
+        "/Filter /LZWDecode",
+        &pack_lzw(&codes),
+        ContentFilterError::OutputLimit,
     );
 }

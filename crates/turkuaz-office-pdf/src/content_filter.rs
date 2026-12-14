@@ -1,7 +1,7 @@
 // Dosya Yolu: REPO_ROOT/crates/turkuaz-office-pdf/src/content_filter.rs
 // Amac: PDF sayfa akislari icin sinirli temel filtre cozumleme
 // Modul - FileType: Service - Rust
-// Version: 0.2.0
+// Version: 0.3.0
 // Aciklama: ASCIIHex, ASCII85, RunLength, Flate; bounded ordered filter stages
 // Bagimli Oldugu Katman: Service -> Model -> Config
 
@@ -18,6 +18,7 @@ use crate::model::{
     ClassicDecodedPage, ClassicDecodedStream, PdfDictionary, PdfEnvelope, PdfObjectReference,
     PdfValue,
 };
+use crate::lzw::decode_lzw;
 use crate::service::is_pdf_whitespace;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,6 +47,7 @@ enum Filter {
     Ascii85,
     RunLength,
     Flate,
+    Lzw { early_change: u16 },
 }
 
 impl Filter {
@@ -55,13 +57,14 @@ impl Filter {
             b"ASCII85Decode" => Ok(Self::Ascii85),
             b"RunLengthDecode" => Ok(Self::RunLength),
             b"FlateDecode" => Ok(Self::Flate),
+            b"LZWDecode" => Ok(Self::Lzw { early_change: 1 }),
             _ => Err(ContentFilterError::UnsupportedFilter),
         }
     }
 }
 
 fn filters(dictionary: &PdfDictionary) -> Result<Vec<Filter>, ContentFilterError> {
-    let names = match dictionary.get(b"Filter".as_slice()) {
+    let mut names = match dictionary.get(b"Filter".as_slice()) {
         None | Some(PdfValue::Null) => Vec::new(),
         Some(PdfValue::Name(name)) => vec![Filter::from_name(name)?],
         Some(PdfValue::Array(values)) => {
@@ -81,17 +84,44 @@ fn filters(dictionary: &PdfDictionary) -> Result<Vec<Filter>, ContentFilterError
         }
         _ => return Err(ContentFilterError::InvalidFilter),
     };
-    // Only parameter-free filters are implemented. Never silently ignore
-    // dictionaries or indirect parameters that could change decoding.
     match dictionary.get(b"DecodeParms".as_slice()) {
         None | Some(PdfValue::Null) => {}
+        Some(value @ PdfValue::Dictionary(_))
+            if names.len() == 1
+                && matches!(dictionary.get(b"Filter".as_slice()), Some(PdfValue::Name(_))) =>
+        {
+            names[0] = with_parameters(names[0], value)?;
+        }
         Some(PdfValue::Array(values))
             if !names.is_empty()
                 && values.len() == names.len()
-                && values.iter().all(|value| matches!(value, PdfValue::Null)) => {}
+                && matches!(dictionary.get(b"Filter".as_slice()), Some(PdfValue::Array(_))) =>
+        {
+            for (filter, value) in names.iter_mut().zip(values) {
+                *filter = with_parameters(*filter, value)?;
+            }
+        }
         _ => return Err(ContentFilterError::UnsupportedParameters),
     }
     Ok(names)
+}
+
+fn with_parameters(filter: Filter, value: &PdfValue) -> Result<Filter, ContentFilterError> {
+    if matches!(value, PdfValue::Null) {
+        return Ok(filter);
+    }
+    let (Filter::Lzw { .. }, PdfValue::Dictionary(parameters)) = (filter, value) else {
+        return Err(ContentFilterError::UnsupportedParameters);
+    };
+    let mut early_change = 1;
+    for (key, value) in parameters {
+        match (key.as_slice(), value) {
+            (b"EarlyChange", PdfValue::Integer(0)) => early_change = 0,
+            (b"EarlyChange", PdfValue::Integer(1)) => early_change = 1,
+            _ => return Err(ContentFilterError::UnsupportedParameters),
+        }
+    }
+    Ok(Filter::Lzw { early_change })
 }
 
 struct Budget {
@@ -287,6 +317,9 @@ fn decode_stage(
         Filter::Ascii85 => ascii85(input, &mut output)?,
         Filter::RunLength => run_length(input, &mut output)?,
         Filter::Flate => flate(input, &mut output)?,
+        Filter::Lzw { early_change } => {
+            decode_lzw(input, early_change, |bytes| output.append(bytes))?;
+        }
     }
     Ok(output.bytes)
 }
