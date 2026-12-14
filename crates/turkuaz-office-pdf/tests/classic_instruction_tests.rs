@@ -907,3 +907,85 @@ fn raster_dash_rejects_closed_seams_zero_entries_and_amplification() {
         ));
     }
 }
+
+#[test]
+fn raster_stroke_round_cubic_draws_arch_not_chord() {
+    use turkuaz_office_pdf::rasterize_classic_path_page;
+
+    let pdf = fixture_with_geometry(
+        &[b"2 w 1 J 1 j 2 2 m 2 10 10 10 10 2 c S"],
+        "/MediaBox [0 0 12 12]",
+    );
+    let image = rasterize_classic_path_page(&pdf, 0, 72.0, 1.0).unwrap();
+    assert_eq!(image.pixel(5, 4), Some(raster_rgb(0, 0, 0)));
+    assert_eq!(image.pixel(5, 9), Some(raster_rgb(255, 255, 255)));
+    assert_eq!(image.pixel(1, 9), Some(raster_rgb(0, 0, 0)));
+}
+
+#[test]
+fn raster_stroke_flat_round_cubic_matches_line() {
+    use turkuaz_office_pdf::rasterize_classic_path_page;
+
+    let curve = fixture_with_geometry(
+        &[b"2 w 1 J 1 j 2 3 m 3 3 5 3 6 3 c S"],
+        "/MediaBox [0 0 8 6]",
+    );
+    let line = fixture_with_geometry(
+        &[b"2 w 1 J 1 j 2 3 m 6 3 l S"],
+        "/MediaBox [0 0 8 6]",
+    );
+    assert_eq!(
+        rasterize_classic_path_page(&curve, 0, 72.0, 1.0).unwrap(),
+        rasterize_classic_path_page(&line, 0, 72.0, 1.0).unwrap()
+    );
+}
+
+#[test]
+fn raster_stroke_round_cubic_preserves_anisotropic_ctm() {
+    use turkuaz_office_pdf::rasterize_classic_path_page;
+
+    let pdf = fixture_with_geometry(
+        &[b"2 0 0 1 0 0 cm 2 w 1 J 1 j 1 2 m 1 10 5 10 5 2 c S"],
+        "/MediaBox [0 0 12 12]",
+    );
+    let image = rasterize_classic_path_page(&pdf, 0, 72.0, 1.0).unwrap();
+    assert_eq!(image.pixel(5, 4), Some(raster_rgb(0, 0, 0)));
+    assert_eq!(image.pixel(0, 9), Some(raster_rgb(0, 0, 0)));
+    assert_eq!(image.pixel(5, 9), Some(raster_rgb(255, 255, 255)));
+}
+
+#[test]
+fn raster_stroke_round_cubic_rejects_dashed_curves() {
+    use turkuaz_office_pdf::{ClassicRasterError, RasterError, rasterize_classic_path_page};
+
+    let pdf = fixture_with_geometry(
+        &[b"1 J 1 j [2 2] 0 d 1 1 m 1 2 3 2 3 3 c S"],
+        "/MediaBox [0 0 4 4]",
+    );
+    assert!(matches!(
+        rasterize_classic_path_page(&pdf, 0, 72.0, 1.0),
+        Err(ClassicRasterError::Paint {
+            error: RasterError::UnsupportedCurve,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn raster_stroke_round_cubic_bounds_subdivision() {
+    use turkuaz_office_pdf::{ClassicRasterError, RasterError, rasterize_classic_path_page};
+
+    let pdf = fixture_with_geometry(
+        &[b"1 J 1 j 0 0 m 0 750000000 750000000 750000000 750000000 0 c S"],
+        "/MediaBox [0 0 1 1]",
+    );
+    assert!(matches!(
+        rasterize_classic_path_page(&pdf, 0, 1200.0, 64.0),
+        Err(ClassicRasterError::Paint {
+            error: RasterError::CurveSubdivisionLimit
+                | RasterError::EdgeLimit
+                | RasterError::WorkLimit,
+            ..
+        })
+    ));
+}

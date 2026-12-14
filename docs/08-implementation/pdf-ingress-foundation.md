@@ -638,3 +638,22 @@ Community-preview 49392421031 and reachability audit 49392421053
 PASS. Rust quality failed Format only; apply all five exact hunks
 from job 152019912288. Clippy was not reached. New exact SHA CI
 remains required. No merge/release.
+
+## P-PDF.25D.1 - Round solid cubic strokes
+
+GOAL: reuse the bounded cubic subdivision routine for stroke centerlines
+in user space, with device-scale-aware tolerance. Render the round
+offset outline through the canonical stroke pipeline, preserving CTM,
+original colors, caps and joins. Split 0.25 pixel geometric tolerance
+between centerline and round polygon approximation. Bound output
+segments, recursion, edge count and shared work. Only solid positive
+width cubic strokes with round caps and round joins are admitted in
+this first subset; dashed curves, other curve join/cap styles, zero
+width, zero-length collapsed leaves and closed dashed seams remain
+explicit errors. No new dependencies.
+
+ACCEPTANCE: five tests for arch versus chord, flat cubic equivalence,
+anisotropic CTM, unsupported dashed curves and subdivision limit.
+Previous SHA 5bbd10b Windows/Linux 164 each PASS; five rustfmt hunks
+corrected at 7f2e9ce. New candidate Rust compile/fmt/clippy/tests
+NOT RUN. No merge/release.

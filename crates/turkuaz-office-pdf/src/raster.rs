@@ -8,7 +8,7 @@
 use crate::color::{ColorConversionError, PdfRgb8, device_color_to_rgb8};
 use crate::config::{
     CURVE_FLATNESS_PIXELS, MAX_CURVE_SUBDIVISION_DEPTH, MAX_RASTER_EDGES, MAX_RASTER_PIXELS,
-    MAX_RASTER_WORK,
+    MAX_RASTER_WORK, MAX_VECTOR_SEGMENTS,
 };
 use crate::dash::split_linear_dashes;
 use crate::model::{
@@ -123,17 +123,16 @@ fn distance_to_segment(p: PdfPoint, a: PdfPoint, b: PdfPoint) -> f64 {
 // finite chord, not its infinite line: collinear reversals and coincident
 // endpoints must not be mistaken for a flat zero-length segment.
 fn flatten_cubic(
-    edges: &mut Vec<Edge>,
     points: [PdfPoint; 4],
+    tolerance: f64,
     depth: u8,
     work: &mut Work,
+    emit: &mut impl FnMut(PdfPoint, PdfPoint) -> Result<(), RasterError>,
 ) -> Result<(), RasterError> {
     work.charge(1)?;
     let [a, b, c, d] = points;
-    if distance_to_segment(b, a, d) <= CURVE_FLATNESS_PIXELS
-        && distance_to_segment(c, a, d) <= CURVE_FLATNESS_PIXELS
-    {
-        return edge(edges, a, d);
+    if distance_to_segment(b, a, d) <= tolerance && distance_to_segment(c, a, d) <= tolerance {
+        return emit(a, d);
     }
     if depth >= MAX_CURVE_SUBDIVISION_DEPTH {
         return Err(RasterError::CurveSubdivisionLimit);
@@ -144,8 +143,8 @@ fn flatten_cubic(
     let abc = midpoint(ab, bc);
     let bcd = midpoint(bc, cd);
     let center = midpoint(abc, bcd);
-    flatten_cubic(edges, [a, ab, abc, center], depth + 1, work)?;
-    flatten_cubic(edges, [center, bcd, cd, d], depth + 1, work)
+    flatten_cubic([a, ab, abc, center], tolerance, depth + 1, work, emit)?;
+    flatten_cubic([center, bcd, cd, d], tolerance, depth + 1, work, emit)
 }
 
 fn polygon_edges(
@@ -190,10 +189,11 @@ fn polygon_edges(
                 let last = current.ok_or(RasterError::InvalidPath)?;
                 let end = project(end)?;
                 flatten_cubic(
-                    &mut edges,
                     [last, project(control1)?, project(control2)?, end],
+                    CURVE_FLATNESS_PIXELS,
                     0,
                     work,
+                    &mut |a, b| edge(&mut edges, a, b),
                 )?;
                 current = Some(end);
             }
@@ -319,6 +319,83 @@ fn fill_edges(
     Ok(())
 }
 
+// @dev-id TO-PDF-STROKE-003
+// Round cap/join strokes are the union of radius-offset centerline
+// segments. Subdivide in user space to preserve anisotropic CTMs;
+// use a conservative device scale to bound centerline error.
+fn curved_stroke_segments(
+    paint: &ClassicPathPaint,
+    viewport: &PdfViewport,
+    device_scale: f64,
+    work: &mut Work,
+) -> Result<Vec<PdfPathSegment>, RasterError> {
+    if paint.state.line_cap != 1
+        || paint.state.line_join != 1
+        || paint.state.line_width <= 0.0
+        || !paint.state.dash_pattern.is_empty()
+        || !device_scale.is_finite()
+        || device_scale <= 0.0
+    {
+        return Err(RasterError::UnsupportedCurve);
+    }
+    // Split the existing tolerance between centerline and disk outline
+    // approximation. Round disk uses the remaining half for curved strokes.
+    let tolerance = (CURVE_FLATNESS_PIXELS / 2.0) / device_scale;
+    let mut output = Vec::new();
+    let mut current = None;
+    let mut start = None;
+    let mut push = |segment| {
+        if output.len() >= MAX_VECTOR_SEGMENTS {
+            return Err(RasterError::EdgeLimit);
+        }
+        output.push(segment);
+        Ok(())
+    };
+    for segment in &paint.segments {
+        match *segment {
+            PdfPathSegment::Move(point) => {
+                current = Some(point);
+                start = Some(point);
+                push(*segment)?;
+            }
+            PdfPathSegment::Line(point) => {
+                current = Some(point);
+                push(*segment)?;
+            }
+            PdfPathSegment::Close => {
+                current = start;
+                push(*segment)?;
+            }
+            PdfPathSegment::Cubic {
+                control1,
+                control2,
+                end,
+            } => {
+                let last = current.ok_or(RasterError::InvalidPath)?;
+                for point in [last, control1, control2, end] {
+                    viewport
+                        .project_user_point(paint.state.matrix, point)
+                        .map_err(RasterError::Projection)?;
+                }
+                flatten_cubic(
+                    [last, control1, control2, end],
+                    tolerance,
+                    0,
+                    work,
+                    &mut |a, b| {
+                        if a == b {
+                            return Err(RasterError::UnsupportedCurve);
+                        }
+                        push(PdfPathSegment::Line(b))
+                    },
+                )?;
+                current = Some(end);
+            }
+        }
+    }
+    Ok(output)
+}
+
 fn render_paint(
     page: &mut PdfRasterPage,
     viewport: &PdfViewport,
@@ -342,14 +419,26 @@ fn render_paint(
         let color = device_color_to_rgb8(paint.state.stroke).map_err(RasterError::Color)?;
         let mut edges = Vec::new();
         let device_scale = viewport.linear_scale_bound(paint.state.matrix);
-        let dashed;
-        let segments = if paint.state.dash_pattern.is_empty() {
+        let generated;
+        let has_curve = paint
+            .segments
+            .iter()
+            .any(|segment| matches!(segment, PdfPathSegment::Cubic { .. }));
+        let segments = if has_curve {
+            generated = curved_stroke_segments(paint, viewport, device_scale, work)?;
+            generated.as_slice()
+        } else if paint.state.dash_pattern.is_empty() {
             paint.segments.as_slice()
         } else {
-            dashed = split_linear_dashes(paint, |amount| work.charge(amount))?;
-            dashed.as_slice()
+            generated = split_linear_dashes(paint, |amount| work.charge(amount))?;
+            generated.as_slice()
         };
-        stroke_polygons(paint, segments, device_scale, |polygon| {
+        let outline_scale = if has_curve {
+            device_scale * 2.0
+        } else {
+            device_scale
+        };
+        stroke_polygons(paint, segments, outline_scale, |polygon| {
             work.charge(u64::try_from(polygon.len()).map_err(|_| RasterError::WorkLimit)?)?;
             let project = |point| {
                 viewport
@@ -389,7 +478,8 @@ pub fn rasterize_classic_fill_page(
 
 /// Rasterizes path fills and straight-line strokes with butt/round/square
 /// caps and miter/round/bevel joins. Positive dash arrays on open paths
-/// are supported. Unsupported styles fail without returning
+/// and solid cubic strokes with round caps and joins are supported.
+/// Unsupported styles fail without returning
 /// a partial page. Uses the same raster pipeline as the fill-only API.
 ///
 /// # Errors
