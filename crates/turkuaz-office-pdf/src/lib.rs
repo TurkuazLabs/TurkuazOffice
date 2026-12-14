@@ -20,6 +20,7 @@ mod page_tree;
 mod predictor;
 mod service;
 mod trailer;
+mod vector_path;
 mod xref;
 
 pub use catalog::{ClassicCatalogError, read_classic_catalog};
@@ -31,7 +32,7 @@ pub use config::{
     MAX_PAGE_CONTENT_BYTES, MAX_PAGE_CONTENT_STREAMS, MAX_PAGE_COORDINATE,
     MAX_PAGE_STREAM_METADATA_BYTES, MAX_PAGE_TREE_DEPTH, MAX_PAGE_USER_UNIT, MAX_PDF_INPUT_BYTES,
     MAX_REAL_TOKEN_BYTES, MAX_TRAILER_DICTIONARY_BYTES, MAX_GRAPHICS_STATE_DEPTH,
-    MAX_GRAPHICS_DASH_ENTRIES, MAX_GRAPHICS_NUMBER,
+    MAX_GRAPHICS_DASH_ENTRIES, MAX_GRAPHICS_NUMBER, MAX_VECTOR_PAINTS, MAX_VECTOR_SEGMENTS,
 };
 pub use content_filter::{ClassicDecodeError, ContentFilterError, decode_classic_page_contents};
 pub use content_instruction::{ClassicInstructionError, ContentSyntaxError, read_classic_page_instructions};
@@ -44,10 +45,12 @@ pub use model::{
     ClassicPageTree, ClassicTrailer, ClassicXrefEntry, ClassicXrefEntryKind, ClassicXrefTable,
     PdfDictionary, PdfEnvelope, PdfHeaderVersion, PdfObjectReference, PdfRectangle, PdfValue,
     ClassicGraphicsState, ClassicPageGraphicsState, PdfAffineMatrix, PdfDeviceColor,
+    ClassicPathPaint, ClassicVectorPage, PdfFillRule, PdfPaintMode, PdfPathSegment, PdfPoint,
 };
 pub use object_header::{ClassicObjectHeaderError, read_classic_object_headers};
 pub use page_geometry::PageGeometryError;
 pub use page_tree::{ClassicPageTreeError, read_classic_page_layout, read_classic_page_tree};
 pub use service::{PdfInputError, read_pdf_envelope};
 pub use trailer::{ClassicTrailerError, read_classic_trailer};
+pub use vector_path::{ClassicVectorError, VectorPathError, read_classic_vector_page};
 pub use xref::{ClassicXrefError, read_classic_xref};

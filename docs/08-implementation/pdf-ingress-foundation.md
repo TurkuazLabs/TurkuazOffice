@@ -447,3 +447,26 @@ invalid numbers/dashes, stack limits and unsupported instructions.
 Previous exact SHA 5708cb4 Windows/Linux 90 PDF tests each PASS.
 P-PDF.18 CI is in progress. Local compile/fmt/clippy/new tests
 NOT RUN. No merge/release.
+
+## P-PDF.20 - Vector path paint records
+
+GOAL: normalize m/l/c/v/y/re/h into move, line, cubic and close
+segments; record S/s/f/F/f*/B/B*/b/b* with distinct fill rules and
+explicit close behavior. n discards the path. Preserve open stroke
+ends, implicit fill closure semantics, subpath continuation after
+close, rectangle orientation and original paint order. Reuse the
+graphics state machine and capture a bounded snapshot at paint.
+Coordinates remain in local user space with CTM; page/device
+transformation, clipping, text, resources and rasterization are
+not implemented. State changes within a path are rejected.
+Strict limits: 100000 total constructed segments including discarded
+paths, 8192 paint records, existing numeric/stack/dash limits.
+Reject missing current points, unfinished paths/stacks and unsupported
+clipping. No new dependencies.
+
+ACCEPTANCE: eight synthetic tests for rectangle orientation, cubic
+shorthand/close continuation, paint mode, cross-stream state snapshot,
+discard, malformed transitions/numeric bounds, unfinished paths/stacks
+and aggregate segment/paint limits. P-PDF.18 exact-SHA CI is in
+progress at candidate creation. Local compile/fmt/clippy/tests
+NOT RUN. No merge/release.

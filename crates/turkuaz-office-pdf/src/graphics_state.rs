@@ -36,7 +36,7 @@ pub enum ClassicGraphicsError {
     UnbalancedStack,
 }
 
-fn checked(value: f64) -> Result<f64, GraphicsStateError> {
+pub(crate) fn checked(value: f64) -> Result<f64, GraphicsStateError> {
     if value.is_finite() && value.abs() <= MAX_GRAPHICS_NUMBER {
         Ok(value)
     } else {
@@ -58,7 +58,7 @@ fn number(value: &PdfValue) -> Result<f64, GraphicsStateError> {
     checked(value)
 }
 
-fn numbers<const N: usize>(values: &[PdfValue]) -> Result<[f64; N], GraphicsStateError> {
+pub(crate) fn numbers<const N: usize>(values: &[PdfValue]) -> Result<[f64; N], GraphicsStateError> {
     if values.len() != N {
         return Err(GraphicsStateError::InvalidOperand);
     }
@@ -147,6 +147,14 @@ pub(crate) struct StateMachine {
 }
 
 impl StateMachine {
+    pub(crate) fn snapshot(&self) -> ClassicGraphicsState {
+        self.state.clone()
+    }
+
+    pub(crate) fn is_balanced(&self) -> bool {
+        self.stack.is_empty()
+    }
+
     pub(crate) fn apply(
         &mut self,
         instruction: &ClassicContentInstruction,

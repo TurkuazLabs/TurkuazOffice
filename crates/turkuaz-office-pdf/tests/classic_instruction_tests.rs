@@ -236,3 +236,139 @@ fn graphics_state_rejects_unimplemented_commands_instead_of_ignoring_them() {
         ));
     }
 }
+
+fn vector_point(x: f64, y: f64) -> turkuaz_office_pdf::PdfPoint {
+    turkuaz_office_pdf::PdfPoint { x, y }
+}
+
+#[test]
+fn vector_path_expands_negative_rectangle_and_preserves_fill_rule() {
+    use turkuaz_office_pdf::{PdfFillRule, PdfPaintMode, PdfPathSegment, read_classic_vector_page};
+
+    let pdf = fixture(&[b"10 20 -3 4 re f*"]);
+    let page = read_classic_vector_page(&pdf, 0).unwrap();
+    assert_eq!(page.paints.len(), 1);
+    assert_eq!(page.paints[0].mode, PdfPaintMode::Fill(PdfFillRule::EvenOdd));
+    assert_eq!(
+        page.paints[0].segments,
+        [
+            PdfPathSegment::Move(vector_point(10.0, 20.0)),
+            PdfPathSegment::Line(vector_point(7.0, 20.0)),
+            PdfPathSegment::Line(vector_point(7.0, 24.0)),
+            PdfPathSegment::Line(vector_point(10.0, 24.0)),
+            PdfPathSegment::Close,
+        ]
+    );
+}
+
+#[test]
+fn vector_path_expands_cubic_shorthand_and_close_continuation() {
+    use turkuaz_office_pdf::{PdfPathSegment, read_classic_vector_page};
+
+    let pdf = fixture(&[b"1 2 m 3 4 5 6 v 7 8 9 10 y h 11 12 l S"]);
+    let page = read_classic_vector_page(&pdf, 0).unwrap();
+    assert_eq!(
+        page.paints[0].segments,
+        [
+            PdfPathSegment::Move(vector_point(1.0, 2.0)),
+            PdfPathSegment::Cubic {
+                control1: vector_point(1.0, 2.0),
+                control2: vector_point(3.0, 4.0),
+                end: vector_point(5.0, 6.0),
+            },
+            PdfPathSegment::Cubic {
+                control1: vector_point(7.0, 8.0),
+                control2: vector_point(9.0, 10.0),
+                end: vector_point(9.0, 10.0),
+            },
+            PdfPathSegment::Close,
+            PdfPathSegment::Move(vector_point(1.0, 2.0)),
+            PdfPathSegment::Line(vector_point(11.0, 12.0)),
+        ]
+    );
+}
+
+#[test]
+fn vector_path_preserves_open_fill_stroke_and_explicit_close() {
+    use turkuaz_office_pdf::{PdfFillRule, PdfPaintMode, PdfPathSegment, read_classic_vector_page};
+
+    let pdf = fixture(&[b"0 0 m 1 2 l B 0 0 m 1 2 l b*"]);
+    let page = read_classic_vector_page(&pdf, 0).unwrap();
+    assert_eq!(page.paints[0].mode, PdfPaintMode::FillStroke(PdfFillRule::NonZero));
+    assert_eq!(page.paints[0].segments.len(), 2);
+    assert_eq!(page.paints[1].mode, PdfPaintMode::FillStroke(PdfFillRule::EvenOdd));
+    assert_eq!(page.paints[1].segments.last(), Some(&PdfPathSegment::Close));
+}
+
+#[test]
+fn vector_path_snapshots_state_and_carries_paths_across_streams() {
+    use turkuaz_office_pdf::read_classic_vector_page;
+
+    let pdf = fixture(&[
+        b"q 2 w 1 0 0 rg 2 0 0 2 4 5 cm 0 0 m",
+        b"2 3 l S Q 0 0 1 1 re f",
+    ]);
+    let page = read_classic_vector_page(&pdf, 0).unwrap();
+    assert_eq!(page.paints[0].stream, reference(5));
+    assert_eq!(page.paints[0].state.matrix, PdfAffineMatrix([2.0, 0.0, 0.0, 2.0, 4.0, 5.0]));
+    assert_eq!(page.paints[0].state.fill, PdfDeviceColor::Rgb([1.0, 0.0, 0.0]));
+    assert_eq!(page.paints[1].state, ClassicGraphicsState::default());
+}
+
+#[test]
+fn vector_path_discards_n_and_empty_paints() {
+    use turkuaz_office_pdf::read_classic_vector_page;
+
+    let pdf = fixture(&[b"n S f 0 0 1 1 re n"]);
+    assert!(read_classic_vector_page(&pdf, 0).unwrap().paints.is_empty());
+}
+
+#[test]
+fn vector_path_rejects_missing_points_and_state_inside_paths() {
+    use turkuaz_office_pdf::{ClassicVectorError, VectorPathError, read_classic_vector_page};
+
+    for (bytes, expected) in [
+        (b"1 2 l S".as_slice(), VectorPathError::MissingCurrentPoint),
+        (b"h".as_slice(), VectorPathError::MissingCurrentPoint),
+        (b"0 0 m q".as_slice(), VectorPathError::StateInsidePath),
+        (b"0 0 1 1 re W n".as_slice(), VectorPathError::UnsupportedClipping),
+        (b"1000000000 0 1 1 re f".as_slice(), VectorPathError::State(GraphicsStateError::NumericLimit)),
+    ] {
+        let pdf = fixture(&[bytes]);
+        assert!(matches!(
+            read_classic_vector_page(&pdf, 0),
+            Err(ClassicVectorError::Path { error, .. }) if error == expected
+        ));
+    }
+}
+
+#[test]
+fn vector_path_rejects_incomplete_path_or_stack() {
+    use turkuaz_office_pdf::{ClassicVectorError, read_classic_vector_page};
+
+    let pdf = fixture(&[b"0 0 m"]);
+    assert_eq!(read_classic_vector_page(&pdf, 0), Err(ClassicVectorError::IncompletePath));
+    let pdf = fixture(&[b"q"]);
+    assert_eq!(read_classic_vector_page(&pdf, 0), Err(ClassicVectorError::UnbalancedStack));
+}
+
+#[test]
+fn vector_path_bounds_aggregate_segments_and_paint_snapshots() {
+    use turkuaz_office_pdf::{
+        ClassicVectorError, MAX_VECTOR_PAINTS, MAX_VECTOR_SEGMENTS, VectorPathError,
+        read_classic_vector_page,
+    };
+
+    let bytes = b"0 0 1 1 re n ".repeat(MAX_VECTOR_SEGMENTS / 5 + 1);
+    let pdf = fixture(&[&bytes]);
+    assert!(matches!(
+        read_classic_vector_page(&pdf, 0),
+        Err(ClassicVectorError::Path { error: VectorPathError::SegmentLimit, .. })
+    ));
+    let bytes = b"0 0 m S ".repeat(MAX_VECTOR_PAINTS + 1);
+    let pdf = fixture(&[&bytes]);
+    assert!(matches!(
+        read_classic_vector_page(&pdf, 0),
+        Err(ClassicVectorError::Path { error: VectorPathError::PaintLimit, .. })
+    ));
+}

@@ -63,3 +63,7 @@ pub const MAX_CONTENT_OPERAND_BYTES: usize = 64 * 1024;
 pub const MAX_GRAPHICS_STATE_DEPTH: usize = 64;
 pub const MAX_GRAPHICS_DASH_ENTRIES: usize = 64;
 pub const MAX_GRAPHICS_NUMBER: f64 = 1_000_000_000.0;
+
+/// Aggregate path construction and paint-record limits per selected page.
+pub const MAX_VECTOR_SEGMENTS: usize = 100_000;
+pub const MAX_VECTOR_PAINTS: usize = 8192;

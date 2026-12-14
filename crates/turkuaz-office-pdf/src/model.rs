@@ -271,3 +271,54 @@ pub struct ClassicPageGraphicsState {
     pub state: ClassicGraphicsState,
     pub maximum_stack_depth: usize,
 }
+
+/// Point in the current user space. The paint record carries its transform.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PdfPoint {
+    pub x: f64,
+    pub y: f64,
+}
+
+/// Normalized path geometry; rectangle and shorthand curves are expanded.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PdfPathSegment {
+    Move(PdfPoint),
+    Line(PdfPoint),
+    Cubic {
+        control1: PdfPoint,
+        control2: PdfPoint,
+        end: PdfPoint,
+    },
+    Close,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PdfFillRule {
+    NonZero,
+    EvenOdd,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PdfPaintMode {
+    Stroke,
+    Fill(PdfFillRule),
+    FillStroke(PdfFillRule),
+}
+
+/// A single paint instruction, with its original path and state snapshot.
+/// Fill implicitly closes open subpaths; stroke preserves their open ends.
+#[derive(Debug, PartialEq)]
+pub struct ClassicPathPaint {
+    pub stream: PdfObjectReference,
+    pub byte_offset: usize,
+    pub segments: Vec<PdfPathSegment>,
+    pub mode: PdfPaintMode,
+    pub state: ClassicGraphicsState,
+}
+
+/// Ordered vector paint records. No clipping or rasterization is performed.
+#[derive(Debug, PartialEq)]
+pub struct ClassicVectorPage {
+    pub page: PdfObjectReference,
+    pub paints: Vec<ClassicPathPaint>,
+}
