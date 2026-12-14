@@ -1,7 +1,7 @@
 // Dosya Yolu: REPO_ROOT/crates/turkuaz-office-pdf/src/lib.rs
 // Amac: PDF ingress public API sinirini tanimlar
 // Modul - FileType: Library - Rust
-// Version: 0.4.0
+// Version: 0.4.1
 // Aciklama: PDF envelope preflight; parser veya renderer degildir
 // Bagimli Oldugu Katman: Service -> Model
 
@@ -14,8 +14,8 @@ mod trailer;
 mod xref;
 
 pub use config::{
-    MAX_CLASSIC_XREF_ENTRIES, MAX_DIRECT_VALUE_DEPTH, MAX_DIRECT_VALUE_NODES, MAX_OBJECT_HEADER_BYTES,
-    MAX_PDF_INPUT_BYTES, MAX_TRAILER_DICTIONARY_BYTES,
+    MAX_CLASSIC_XREF_ENTRIES, MAX_DIRECT_VALUE_DEPTH, MAX_DIRECT_VALUE_NODES,
+    MAX_OBJECT_HEADER_BYTES, MAX_PDF_INPUT_BYTES, MAX_TRAILER_DICTIONARY_BYTES,
 };
 pub use direct_value::DirectValueError;
 pub use model::{

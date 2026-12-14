@@ -1,7 +1,7 @@
 // Dosya Yolu: REPO_ROOT/crates/turkuaz-office-pdf/src/trailer.rs
 // Amac: Final klasik trailer metadata ve root referansini okur
 // Modul - FileType: Service - Rust
-// Version: 0.1.0
+// Version: 0.1.1
 // Aciklama: Strict single-section profile; encryption/update fail-closed
 // Bagimli Oldugu Katman: Service -> Model -> Config
 
@@ -27,14 +27,14 @@ pub enum ClassicTrailerError {
 /// # Errors
 /// Rejects malformed syntax, oversized dictionaries, encrypted or incremental
 /// trailers, and missing or mismatched size and root references.
-pub fn read_classic_trailer(
-    envelope: &PdfEnvelope,
-) -> Result<ClassicTrailer, ClassicTrailerError> {
+pub fn read_classic_trailer(envelope: &PdfEnvelope) -> Result<ClassicTrailer, ClassicTrailerError> {
     let table = read_classic_xref(envelope).map_err(ClassicTrailerError::CrossReference)?;
     let input = &envelope.bytes[table.trailer_offset..envelope.final_trailer_boundary];
     let input = input
         .strip_prefix(b"trailer")
-        .ok_or(ClassicTrailerError::Dictionary(DirectValueError::InvalidSyntax))?;
+        .ok_or(ClassicTrailerError::Dictionary(
+            DirectValueError::InvalidSyntax,
+        ))?;
     if input.len() > MAX_TRAILER_DICTIONARY_BYTES {
         return Err(ClassicTrailerError::ByteLimit);
     }
@@ -45,8 +45,7 @@ pub fn read_classic_trailer(
     if dictionary.contains_key(b"Encrypt".as_slice()) {
         return Err(ClassicTrailerError::Encrypted);
     }
-    if dictionary.contains_key(b"Prev".as_slice())
-        || dictionary.contains_key(b"XRefStm".as_slice())
+    if dictionary.contains_key(b"Prev".as_slice()) || dictionary.contains_key(b"XRefStm".as_slice())
     {
         return Err(ClassicTrailerError::UnsupportedRevision);
     }

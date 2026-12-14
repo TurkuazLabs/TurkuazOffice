@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/08-implementation/pdf-ingress-foundation.md
 Amac: Bagimsiz PDF modulunun ilk girdi kontratini kaydeder
 Modul - FileType: Documentation - Markdown
-Version: 0.4.0
+Version: 0.4.1
 Aciklama: Bounded reader ve strict envelope preflight; parser/renderer kabul siniri
 Bagimli Oldugu Katman: Documentation -> Service -> Model
 -->
@@ -150,3 +150,14 @@ and depth/node/byte budgets. New source remains candidate until the
 current baseline CI completes. No external dependencies, IPC, desktop,
 Writer, Sheet, Cargo workspace or lock changes. Local Rust toolchain
 unavailable; exact candidate compilation and formatting are NOT RUN.
+
+## P-PDF.07 - Trailer compiler-backed acceptance
+
+14 Aralik 2026: e17a8a5 aktif PR #87. Windows Rust job 151876544686
+ve Linux Rust job 151876544915 PASS; classic_trailer_tests 8/8 her
+iki platformda dogrulandi. Preview 49352288538 ve audit 49352288354
+PASS. Workspace 49352288283, Rust quality 151876544614 Format
+adiminda sekiz rustfmt diff'i nedeniyle FAIL; check/clippy NOT RUN.
+Uc dosyaya exact CI format hunk'lari uygulandi. Islevsel davranis,
+public API, dependency ve diger moduller degismedi. Yeni SHA CI
+bekleniyor. Katalog nesnesi ve sayfa agaci henuz okunmuyor.

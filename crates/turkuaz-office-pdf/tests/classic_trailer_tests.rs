@@ -1,7 +1,7 @@
 // Dosya Yolu: REPO_ROOT/crates/turkuaz-office-pdf/tests/classic_trailer_tests.rs
 // Amac: Strict klasik trailer ve direct value kontratini dogrular
 // Modul - FileType: Test - Rust
-// Version: 0.1.0
+// Version: 0.1.1
 // Aciklama: Typed values, resource budgets, root, duplicate keys ve policy
 // Bagimli Oldugu Katman: Service -> Model
 
@@ -68,7 +68,9 @@ fn accepts_comments_and_exact_reference_boundary() {
 fn rejects_duplicate_keys_after_decoding() {
     assert_eq!(
         inspect("<< /Size 2 /Root 1 0 R /R#6Fot 1 0 R >>"),
-        Err(ClassicTrailerError::Dictionary(DirectValueError::DuplicateKey))
+        Err(ClassicTrailerError::Dictionary(
+            DirectValueError::DuplicateKey
+        ))
     );
 }
 
@@ -110,12 +112,22 @@ fn validates_required_size_and_root_against_xref() {
 
 #[test]
 fn rejects_unsupported_and_malformed_values() {
-    for value in ["(literal)", "1.5", "<GG>", "/Bad#X0", "[1 2", "<< /A 1", "1 0 Rx"] {
+    for value in [
+        "(literal)",
+        "1.5",
+        "<GG>",
+        "/Bad#X0",
+        "[1 2",
+        "<< /A 1",
+        "1 0 Rx",
+    ] {
         assert!(inspect(&format!("<< /Size 2 /Root 1 0 R /Extra {value} >>")).is_err());
     }
     assert_eq!(
         inspect("<< /Size 2 /Root 1 0 R >> extra"),
-        Err(ClassicTrailerError::Dictionary(DirectValueError::TrailingData))
+        Err(ClassicTrailerError::Dictionary(
+            DirectValueError::TrailingData
+        ))
     );
 }
 
@@ -125,7 +137,9 @@ fn enforces_depth_and_node_budgets() {
     let nested = format!("{}null{}", "[".repeat(brackets), "]".repeat(brackets));
     assert_eq!(
         inspect(&format!("<< /Size 2 /Root 1 0 R /Extra {nested} >>")),
-        Err(ClassicTrailerError::Dictionary(DirectValueError::DepthLimit))
+        Err(ClassicTrailerError::Dictionary(
+            DirectValueError::DepthLimit
+        ))
     );
     let items = "null ".repeat(MAX_DIRECT_VALUE_NODES);
     assert_eq!(
