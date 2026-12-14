@@ -8,7 +8,7 @@
 use crate::catalog::{ClassicCatalogError, DictionaryIndex};
 use crate::config::{
     MAX_CONTENT_STREAM_BYTES, MAX_DICTIONARY_OBJECT_BYTES, MAX_PAGE_CONTENT_BYTES,
-    MAX_PAGE_CONTENT_STREAMS,
+    MAX_PAGE_CONTENT_STREAMS, MAX_PAGE_STREAM_METADATA_BYTES,
 };
 use crate::direct_value::{
     DirectValueError, read_dictionary_prefix, read_indirect_integer, skip_space, token,
@@ -29,6 +29,7 @@ pub enum ClassicContentError {
     InvalidBoundary(PdfObjectReference),
     StreamByteLimit(PdfObjectReference),
     PageByteLimit,
+    MetadataByteLimit,
     StreamCountLimit,
 }
 
@@ -64,10 +65,15 @@ pub fn read_classic_page_contents(
     };
     let mut streams = Vec::new();
     let mut total = 0usize;
+    let mut metadata_total = 0usize;
     // Repeated references are preserved in array order, including their
     // contribution to the aggregate limit. No concatenation is allocated.
     for reference in references {
-        let stream = read_stream(&index, reference)?;
+        let (stream, metadata_bytes) = read_stream(&index, reference)?;
+        metadata_total = metadata_total
+            .checked_add(metadata_bytes)
+            .filter(|&size| size <= MAX_PAGE_STREAM_METADATA_BYTES)
+            .ok_or(ClassicContentError::MetadataByteLimit)?;
         total = total
             .checked_add(stream.bytes.len())
             .filter(|&size| size <= MAX_PAGE_CONTENT_BYTES)
@@ -80,7 +86,7 @@ pub fn read_classic_page_contents(
 fn read_stream<'a>(
     index: &DictionaryIndex<'a>,
     reference: PdfObjectReference,
-) -> Result<ClassicContentStream<'a>, ClassicContentError> {
+) -> Result<(ClassicContentStream<'a>, usize), ClassicContentError> {
     let (_, body) = index.object_at(reference).map_err(ClassicContentError::Object)?;
     let prefix = &body[..body.len().min(MAX_DICTIONARY_OBJECT_BYTES)];
     let (dictionary, rest) = read_dictionary_prefix(prefix)
@@ -139,5 +145,12 @@ fn read_stream<'a>(
     if keyword != b"endobj" || !skip_space(tail).is_empty() {
         return Err(ClassicContentError::InvalidBoundary(reference));
     }
-    Ok(ClassicContentStream { reference, dictionary, bytes })
+    Ok((
+        ClassicContentStream {
+            reference,
+            dictionary,
+            bytes,
+        },
+        offset,
+    ))
 }

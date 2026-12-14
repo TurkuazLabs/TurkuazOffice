@@ -282,3 +282,7 @@ Rust toolchain. No dependencies, lockfile or other module changes.
 BLOCKERS: compressed stream decoding, indirect Contents array,
 literal strings, resources, graphics operators, global stream
 ownership, real PDF fixtures and renderer sandbox. No merge/release.
+
+Security follow-up: aggregate parsed stream dictionary prefixes are
+limited to 2 MiB per selected page, including repeated zero-length
+streams. A tenth negative test covers metadata amplification.

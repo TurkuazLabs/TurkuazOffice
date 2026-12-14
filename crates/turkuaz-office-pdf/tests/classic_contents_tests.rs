@@ -148,3 +148,12 @@ fn enforces_single_and_aggregate_raw_byte_budgets() {
     let pdf = fixture("/Contents [4 0 R 4 0 R 4 0 R]", &[&stream]);
     assert_eq!(read(&pdf), Err(ClassicContentError::PageByteLimit));
 }
+
+#[test]
+fn bounds_repeated_zero_length_stream_metadata() {
+    let name = "A".repeat(60 * 1024);
+    let stream = format!("<< /Length 0 /Extra /{name} >>\nstream\n\nendstream\nendobj\n");
+    let contents = format!("/Contents [{}]", "4 0 R ".repeat(40));
+    let pdf = fixture(&contents, &[stream.as_bytes()]);
+    assert_eq!(read(&pdf), Err(ClassicContentError::MetadataByteLimit));
+}

@@ -39,3 +39,5 @@ pub const MAX_PAGE_USER_UNIT: f64 = 75_000.0;
 pub const MAX_CONTENT_STREAM_BYTES: usize = 8 * 1024 * 1024;
 pub const MAX_PAGE_CONTENT_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_PAGE_CONTENT_STREAMS: usize = 4096;
+/// Aggregate parsed stream dictionary prefix budget per page.
+pub const MAX_PAGE_STREAM_METADATA_BYTES: usize = 2 * 1024 * 1024;
