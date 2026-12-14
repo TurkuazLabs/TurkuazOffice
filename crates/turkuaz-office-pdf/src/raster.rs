@@ -14,6 +14,7 @@ use crate::model::{
     ClassicPathPaint, PdfEnvelope, PdfFillRule, PdfObjectReference, PdfPaintMode, PdfPathSegment,
     PdfPoint,
 };
+use crate::stroke::stroke_polygons;
 use crate::vector_path::{ClassicVectorError, read_classic_vector_page};
 use crate::viewport::{ClassicViewportError, PdfViewport, ViewportError, read_classic_page_viewport};
 
@@ -23,6 +24,7 @@ pub enum RasterError {
     AllocationFailed,
     WorkLimit,
     UnsupportedPaintMode,
+    UnsupportedStroke,
     UnsupportedCurve,
     CurveSubdivisionLimit,
     EdgeLimit,
@@ -241,18 +243,14 @@ fn fill_span(
     Ok(())
 }
 
-fn fill_polygon(
+fn fill_edges(
     page: &mut PdfRasterPage,
     viewport: &PdfViewport,
-    paint: &ClassicPathPaint,
+    edges: &[Edge],
+    rule: PdfFillRule,
+    color: PdfRgb8,
     work: &mut Work,
 ) -> Result<(), RasterError> {
-    let PdfPaintMode::Fill(rule) = paint.mode else {
-        return Err(RasterError::UnsupportedPaintMode);
-    };
-    let color = device_color_to_rgb8(paint.state.fill).map_err(RasterError::Color)?;
-    work.charge(u64::try_from(paint.segments.len()).map_err(|_| RasterError::WorkLimit)?)?;
-    let edges = polygon_edges(paint, viewport, work)?;
     if edges.is_empty() {
         return Ok(());
     }
@@ -285,7 +283,7 @@ fn fill_polygon(
     for y in first_row..last_row {
         crossings.clear();
         let sample_y = f64::from(y) + 0.5;
-        for edge in &edges {
+        for edge in edges {
             let (a, b) = (edge.start, edge.end);
             if sample_y >= a.y.min(b.y) && sample_y < a.y.max(b.y) {
                 let t = (sample_y - a.y) / (b.y - a.y);
@@ -315,6 +313,43 @@ fn fill_polygon(
     Ok(())
 }
 
+fn render_paint(
+    page: &mut PdfRasterPage,
+    viewport: &PdfViewport,
+    paint: &ClassicPathPaint,
+    allow_strokes: bool,
+    work: &mut Work,
+) -> Result<(), RasterError> {
+    if !allow_strokes && !matches!(paint.mode, PdfPaintMode::Fill(_)) {
+        return Err(RasterError::UnsupportedPaintMode);
+    }
+    work.charge(u64::try_from(paint.segments.len()).map_err(|_| RasterError::WorkLimit)?)?;
+    if let PdfPaintMode::Fill(rule) | PdfPaintMode::FillStroke(rule) = paint.mode {
+        let color = device_color_to_rgb8(paint.state.fill).map_err(RasterError::Color)?;
+        let edges = polygon_edges(paint, viewport, work)?;
+        fill_edges(page, viewport, &edges, rule, color, work)?;
+    }
+    if matches!(paint.mode, PdfPaintMode::Stroke | PdfPaintMode::FillStroke(_)) {
+        let color = device_color_to_rgb8(paint.state.stroke).map_err(RasterError::Color)?;
+        let mut edges = Vec::new();
+        stroke_polygons(paint, |polygon| {
+            work.charge(4)?;
+            let mut projected = polygon;
+            for point in &mut projected {
+                *point = viewport
+                    .project_user_point(paint.state.matrix, *point)
+                    .map_err(RasterError::Projection)?;
+            }
+            for index in 0..projected.len() {
+                edge(&mut edges, projected[index], projected[(index + 1) % projected.len()])?;
+            }
+            Ok(())
+        })?;
+        fill_edges(page, viewport, &edges, PdfFillRule::NonZero, color, work)?;
+    }
+    Ok(())
+}
+
 /// Rasterizes the strict path-fill subset onto an opaque white background.
 /// Cubics are flattened in device space. No antialiasing, strokes, arbitrary clipping, text,
 /// images or transparency. Unsupported paints fail; no partial page returns.
@@ -327,6 +362,31 @@ pub fn rasterize_classic_fill_page(
     page_index: usize,
     dpi: f64,
     zoom: f64,
+) -> Result<PdfRasterPage, ClassicRasterError> {
+    rasterize(envelope, page_index, dpi, zoom, false)
+}
+
+/// Rasterizes path fills and solid straight-line strokes with butt/square
+/// caps and miter/bevel joins. Unsupported styles fail without returning
+/// a partial page. Uses the same raster pipeline as the fill-only API.
+///
+/// # Errors
+/// Returns the source paint error for unsupported or excessive geometry.
+pub fn rasterize_classic_path_page(
+    envelope: &PdfEnvelope,
+    page_index: usize,
+    dpi: f64,
+    zoom: f64,
+) -> Result<PdfRasterPage, ClassicRasterError> {
+    rasterize(envelope, page_index, dpi, zoom, true)
+}
+
+fn rasterize(
+    envelope: &PdfEnvelope,
+    page_index: usize,
+    dpi: f64,
+    zoom: f64,
+    allow_strokes: bool,
 ) -> Result<PdfRasterPage, ClassicRasterError> {
     let viewport = read_classic_page_viewport(envelope, page_index, dpi, zoom)
         .map_err(ClassicRasterError::Viewport)?;
@@ -358,7 +418,7 @@ pub fn rasterize_classic_fill_page(
     let mut work = Work(MAX_RASTER_WORK);
     work.charge(count).map_err(ClassicRasterError::Raster)?;
     for paint in &vector.paints {
-        fill_polygon(&mut page, &viewport, paint, &mut work).map_err(|error| {
+        render_paint(&mut page, &viewport, paint, allow_strokes, &mut work).map_err(|error| {
             ClassicRasterError::Paint {
                 stream: paint.stream,
                 byte_offset: paint.byte_offset,

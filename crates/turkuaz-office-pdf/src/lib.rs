@@ -21,6 +21,7 @@ mod page_tree;
 mod predictor;
 mod raster;
 mod service;
+mod stroke;
 mod trailer;
 mod vector_path;
 mod viewport;
@@ -60,7 +61,10 @@ pub use model::{
 pub use object_header::{ClassicObjectHeaderError, read_classic_object_headers};
 pub use page_geometry::PageGeometryError;
 pub use page_tree::{ClassicPageTreeError, read_classic_page_layout, read_classic_page_tree};
-pub use raster::{ClassicRasterError, PdfRasterPage, RasterError, rasterize_classic_fill_page};
+pub use raster::{
+    ClassicRasterError, PdfRasterPage, RasterError, rasterize_classic_fill_page,
+    rasterize_classic_path_page,
+};
 pub use service::{PdfInputError, read_pdf_envelope};
 pub use trailer::{ClassicTrailerError, read_classic_trailer};
 pub use vector_path::{ClassicVectorError, VectorPathError, read_classic_vector_page};

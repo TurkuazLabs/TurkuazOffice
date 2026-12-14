@@ -563,3 +563,21 @@ confirmed the curved-cap and loop pixel expectations and that the
 adjusted stress curve exceeds depth 18. This is not a Rust test run.
 Windows tests on 5cbc36c: 137 PASS, including all six color tests.
 New candidate compile/fmt/clippy/tests still unverified.
+
+## P-PDF.25A - Solid linear stroke outlines
+
+GOAL: implement positive-width straight subpath strokes, butt/square
+caps, bevel/miter joins with miter-limit fallback, closed subpaths
+and fill-then-stroke paint order. Construct outline components in
+user space, project through the CTM and reuse the existing bounded
+NonZero scanline fill. Opposite turns are normalized to consistent
+winding. Shared work/edge budgets apply. Preserve the existing
+fill-only API contract; the path API uses the same internal raster
+pipeline. Hairlines, dashed strokes, round caps/joins, degenerate
+segments and curved strokes remain explicit errors. No dependencies.
+
+ACCEPTANCE: five synthetic tests of cap extent, miter/bevel fallback,
+closed fill+stroke, anisotropic CTM and unsupported modes.
+Prior 5cbc36c Windows and Linux 137 tests each PASS; format correction
+and P-PDF.23/24 activated at 3638ba7. Their CI is pending.
+New candidate Rust compile/fmt/clippy/tests NOT RUN. No merge/release.

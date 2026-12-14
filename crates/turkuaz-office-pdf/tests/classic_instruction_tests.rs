@@ -648,3 +648,81 @@ fn raster_cubic_rejects_excessive_subdivision() {
         })
     ));
 }
+
+#[test]
+fn raster_stroke_butt_and_square_caps() {
+    use turkuaz_office_pdf::rasterize_classic_path_page;
+
+    for (cap, expected) in [(0, 255), (2, 0)] {
+        let bytes = format!("2 w {cap} J 2 3 m 5 3 l S");
+        let pdf = fixture_with_geometry(&[bytes.as_bytes()], "/MediaBox [0 0 7 6]");
+        let image = rasterize_classic_path_page(&pdf, 0, 72.0, 1.0).unwrap();
+        assert_eq!(image.pixel(3, 2), Some(raster_rgb(0, 0, 0)));
+        assert_eq!(image.pixel(1, 2), Some(raster_rgb(expected, expected, expected)));
+        assert_eq!(image.pixel(5, 3), Some(raster_rgb(expected, expected, expected)));
+        assert_eq!(image.pixel(3, 1), Some(raster_rgb(255, 255, 255)));
+    }
+}
+
+#[test]
+fn raster_stroke_miter_and_bevel_joins() {
+    use turkuaz_office_pdf::rasterize_classic_path_page;
+
+    for (join, limit, expected) in [(0, 10, 0), (0, 1, 255), (2, 10, 255)] {
+        let bytes = format!("4 w {join} j {limit} M 2 4 m 6 4 l 6 8 l S");
+        let pdf = fixture_with_geometry(&[bytes.as_bytes()], "/MediaBox [0 0 10 10]");
+        let image = rasterize_classic_path_page(&pdf, 0, 72.0, 1.0).unwrap();
+        assert_eq!(image.pixel(7, 7), Some(raster_rgb(expected, expected, expected)));
+        assert_eq!(image.pixel(5, 5), Some(raster_rgb(0, 0, 0)));
+    }
+}
+
+#[test]
+fn raster_stroke_closed_rectangle_and_fill_then_stroke() {
+    use turkuaz_office_pdf::rasterize_classic_path_page;
+
+    let pdf = fixture_with_geometry(
+        &[b"1 0 0 rg 0 0 1 RG 2 w 2 2 4 4 re B"],
+        "/MediaBox [0 0 8 8]",
+    );
+    let image = rasterize_classic_path_page(&pdf, 0, 72.0, 1.0).unwrap();
+    assert_eq!(image.pixel(3, 3), Some(raster_rgb(255, 0, 0)));
+    assert_eq!(image.pixel(1, 1), Some(raster_rgb(0, 0, 255)));
+    assert_eq!(image.pixel(2, 3), Some(raster_rgb(0, 0, 255)));
+    assert_eq!(image.pixel(0, 0), Some(raster_rgb(255, 255, 255)));
+}
+
+#[test]
+fn raster_stroke_outline_is_transformed_in_user_space() {
+    use turkuaz_office_pdf::rasterize_classic_path_page;
+
+    let pdf = fixture_with_geometry(
+        &[b"2 0 0 3 0 0 cm 2 w 1 1 m 3 1 l S"],
+        "/MediaBox [0 0 8 8]",
+    );
+    let image = rasterize_classic_path_page(&pdf, 0, 72.0, 1.0).unwrap();
+    assert_eq!(image.pixel(2, 2), Some(raster_rgb(0, 0, 0)));
+    assert_eq!(image.pixel(5, 7), Some(raster_rgb(0, 0, 0)));
+    assert_eq!(image.pixel(1, 4), Some(raster_rgb(255, 255, 255)));
+    assert_eq!(image.pixel(3, 1), Some(raster_rgb(255, 255, 255)));
+}
+
+#[test]
+fn raster_stroke_rejects_unsupported_styles_and_curves() {
+    use turkuaz_office_pdf::{ClassicRasterError, RasterError, rasterize_classic_path_page};
+
+    for (bytes, expected) in [
+        (b"0 w 1 1 m 3 3 l S".as_slice(), RasterError::UnsupportedStroke),
+        (b"1 J 1 1 m 3 3 l S".as_slice(), RasterError::UnsupportedStroke),
+        (b"1 j 1 1 m 3 3 l S".as_slice(), RasterError::UnsupportedStroke),
+        (b"[1 1] 0 d 1 1 m 3 3 l S".as_slice(), RasterError::UnsupportedStroke),
+        (b"1 1 m 1 1 l S".as_slice(), RasterError::UnsupportedStroke),
+        (b"1 1 m 1 2 3 2 3 3 c S".as_slice(), RasterError::UnsupportedCurve),
+    ] {
+        let pdf = fixture_with_geometry(&[bytes], "/MediaBox [0 0 4 4]");
+        assert!(matches!(
+            rasterize_classic_path_page(&pdf, 0, 72.0, 1.0),
+            Err(ClassicRasterError::Paint { error, .. }) if error == expected
+        ));
+    }
+}
