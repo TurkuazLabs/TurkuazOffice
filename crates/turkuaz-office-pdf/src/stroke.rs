@@ -196,18 +196,18 @@ fn subpath(
 /// line styles. The caller charges vertices and projects them before fill.
 pub(crate) fn stroke_polygons(
     paint: &ClassicPathPaint,
+    segments: &[PdfPathSegment],
     device_scale: f64,
     mut emit: impl FnMut(&[PdfPoint]) -> Result<(), RasterError>,
 ) -> Result<(), RasterError> {
     if paint.state.line_width <= 0.0
-        || !paint.state.dash_pattern.is_empty()
         || !matches!(paint.state.line_cap, 0..=2)
         || !matches!(paint.state.line_join, 0..=2)
     {
         return Err(RasterError::UnsupportedStroke);
     }
     let mut points = Vec::new();
-    for segment in &paint.segments {
+    for segment in segments {
         match *segment {
             PdfPathSegment::Move(point) => {
                 subpath(&mut points, false, paint, device_scale, &mut emit)?;

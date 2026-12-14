@@ -11,6 +11,7 @@ mod config;
 mod content_filter;
 mod content_instruction;
 mod content_stream;
+mod dash;
 mod direct_value;
 mod graphics_state;
 mod lzw;

@@ -10,6 +10,7 @@ use crate::config::{
     CURVE_FLATNESS_PIXELS, MAX_CURVE_SUBDIVISION_DEPTH, MAX_RASTER_EDGES, MAX_RASTER_PIXELS,
     MAX_RASTER_WORK,
 };
+use crate::dash::split_linear_dashes;
 use crate::model::{
     ClassicPathPaint, PdfEnvelope, PdfFillRule, PdfObjectReference, PdfPaintMode, PdfPathSegment,
     PdfPoint,
@@ -28,6 +29,8 @@ pub enum RasterError {
     UnsupportedPaintMode,
     UnsupportedStroke,
     RoundSubdivisionLimit,
+    DashLimit,
+    DashPrecision,
     UnsupportedCurve,
     CurveSubdivisionLimit,
     EdgeLimit,
@@ -336,7 +339,14 @@ fn render_paint(
         let color = device_color_to_rgb8(paint.state.stroke).map_err(RasterError::Color)?;
         let mut edges = Vec::new();
         let device_scale = viewport.linear_scale_bound(paint.state.matrix);
-        stroke_polygons(paint, device_scale, |polygon| {
+        let dashed;
+        let segments = if paint.state.dash_pattern.is_empty() {
+            paint.segments.as_slice()
+        } else {
+            dashed = split_linear_dashes(paint, |amount| work.charge(amount))?;
+            dashed.as_slice()
+        };
+        stroke_polygons(paint, segments, device_scale, |polygon| {
             work.charge(u64::try_from(polygon.len()).map_err(|_| RasterError::WorkLimit)?)?;
             let project = |point| {
                 viewport
@@ -374,8 +384,9 @@ pub fn rasterize_classic_fill_page(
     rasterize(envelope, page_index, dpi, zoom, false)
 }
 
-/// Rasterizes path fills and solid straight-line strokes with butt/round/square
-/// caps and miter/round/bevel joins. Unsupported styles fail without returning
+/// Rasterizes path fills and straight-line strokes with butt/round/square
+/// caps and miter/round/bevel joins. Positive dash arrays on open paths
+/// are supported. Unsupported styles fail without returning
 /// a partial page. Uses the same raster pipeline as the fill-only API.
 ///
 /// # Errors

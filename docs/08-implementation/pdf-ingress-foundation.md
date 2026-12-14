@@ -604,3 +604,22 @@ from job 152009497194 to the stroke candidate; the viewport import
 hunk required a context-only adjustment for the new stroke import.
 The new exact SHA still requires compile/fmt/clippy/platform tests.
 No merge/release.
+
+## P-PDF.25C - Bounded open linear dash runs
+
+GOAL: split positive dash arrays in user-space arclength, repeat odd
+arrays over an even effective cycle, normalize phase and restart it
+at each original Move. Keep an active run across intermediate vertices
+to preserve joins. Feed generated open runs to the existing stroke
+outline code so caps, CTM, color and work budgets are shared. Strict
+limits: 100000 splitting steps and 100000 output segments per paint;
+charge 16 shared work units for every interval including gaps. Reject
+floating-point progress loss. Closed dashed seams, zero-length dot
+entries, curves and hairlines remain unsupported. No new dependencies.
+
+ACCEPTANCE: six synthetic tests for alternating intervals, odd arrays
+and phase, vertex continuity, subpath reset, cap extent and rejection
+of unsupported/expansive inputs. Prior SHA 3638ba7 Windows/Linux 149
+PDF tests each PASS. Stroke candidate d9dbe58 activated; its CI is
+pending. New exact SHA Rust compile/fmt/clippy/tests NOT RUN.
+No merge/release.
