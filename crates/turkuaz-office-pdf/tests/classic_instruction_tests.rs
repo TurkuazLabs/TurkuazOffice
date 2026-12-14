@@ -13,13 +13,19 @@ use turkuaz_office_pdf::{
 };
 
 fn fixture(payloads: &[&[u8]]) -> PdfEnvelope {
+    fixture_with_geometry(payloads, "")
+}
+
+fn fixture_with_geometry(payloads: &[&[u8]], geometry: &str) -> PdfEnvelope {
     use std::fmt::Write;
     let mut body = b"%PDF-1.7\n".to_vec();
     let mut references = String::new();
     for index in 0..payloads.len() {
         write!(&mut references, "{} 0 R ", index + 4).unwrap();
     }
-    let page = format!("<< /Type /Page /Parent 2 0 R /Contents [{references}] >>\nendobj\n");
+    let page = format!(
+        "<< /Type /Page /Parent 2 0 R /Contents [{references}] {geometry} >>\nendobj\n"
+    );
     let mut objects = vec![
         b"<< /Type /Catalog /Pages 2 0 R >>\nendobj\n".to_vec(),
         b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n".to_vec(),
@@ -459,5 +465,124 @@ fn vector_path_bounds_aggregate_segments_and_paint_snapshots() {
             error: VectorPathError::PaintLimit,
             ..
         })
+    ));
+}
+
+fn raster_rgb(red: u8, green: u8, blue: u8) -> turkuaz_office_pdf::PdfRgb8 {
+    turkuaz_office_pdf::PdfRgb8 {
+        red,
+        green,
+        blue,
+    }
+}
+
+#[test]
+fn raster_fill_draws_rectangle_and_preserves_white_background() {
+    use turkuaz_office_pdf::rasterize_classic_fill_page;
+
+    let pdf = fixture_with_geometry(&[b"1 0 0 rg 1 1 2 2 re f"], "/MediaBox [0 0 4 4]");
+    let image = rasterize_classic_fill_page(&pdf, 0, 72.0, 1.0).unwrap();
+    assert_eq!(image.dimensions(), (4, 4));
+    for y in 0..4 {
+        for x in 0..4 {
+            let expected = if (1..3).contains(&x) && (1..3).contains(&y) {
+                raster_rgb(255, 0, 0)
+            } else {
+                raster_rgb(255, 255, 255)
+            };
+            assert_eq!(image.pixel(x, y), Some(expected));
+        }
+    }
+    assert_eq!(image.pixel(4, 0), None);
+    assert_eq!(image.pixels().len(), 16);
+}
+
+#[test]
+fn raster_fill_distinguishes_even_odd_and_nonzero() {
+    use turkuaz_office_pdf::rasterize_classic_fill_page;
+
+    for (operator, expected) in [("f*", 255), ("f", 0)] {
+        let content = format!("0 0 6 6 re 2 2 2 2 re {operator}");
+        let pdf = fixture_with_geometry(&[content.as_bytes()], "/MediaBox [0 0 6 6]");
+        let image = rasterize_classic_fill_page(&pdf, 0, 72.0, 1.0).unwrap();
+        assert_eq!(image.pixel(0, 0), Some(raster_rgb(0, 0, 0)));
+        assert_eq!(image.pixel(2, 2), Some(raster_rgb(expected, expected, expected)));
+    }
+}
+
+#[test]
+fn raster_fill_closes_open_triangle_and_overpaints_in_order() {
+    use turkuaz_office_pdf::rasterize_classic_fill_page;
+
+    let pdf = fixture_with_geometry(
+        &[b"1 0 0 rg 0 0 4 4 re f 0 0 1 rg 0 0 m 4 0 l 0 4 l f"],
+        "/MediaBox [0 0 4 4]",
+    );
+    let image = rasterize_classic_fill_page(&pdf, 0, 72.0, 1.0).unwrap();
+    assert_eq!(image.pixel(0, 3), Some(raster_rgb(0, 0, 255)));
+    assert_eq!(image.pixel(3, 0), Some(raster_rgb(255, 0, 0)));
+}
+
+#[test]
+fn raster_fill_applies_ctm_crop_rotation_and_clipping() {
+    use turkuaz_office_pdf::rasterize_classic_fill_page;
+
+    let pdf = fixture_with_geometry(
+        &[b"1 0 0 1 11 21 cm 0 0 2 1 re f"],
+        "/MediaBox [10 20 14 23] /Rotate 90",
+    );
+    let image = rasterize_classic_fill_page(&pdf, 0, 72.0, 1.0).unwrap();
+    assert_eq!(image.dimensions(), (3, 4));
+    assert_eq!(image.pixel(1, 1), Some(raster_rgb(0, 0, 0)));
+    assert_eq!(image.pixel(1, 2), Some(raster_rgb(0, 0, 0)));
+    assert_eq!(image.pixel(2, 1), Some(raster_rgb(255, 255, 255)));
+}
+
+#[test]
+fn raster_fill_handles_offpage_and_fractional_crop() {
+    use turkuaz_office_pdf::rasterize_classic_fill_page;
+
+    let pdf = fixture_with_geometry(
+        &[b"-100 -100 200 200 re f"],
+        "/MediaBox [0 0 2.25 2.25]",
+    );
+    let image = rasterize_classic_fill_page(&pdf, 0, 72.0, 1.0).unwrap();
+    assert_eq!(image.dimensions(), (3, 3));
+    assert_eq!(image.pixel(1, 1), Some(raster_rgb(0, 0, 0)));
+    assert_eq!(image.pixel(2, 1), Some(raster_rgb(255, 255, 255)));
+    assert_eq!(image.pixel(1, 2), Some(raster_rgb(255, 255, 255)));
+}
+
+#[test]
+fn raster_fill_rejects_stroke_and_curves_without_partial_output() {
+    use turkuaz_office_pdf::{ClassicRasterError, RasterError, rasterize_classic_fill_page};
+
+    for (bytes, expected) in [
+        (b"0 0 1 1 re S".as_slice(), RasterError::UnsupportedPaintMode),
+        (b"0 0 m 1 1 2 1 2 2 c f".as_slice(), RasterError::UnsupportedCurve),
+    ] {
+        let pdf = fixture_with_geometry(&[bytes], "/MediaBox [0 0 4 4]");
+        assert!(matches!(
+            rasterize_classic_fill_page(&pdf, 0, 72.0, 1.0),
+            Err(ClassicRasterError::Paint { error, .. }) if error == expected
+        ));
+    }
+}
+
+#[test]
+fn raster_fill_rejects_allocation_and_work_amplification() {
+    use turkuaz_office_pdf::{ClassicRasterError, RasterError, rasterize_classic_fill_page};
+
+    let pdf = fixture_with_geometry(&[], "/MediaBox [0 0 5000 5000]");
+    assert_eq!(
+        rasterize_classic_fill_page(&pdf, 0, 72.0, 1.0),
+        Err(ClassicRasterError::Raster(RasterError::AllocationLimit))
+    );
+    let mut bytes = b"0 0 1 1000 re ".repeat(5000);
+    bytes.extend_from_slice(b"f");
+    let pdf = fixture_with_geometry(&[&bytes], "/MediaBox [0 0 2 1000]");
+    assert!(matches!(
+        rasterize_classic_fill_page(&pdf, 0, 72.0, 1.0),
+        Err(ClassicRasterError::Paint { error: RasterError::WorkLimit, .. })
     ));
 }

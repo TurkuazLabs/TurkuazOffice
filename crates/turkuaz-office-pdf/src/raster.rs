@@ -1,0 +1,296 @@
+// Dosya Yolu: REPO_ROOT/crates/turkuaz-office-pdf/src/raster.rs
+// Amac: Sinirli PDF poligon dolgularini RGB8 piksel tamponuna cizer
+// Modul - FileType: Service - Rust
+// Version: 0.1.0
+// Aciklama: Opaque polygon scanline raster; no strokes or curves
+// Bagimli Oldugu Katman: Service -> Model -> Config
+
+use crate::color::{ColorConversionError, PdfRgb8, device_color_to_rgb8};
+use crate::config::{MAX_RASTER_PIXELS, MAX_RASTER_WORK};
+use crate::model::{
+    ClassicPathPaint, PdfEnvelope, PdfFillRule, PdfObjectReference, PdfPaintMode, PdfPathSegment,
+    PdfPoint,
+};
+use crate::vector_path::{ClassicVectorError, read_classic_vector_page};
+use crate::viewport::{ClassicViewportError, PdfViewport, ViewportError, read_classic_page_viewport};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RasterError {
+    AllocationLimit,
+    AllocationFailed,
+    WorkLimit,
+    UnsupportedPaintMode,
+    UnsupportedCurve,
+    InvalidPath,
+    Projection(ViewportError),
+    Color(ColorConversionError),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClassicRasterError {
+    Vector(ClassicVectorError),
+    Viewport(ClassicViewportError),
+    Raster(RasterError),
+    Paint {
+        stream: PdfObjectReference,
+        byte_offset: usize,
+        error: RasterError,
+    },
+}
+
+/// Row-major opaque RGB8 pixels, top-left origin.
+#[derive(Debug, PartialEq, Eq)]
+pub struct PdfRasterPage {
+    pub page: PdfObjectReference,
+    width: u32,
+    height: u32,
+    pixels: Vec<PdfRgb8>,
+}
+
+impl PdfRasterPage {
+    #[must_use]
+    pub fn dimensions(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
+
+    #[must_use]
+    pub fn pixels(&self) -> &[PdfRgb8] {
+        &self.pixels
+    }
+
+    #[must_use]
+    pub fn pixel(&self, x: u32, y: u32) -> Option<PdfRgb8> {
+        if x >= self.width || y >= self.height {
+            return None;
+        }
+        let index = u64::from(y) * u64::from(self.width) + u64::from(x);
+        self.pixels.get(usize::try_from(index).ok()?).copied()
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Edge {
+    start: PdfPoint,
+    end: PdfPoint,
+}
+
+fn edge(edges: &mut Vec<Edge>, start: PdfPoint, end: PdfPoint) {
+    // Horizontal edges do not cross the horizontal sample line.
+    if start.y != end.y {
+        edges.push(Edge { start, end });
+    }
+}
+
+fn polygon_edges(
+    paint: &ClassicPathPaint,
+    viewport: &PdfViewport,
+) -> Result<Vec<Edge>, RasterError> {
+    let mut edges = Vec::new();
+    let mut current = None;
+    let mut start = None;
+    let project = |point| {
+        viewport
+            .project_user_point(paint.state.matrix, point)
+            .map_err(RasterError::Projection)
+    };
+    for segment in &paint.segments {
+        match *segment {
+            PdfPathSegment::Move(point) => {
+                if let (Some(last), Some(first)) = (current, start) {
+                    edge(&mut edges, last, first);
+                }
+                let point = project(point)?;
+                current = Some(point);
+                start = Some(point);
+            }
+            PdfPathSegment::Line(point) => {
+                let last = current.ok_or(RasterError::InvalidPath)?;
+                let point = project(point)?;
+                edge(&mut edges, last, point);
+                current = Some(point);
+            }
+            PdfPathSegment::Close => {
+                let first = start.ok_or(RasterError::InvalidPath)?;
+                edge(&mut edges, current.ok_or(RasterError::InvalidPath)?, first);
+                current = Some(first);
+            }
+            PdfPathSegment::Cubic { .. } => return Err(RasterError::UnsupportedCurve),
+        }
+    }
+    // PDF fill implicitly closes each open subpath.
+    if let (Some(last), Some(first)) = (current, start) {
+        edge(&mut edges, last, first);
+    }
+    Ok(edges)
+}
+
+struct Work(u64);
+
+impl Work {
+    fn charge(&mut self, amount: u64) -> Result<(), RasterError> {
+        self.0 = self.0.checked_sub(amount).ok_or(RasterError::WorkLimit)?;
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Crossing {
+    x: f64,
+    winding: i32,
+}
+
+// @dev-id TO-PDF-RASTER-001
+// Pixel centers are sampled at n + 0.5, with half-open intervals.
+// Clamp before converting to an integer; never cast untrusted coordinates.
+fn sample_boundary(value: f64, limit: u32) -> u32 {
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let index = (value - 0.5).ceil().clamp(0.0, f64::from(limit)) as u32;
+    index
+}
+
+fn fill_span(
+    row: &mut [PdfRgb8],
+    left: f64,
+    right: f64,
+    visible_width: u32,
+    color: PdfRgb8,
+    work: &mut Work,
+) -> Result<(), RasterError> {
+    let start = sample_boundary(left, visible_width);
+    let end = sample_boundary(right, visible_width);
+    if end > start {
+        work.charge(u64::from(end - start))?;
+        let start = usize::try_from(start).map_err(|_| RasterError::AllocationLimit)?;
+        let end = usize::try_from(end).map_err(|_| RasterError::AllocationLimit)?;
+        row[start..end].fill(color);
+    }
+    Ok(())
+}
+
+fn fill_polygon(
+    page: &mut PdfRasterPage,
+    viewport: &PdfViewport,
+    paint: &ClassicPathPaint,
+    work: &mut Work,
+) -> Result<(), RasterError> {
+    let PdfPaintMode::Fill(rule) = paint.mode else {
+        return Err(RasterError::UnsupportedPaintMode);
+    };
+    let color = device_color_to_rgb8(paint.state.fill).map_err(RasterError::Color)?;
+    work.charge(u64::try_from(paint.segments.len()).map_err(|_| RasterError::WorkLimit)?)?;
+    let edges = polygon_edges(paint, viewport)?;
+    if edges.is_empty() {
+        return Ok(());
+    }
+    let (visible_width, visible_height) = viewport.continuous_dimensions();
+    let visible_width = sample_boundary(visible_width, page.width);
+    let visible_height = sample_boundary(visible_height, page.height);
+    let min_y = edges
+        .iter()
+        .map(|edge| edge.start.y.min(edge.end.y))
+        .fold(f64::INFINITY, f64::min);
+    let max_y = edges
+        .iter()
+        .map(|edge| edge.start.y.max(edge.end.y))
+        .fold(f64::NEG_INFINITY, f64::max);
+    let first_row = sample_boundary(min_y, visible_height);
+    let last_row = sample_boundary(max_y, visible_height);
+    let edge_count = u64::try_from(edges.len()).map_err(|_| RasterError::WorkLimit)?;
+    // Charge full edge traversal and a conservative sorting-work proxy per row
+    // before scanning; separately charge each written pixel.
+    let per_row = edge_count
+        .checked_mul(u64::from(edge_count.ilog2()) + 4)
+        .ok_or(RasterError::WorkLimit)?;
+    work.charge(
+        per_row
+            .checked_mul(u64::from(last_row - first_row))
+            .ok_or(RasterError::WorkLimit)?,
+    )?;
+    let width = usize::try_from(page.width).map_err(|_| RasterError::AllocationLimit)?;
+    let mut crossings = Vec::with_capacity(edges.len());
+    for y in first_row..last_row {
+        crossings.clear();
+        let sample_y = f64::from(y) + 0.5;
+        for edge in &edges {
+            let (a, b) = (edge.start, edge.end);
+            if sample_y >= a.y.min(b.y) && sample_y < a.y.max(b.y) {
+                let t = (sample_y - a.y) / (b.y - a.y);
+                crossings.push(Crossing {
+                    x: a.x + (b.x - a.x) * t,
+                    winding: if b.y > a.y { 1 } else { -1 },
+                });
+            }
+        }
+        crossings.sort_unstable_by(|a, b| a.x.total_cmp(&b.x));
+        let offset = usize::try_from(y).map_err(|_| RasterError::AllocationLimit)? * width;
+        let row = &mut page.pixels[offset..offset + width];
+        let mut winding = 0i32;
+        let mut left = 0.0;
+        for crossing in &crossings {
+            let inside = match rule {
+                PdfFillRule::NonZero => winding != 0,
+                PdfFillRule::EvenOdd => winding.rem_euclid(2) != 0,
+            };
+            if inside {
+                fill_span(row, left, crossing.x, visible_width, color, work)?;
+            }
+            winding += crossing.winding;
+            left = crossing.x;
+        }
+    }
+    Ok(())
+}
+
+/// Rasterizes the strict polygon-fill subset onto an opaque white background.
+/// No antialiasing, curve flattening, strokes, arbitrary clipping, text,
+/// images or transparency. Unsupported paints fail; no partial page returns.
+///
+/// # Errors
+/// Returns vector/viewport errors, allocation/work-limit errors or the
+/// source paint location for unsupported or invalid geometry/colors.
+pub fn rasterize_classic_fill_page(
+    envelope: &PdfEnvelope,
+    page_index: usize,
+    dpi: f64,
+    zoom: f64,
+) -> Result<PdfRasterPage, ClassicRasterError> {
+    let viewport = read_classic_page_viewport(envelope, page_index, dpi, zoom)
+        .map_err(ClassicRasterError::Viewport)?;
+    let (width, height) = viewport.pixel_dimensions();
+    let count = u64::from(width) * u64::from(height);
+    if count > MAX_RASTER_PIXELS {
+        return Err(ClassicRasterError::Raster(RasterError::AllocationLimit));
+    }
+    let vector = read_classic_vector_page(envelope, page_index)
+        .map_err(ClassicRasterError::Vector)?;
+    let count_usize = usize::try_from(count)
+        .map_err(|_| ClassicRasterError::Raster(RasterError::AllocationLimit))?;
+    let mut pixels = Vec::new();
+    pixels
+        .try_reserve_exact(count_usize)
+        .map_err(|_| ClassicRasterError::Raster(RasterError::AllocationFailed))?;
+    let white = PdfRgb8 {
+        red: 255,
+        green: 255,
+        blue: 255,
+    };
+    pixels.resize(count_usize, white);
+    let mut page = PdfRasterPage {
+        page: vector.page,
+        width,
+        height,
+        pixels,
+    };
+    let mut work = Work(MAX_RASTER_WORK);
+    work.charge(count).map_err(ClassicRasterError::Raster)?;
+    for paint in &vector.paints {
+        fill_polygon(&mut page, &viewport, paint, &mut work).map_err(|error| {
+            ClassicRasterError::Paint {
+                stream: paint.stream,
+                byte_offset: paint.byte_offset,
+                error,
+            }
+        })?;
+    }
+    Ok(page)
+}

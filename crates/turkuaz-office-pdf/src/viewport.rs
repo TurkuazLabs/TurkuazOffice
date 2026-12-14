@@ -129,6 +129,15 @@ impl PdfViewport {
         (self.width, self.height)
     }
 
+    pub(crate) fn continuous_dimensions(&self) -> (f64, f64) {
+        let (width, height) = if matches!(self.rotation, 90 | 270) {
+            (self.crop.height(), self.crop.width())
+        } else {
+            (self.crop.width(), self.crop.height())
+        };
+        (width * self.scale, height * self.scale)
+    }
+
     // @dev-id TO-PDF-VIEWPORT-001
     // Subtract crop origin before multiplication to avoid large translation
     // cancellation. PDF Rotate is clockwise, device coordinates are y-down.

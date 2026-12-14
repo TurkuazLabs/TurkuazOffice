@@ -516,3 +516,21 @@ and all 256 RGB byte round trips. Also apply the two exact rustfmt
 hunks from workspace CI 49386114833, job 151997503601 on 9e5e018.
 That commit's Linux tests passed; Windows was pending at review.
 New local Rust compile/fmt/clippy/tests NOT RUN. No merge/release.
+
+## P-PDF.23 - Initial polygon-fill raster
+
+GOAL: create an opaque RGB8 row-major white page buffer from the
+canonical vector and viewport APIs. Fill straight-edged subpaths by
+pixel-center scanline intersections, NonZero/EvenOdd winding rules,
+implicit closure and ordered overpainting. Apply CTM and rotated crop;
+clip writes to the visible pixel-center region, not arbitrary PDF
+clip paths. Keep strict 16 Mi pixel allocation cap, fallible primary
+buffer reservation and 64 Mi work units (edge scan/sort proxy and
+pixel writes). No stroke, curve flattening, antialiasing, transparency,
+text or image rendering: unsupported operations return errors rather
+than a misleading partial image. No new dependencies.
+
+ACCEPTANCE: seven synthetic PDF tests for pixels/background, winding,
+open triangle and paint order, CTM/rotation, off-page/fractional crop,
+unsupported paints and allocation/work caps. Prior 5cbc36c CI pending;
+local Rust compile/fmt/clippy/tests NOT RUN. No merge/release.
