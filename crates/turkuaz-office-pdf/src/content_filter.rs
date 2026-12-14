@@ -95,14 +95,20 @@ fn filters(dictionary: &PdfDictionary) -> Result<Vec<Filter>, ContentFilterError
         None | Some(PdfValue::Null) => {}
         Some(value @ PdfValue::Dictionary(_))
             if names.len() == 1
-                && matches!(dictionary.get(b"Filter".as_slice()), Some(PdfValue::Name(_))) =>
+                && matches!(
+                    dictionary.get(b"Filter".as_slice()),
+                    Some(PdfValue::Name(_))
+                ) =>
         {
             names[0] = with_parameters(names[0], value)?;
         }
         Some(PdfValue::Array(values))
             if !names.is_empty()
                 && values.len() == names.len()
-                && matches!(dictionary.get(b"Filter".as_slice()), Some(PdfValue::Array(_))) =>
+                && matches!(
+                    dictionary.get(b"Filter".as_slice()),
+                    Some(PdfValue::Array(_))
+                ) =>
         {
             for (filter, value) in names.iter_mut().zip(values) {
                 *filter = with_parameters(*filter, value)?;
@@ -130,8 +136,8 @@ fn with_parameters(filter: Filter, value: &PdfValue) -> Result<Filter, ContentFi
             (b"EarlyChange", PdfValue::Integer(value @ (0 | 1)))
                 if matches!(filter, Filter::Lzw { .. }) =>
             {
-                early_change = u16::try_from(*value)
-                    .map_err(|_| ContentFilterError::UnsupportedParameters)?;
+                early_change =
+                    u16::try_from(*value).map_err(|_| ContentFilterError::UnsupportedParameters)?;
             }
             _ => predictor.set(key, value)?,
         }

@@ -26,26 +26,29 @@ mod xref;
 pub use catalog::{ClassicCatalogError, read_classic_catalog};
 pub use config::{
     MAX_CLASSIC_XREF_ENTRIES, MAX_CONTENT_DECODE_WORK_BYTES, MAX_CONTENT_FILTERS,
-    MAX_CONTENT_INSTRUCTIONS, MAX_CONTENT_OPERANDS, MAX_CONTENT_OPERAND_BYTES,
-    MAX_CONTENT_OPERAND_NODES, MAX_CONTENT_STREAM_BYTES, MAX_DECODED_CONTENT_BYTES, MAX_DICTIONARY_OBJECT_BYTES,
-    MAX_DIRECT_VALUE_DEPTH, MAX_DIRECT_VALUE_NODES, MAX_OBJECT_HEADER_BYTES,
-    MAX_PAGE_CONTENT_BYTES, MAX_PAGE_CONTENT_STREAMS, MAX_PAGE_COORDINATE,
+    MAX_CONTENT_INSTRUCTIONS, MAX_CONTENT_OPERAND_BYTES, MAX_CONTENT_OPERAND_NODES,
+    MAX_CONTENT_OPERANDS, MAX_CONTENT_STREAM_BYTES, MAX_DECODED_CONTENT_BYTES,
+    MAX_DICTIONARY_OBJECT_BYTES, MAX_DIRECT_VALUE_DEPTH, MAX_DIRECT_VALUE_NODES,
+    MAX_GRAPHICS_DASH_ENTRIES, MAX_GRAPHICS_NUMBER, MAX_GRAPHICS_STATE_DEPTH,
+    MAX_OBJECT_HEADER_BYTES, MAX_PAGE_CONTENT_BYTES, MAX_PAGE_CONTENT_STREAMS, MAX_PAGE_COORDINATE,
     MAX_PAGE_STREAM_METADATA_BYTES, MAX_PAGE_TREE_DEPTH, MAX_PAGE_USER_UNIT, MAX_PDF_INPUT_BYTES,
-    MAX_REAL_TOKEN_BYTES, MAX_TRAILER_DICTIONARY_BYTES, MAX_GRAPHICS_STATE_DEPTH,
-    MAX_GRAPHICS_DASH_ENTRIES, MAX_GRAPHICS_NUMBER, MAX_VECTOR_PAINTS, MAX_VECTOR_SEGMENTS,
+    MAX_REAL_TOKEN_BYTES, MAX_TRAILER_DICTIONARY_BYTES, MAX_VECTOR_PAINTS, MAX_VECTOR_SEGMENTS,
 };
 pub use content_filter::{ClassicDecodeError, ContentFilterError, decode_classic_page_contents};
-pub use content_instruction::{ClassicInstructionError, ContentSyntaxError, read_classic_page_instructions};
+pub use content_instruction::{
+    ClassicInstructionError, ContentSyntaxError, read_classic_page_instructions,
+};
 pub use content_stream::{ClassicContentError, read_classic_page_contents};
 pub use direct_value::DirectValueError;
 pub use graphics_state::{ClassicGraphicsError, GraphicsStateError, read_classic_graphics_state};
 pub use model::{
-    ClassicCatalog, ClassicContentInstruction, ClassicContentStream, ClassicDecodedPage, ClassicDecodedStream,
-    ClassicObjectHeader, ClassicPageContents, ClassicPageGeometry, ClassicPageInstructions, ClassicPageLayout,
-    ClassicPageTree, ClassicTrailer, ClassicXrefEntry, ClassicXrefEntryKind, ClassicXrefTable,
-    PdfDictionary, PdfEnvelope, PdfHeaderVersion, PdfObjectReference, PdfRectangle, PdfValue,
-    ClassicGraphicsState, ClassicPageGraphicsState, PdfAffineMatrix, PdfDeviceColor,
-    ClassicPathPaint, ClassicVectorPage, PdfFillRule, PdfPaintMode, PdfPathSegment, PdfPoint,
+    ClassicCatalog, ClassicContentInstruction, ClassicContentStream, ClassicDecodedPage,
+    ClassicDecodedStream, ClassicGraphicsState, ClassicObjectHeader, ClassicPageContents,
+    ClassicPageGeometry, ClassicPageGraphicsState, ClassicPageInstructions, ClassicPageLayout,
+    ClassicPageTree, ClassicPathPaint, ClassicTrailer, ClassicVectorPage, ClassicXrefEntry,
+    ClassicXrefEntryKind, ClassicXrefTable, PdfAffineMatrix, PdfDeviceColor, PdfDictionary,
+    PdfEnvelope, PdfFillRule, PdfHeaderVersion, PdfObjectReference, PdfPaintMode, PdfPathSegment,
+    PdfPoint, PdfRectangle, PdfValue,
 };
 pub use object_header::{ClassicObjectHeaderError, read_classic_object_headers};
 pub use page_geometry::PageGeometryError;

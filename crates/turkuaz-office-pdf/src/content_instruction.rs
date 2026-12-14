@@ -87,16 +87,25 @@ fn operator(raw: &[u8], values: &[PdfValue]) -> Result<&'static str, ContentSynt
         b"J" => ("J", matches!(values, [PdfValue::Integer(0..=2)])),
         b"j" => ("j", matches!(values, [PdfValue::Integer(0..=2)])),
         b"M" => ("M", numbers(values, 1)),
-        b"d" => ("d", matches!(values, [PdfValue::Array(items), phase] if items.iter().all(is_number) && is_number(phase))),
+        b"d" => (
+            "d",
+            matches!(values, [PdfValue::Array(items), phase] if items.iter().all(is_number) && is_number(phase)),
+        ),
         b"g" => ("g", numbers(values, 1)),
         b"G" => ("G", numbers(values, 1)),
         b"rg" => ("rg", numbers(values, 3)),
         b"RG" => ("RG", numbers(values, 3)),
         b"k" => ("k", numbers(values, 4)),
         b"K" => ("K", numbers(values, 4)),
-        b"Tf" => ("Tf", matches!(values, [font, size] if is_name(font) && is_number(size))),
+        b"Tf" => (
+            "Tf",
+            matches!(values, [font, size] if is_name(font) && is_number(size)),
+        ),
         b"Tj" => ("Tj", matches!(values, [text] if is_string(text))),
-        b"TJ" => ("TJ", matches!(values, [PdfValue::Array(items)] if items.iter().all(|item| is_number(item) || is_string(item)))),
+        b"TJ" => (
+            "TJ",
+            matches!(values, [PdfValue::Array(items)] if items.iter().all(|item| is_number(item) || is_string(item))),
+        ),
         b"Tc" => ("Tc", numbers(values, 1)),
         b"Tw" => ("Tw", numbers(values, 1)),
         b"Tz" => ("Tz", numbers(values, 1)),
@@ -107,7 +116,10 @@ fn operator(raw: &[u8], values: &[PdfValue]) -> Result<&'static str, ContentSynt
         b"TD" => ("TD", numbers(values, 2)),
         b"T*" => ("T*", values.is_empty()),
         b"'" => ("'", matches!(values, [text] if is_string(text))),
-        b"\"" => ("\"", matches!(values, [word, character, text] if is_number(word) && is_number(character) && is_string(text))),
+        b"\"" => (
+            "\"",
+            matches!(values, [word, character, text] if is_number(word) && is_number(character) && is_string(text)),
+        ),
         b"Do" => ("Do", matches!(values, [name] if is_name(name))),
         b"gs" => ("gs", matches!(values, [name] if is_name(name))),
         _ => return Err(ContentSyntaxError::UnsupportedOperator),
@@ -195,8 +207,8 @@ pub fn read_classic_page_instructions(
     envelope: &PdfEnvelope,
     page_index: usize,
 ) -> Result<ClassicPageInstructions, ClassicInstructionError> {
-    let decoded =
-        decode_classic_page_contents(envelope, page_index).map_err(ClassicInstructionError::Decode)?;
+    let decoded = decode_classic_page_contents(envelope, page_index)
+        .map_err(ClassicInstructionError::Decode)?;
     let mut instructions = Vec::new();
     let mut remaining_nodes = MAX_CONTENT_OPERAND_NODES;
     for stream in decoded.streams {

@@ -347,8 +347,7 @@ impl Parser<'_> {
                         b'0'..=b'7' => {
                             let mut value = escaped - b'0';
                             for _ in 0..2 {
-                                let Some((&digit, rest)) = input.split_first()
-                                else {
+                                let Some((&digit, rest)) = input.split_first() else {
                                     break;
                                 };
                                 if !(b'0'..=b'7').contains(&digit) {

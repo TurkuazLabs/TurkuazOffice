@@ -496,7 +496,11 @@ fn pack_lzw(codes: &[(u16, u8)]) -> Vec<u8> {
 fn decoded_lzw(filter: &str, codes: &[(u16, u8)]) -> Vec<u8> {
     let stream = encoded_stream(filter, &pack_lzw(codes));
     let pdf = fixture("/Contents 4 0 R", &[&stream]);
-    decode_classic_page_contents(&pdf, 0).unwrap().streams.remove(0).bytes
+    decode_classic_page_contents(&pdf, 0)
+        .unwrap()
+        .streams
+        .remove(0)
+        .bytes
 }
 
 #[test]
@@ -630,7 +634,11 @@ fn decoded_tiff(params: &str, bytes: &[u8]) -> Vec<u8> {
     let filter = format!("/Filter /FlateDecode /DecodeParms << /Predictor 2 {params} >>");
     let stream = encoded_stream(&filter, &zlib_bytes(bytes));
     let pdf = fixture("/Contents 4 0 R", &[&stream]);
-    decode_classic_page_contents(&pdf, 0).unwrap().streams.remove(0).bytes
+    decode_classic_page_contents(&pdf, 0)
+        .unwrap()
+        .streams
+        .remove(0)
+        .bytes
 }
 
 #[test]
@@ -726,21 +734,11 @@ fn decoded_png(params: &str, bytes: &[u8]) -> Vec<u8> {
 #[test]
 fn png_predictor_reconstructs_all_five_row_filters() {
     let encoded = [
-        0, 10, 20, 30,
-        1, 5, 4, 7,
-        2, 5, 11, 14,
-        3, 10, 10, 10,
-        4, 1, 2, 3,
+        0, 10, 20, 30, 1, 5, 4, 7, 2, 5, 11, 14, 3, 10, 10, 10, 4, 1, 2, 3,
     ];
     assert_eq!(
         decoded_png("/Predictor 15 /Columns 3", &encoded),
-        [
-            10, 20, 30,
-            5, 9, 16,
-            10, 20, 30,
-            15, 27, 38,
-            16, 29, 41,
-        ]
+        [10, 20, 30, 5, 9, 16, 10, 20, 30, 15, 27, 38, 16, 29, 41,]
     );
 }
 
@@ -755,15 +753,24 @@ fn png_predictor_handles_every_parameter_mode_and_wraparound() {
 #[test]
 fn png_predictor_handles_component_stride_and_packed_rows() {
     assert_eq!(
-        decoded_png("/Predictor 11 /Colors 3 /Columns 2", &[1, 10, 20, 30, 1, 2, 3]),
+        decoded_png(
+            "/Predictor 11 /Colors 3 /Columns 2",
+            &[1, 10, 20, 30, 1, 2, 3]
+        ),
         [10, 20, 30, 11, 22, 33]
     );
     assert_eq!(
-        decoded_png("/Predictor 11 /BitsPerComponent 1 /Columns 16", &[1, 0b1010_1010, 1]),
+        decoded_png(
+            "/Predictor 11 /BitsPerComponent 1 /Columns 16",
+            &[1, 0b1010_1010, 1]
+        ),
         [0b1010_1010, 0b1010_1011]
     );
     assert_eq!(
-        decoded_png("/Predictor 11 /BitsPerComponent 16 /Columns 2", &[1, 255, 254, 2, 5]),
+        decoded_png(
+            "/Predictor 11 /BitsPerComponent 16 /Columns 2",
+            &[1, 255, 254, 2, 5]
+        ),
         [255, 254, 1, 3]
     );
 }

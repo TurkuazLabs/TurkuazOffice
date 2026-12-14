@@ -5,9 +5,7 @@
 // Aciklama: State-only program; bounded stack and affine composition
 // Bagimli Oldugu Katman: Service -> Model -> Config
 
-use crate::config::{
-    MAX_GRAPHICS_DASH_ENTRIES, MAX_GRAPHICS_NUMBER, MAX_GRAPHICS_STATE_DEPTH,
-};
+use crate::config::{MAX_GRAPHICS_DASH_ENTRIES, MAX_GRAPHICS_NUMBER, MAX_GRAPHICS_STATE_DEPTH};
 use crate::content_instruction::{ClassicInstructionError, read_classic_page_instructions};
 use crate::model::{
     ClassicContentInstruction, ClassicGraphicsState, ClassicPageGraphicsState, PdfAffineMatrix,
@@ -115,10 +113,7 @@ fn concatenate(
     Ok(PdfAffineMatrix(result))
 }
 
-fn dash(
-    state: &mut ClassicGraphicsState,
-    values: &[PdfValue],
-) -> Result<(), GraphicsStateError> {
+fn dash(state: &mut ClassicGraphicsState, values: &[PdfValue]) -> Result<(), GraphicsStateError> {
     let [PdfValue::Array(items), phase] = values else {
         return Err(GraphicsStateError::InvalidOperand);
     };

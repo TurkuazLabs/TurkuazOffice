@@ -82,7 +82,9 @@ impl VectorMachine {
     }
 
     fn current(&self) -> Result<PdfPoint, VectorPathError> {
-        self.path.current.ok_or(VectorPathError::MissingCurrentPoint)
+        self.path
+            .current
+            .ok_or(VectorPathError::MissingCurrentPoint)
     }
 
     fn begin_continuation(&mut self) -> Result<(), VectorPathError> {
@@ -117,7 +119,10 @@ impl VectorMachine {
     }
 
     fn close(&mut self) -> Result<(), VectorPathError> {
-        let start = self.path.start.ok_or(VectorPathError::MissingCurrentPoint)?;
+        let start = self
+            .path
+            .start
+            .ok_or(VectorPathError::MissingCurrentPoint)?;
         if !self.path.closed {
             self.push(PdfPathSegment::Close)?;
             self.path.current = Some(start);

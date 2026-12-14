@@ -6,11 +6,10 @@
 // Bagimli Oldugu Katman: Service -> Model
 
 use turkuaz_office_pdf::{
-    ClassicGraphicsError, ClassicGraphicsState, GraphicsStateError, PdfDeviceColor,
-    PdfAffineMatrix, MAX_GRAPHICS_STATE_DEPTH, read_classic_graphics_state,
-    ClassicInstructionError, ContentSyntaxError, MAX_CONTENT_INSTRUCTIONS,
-    MAX_CONTENT_OPERANDS, PdfEnvelope, PdfObjectReference, PdfValue,
-    read_classic_page_instructions, read_pdf_envelope,
+    ClassicGraphicsError, ClassicGraphicsState, ClassicInstructionError, ContentSyntaxError,
+    GraphicsStateError, MAX_CONTENT_INSTRUCTIONS, MAX_CONTENT_OPERANDS, MAX_GRAPHICS_STATE_DEPTH,
+    PdfAffineMatrix, PdfDeviceColor, PdfEnvelope, PdfObjectReference, PdfValue,
+    read_classic_graphics_state, read_classic_page_instructions, read_pdf_envelope,
 };
 
 fn fixture(payloads: &[&[u8]]) -> PdfEnvelope {
@@ -41,7 +40,10 @@ fn fixture(payloads: &[&[u8]]) -> PdfEnvelope {
     }
     let xref = body.len();
     body.extend_from_slice(
-        format!("xref\n{records}trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n").as_bytes(),
+        format!(
+            "xref\n{records}trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n"
+        )
+        .as_bytes(),
     );
     read_pdf_envelope(body.as_slice()).unwrap()
 }
@@ -58,11 +60,24 @@ fn reads_graphics_and_text_instructions_with_exact_offsets() {
     let payload = b"q 1 0 0 1 5.5 7 cm\n0 0 10 20 re f Q\nBT /F#31 12 Tf (Hello) Tj ET";
     let pdf = fixture(&[payload]);
     let result = read_classic_page_instructions(&pdf, 0).unwrap();
-    let names: Vec<_> = result.instructions.iter().map(|item| item.operator).collect();
+    let names: Vec<_> = result
+        .instructions
+        .iter()
+        .map(|item| item.operator)
+        .collect();
     assert_eq!(names, ["q", "cm", "re", "f", "Q", "BT", "Tf", "Tj", "ET"]);
-    assert_eq!(result.instructions[1].operands[4], PdfValue::Real("5.5".into()));
-    assert_eq!(result.instructions[6].operands[0], PdfValue::Name(b"F1".to_vec()));
-    assert_eq!(result.instructions[7].operands[0], PdfValue::LiteralString(b"Hello".to_vec()));
+    assert_eq!(
+        result.instructions[1].operands[4],
+        PdfValue::Real("5.5".into())
+    );
+    assert_eq!(
+        result.instructions[6].operands[0],
+        PdfValue::Name(b"F1".to_vec())
+    );
+    assert_eq!(
+        result.instructions[7].operands[0],
+        PdfValue::LiteralString(b"Hello".to_vec())
+    );
     assert_eq!(result.instructions[1].byte_offset, 16);
     assert_eq!(result.instructions[1].stream, reference(4));
 }
@@ -93,11 +108,17 @@ fn keeps_stream_order_and_ignores_comments() {
 #[test]
 fn rejects_unknown_operators_inline_images_and_wrong_shapes() {
     for (bytes, expected) in [
-        (b"BI /W 1 ID x EI".as_slice(), ContentSyntaxError::UnsupportedOperator),
+        (
+            b"BI /W 1 ID x EI".as_slice(),
+            ContentSyntaxError::UnsupportedOperator,
+        ),
         (b"1 0 R".as_slice(), ContentSyntaxError::UnsupportedOperator),
         (b"1 2 re".as_slice(), ContentSyntaxError::InvalidOperands),
         (b"12 /F1 Tf".as_slice(), ContentSyntaxError::InvalidOperands),
-        (b"[(x) /Bad] TJ".as_slice(), ContentSyntaxError::InvalidOperands),
+        (
+            b"[(x) /Bad] TJ".as_slice(),
+            ContentSyntaxError::InvalidOperands,
+        ),
         (b"1 2".as_slice(), ContentSyntaxError::DanglingOperands),
     ] {
         let pdf = fixture(&[bytes]);
@@ -113,12 +134,18 @@ fn rejects_unterminated_and_cross_stream_operands() {
     let pdf = fixture(&[b"(unterminated Tj"]);
     assert!(matches!(
         read_classic_page_instructions(&pdf, 0),
-        Err(ClassicInstructionError::Syntax { error: ContentSyntaxError::Operand(_), .. })
+        Err(ClassicInstructionError::Syntax {
+            error: ContentSyntaxError::Operand(_),
+            ..
+        })
     ));
     let pdf = fixture(&[b"1 2", b"m"]);
     assert!(matches!(
         read_classic_page_instructions(&pdf, 0),
-        Err(ClassicInstructionError::Syntax { error: ContentSyntaxError::DanglingOperands, .. })
+        Err(ClassicInstructionError::Syntax {
+            error: ContentSyntaxError::DanglingOperands,
+            ..
+        })
     ));
 }
 
@@ -128,20 +155,31 @@ fn bounds_operand_and_instruction_counts() {
     let pdf = fixture(&[&many]);
     assert!(matches!(
         read_classic_page_instructions(&pdf, 0),
-        Err(ClassicInstructionError::Syntax { error: ContentSyntaxError::OperandCountLimit, .. })
+        Err(ClassicInstructionError::Syntax {
+            error: ContentSyntaxError::OperandCountLimit,
+            ..
+        })
     ));
     let many = b"q ".repeat(MAX_CONTENT_INSTRUCTIONS + 1);
     let pdf = fixture(&[&many]);
     assert!(matches!(
         read_classic_page_instructions(&pdf, 0),
-        Err(ClassicInstructionError::Syntax { error: ContentSyntaxError::InstructionLimit, .. })
+        Err(ClassicInstructionError::Syntax {
+            error: ContentSyntaxError::InstructionLimit,
+            ..
+        })
     ));
 }
 
 #[test]
 fn accepts_empty_page_without_instructions() {
     let pdf = fixture(&[]);
-    assert!(read_classic_page_instructions(&pdf, 0).unwrap().instructions.is_empty());
+    assert!(
+        read_classic_page_instructions(&pdf, 0)
+            .unwrap()
+            .instructions
+            .is_empty()
+    );
 }
 
 #[test]
@@ -156,7 +194,10 @@ fn graphics_state_defaults_and_empty_page() {
 fn graphics_state_composes_noncommuting_matrices() {
     let pdf = fixture(&[b"1 0 0 1 10 20 cm 2 0 0 3 4 5 cm"]);
     let result = read_classic_graphics_state(&pdf, 0).unwrap();
-    assert_eq!(result.state.matrix, PdfAffineMatrix([2.0, 0.0, 0.0, 3.0, 14.0, 25.0]));
+    assert_eq!(
+        result.state.matrix,
+        PdfAffineMatrix([2.0, 0.0, 0.0, 3.0, 14.0, 25.0])
+    );
 }
 
 #[test]
@@ -199,7 +240,10 @@ fn graphics_state_rejects_invalid_values_and_matrix_amplification() {
         (b"[1 -1] 0 d".as_slice(), GraphicsStateError::InvalidOperand),
         (b"[1] -1 d".as_slice(), GraphicsStateError::InvalidOperand),
         (b"1000000001 w".as_slice(), GraphicsStateError::NumericLimit),
-        (b"1000000000 0 0 1 0 0 cm 2 0 0 1 0 0 cm".as_slice(), GraphicsStateError::NumericLimit),
+        (
+            b"1000000000 0 0 1 0 0 cm 2 0 0 1 0 0 cm".as_slice(),
+            GraphicsStateError::NumericLimit,
+        ),
     ] {
         let pdf = fixture(&[bytes]);
         assert!(matches!(
@@ -214,15 +258,24 @@ fn graphics_state_rejects_unbalanced_and_excessive_stack() {
     let pdf = fixture(&[b"Q"]);
     assert!(matches!(
         read_classic_graphics_state(&pdf, 0),
-        Err(ClassicGraphicsError::State { error: GraphicsStateError::StackUnderflow, .. })
+        Err(ClassicGraphicsError::State {
+            error: GraphicsStateError::StackUnderflow,
+            ..
+        })
     ));
     let pdf = fixture(&[b"q"]);
-    assert_eq!(read_classic_graphics_state(&pdf, 0), Err(ClassicGraphicsError::UnbalancedStack));
+    assert_eq!(
+        read_classic_graphics_state(&pdf, 0),
+        Err(ClassicGraphicsError::UnbalancedStack)
+    );
     let bytes = b"q ".repeat(MAX_GRAPHICS_STATE_DEPTH + 1);
     let pdf = fixture(&[&bytes]);
     assert!(matches!(
         read_classic_graphics_state(&pdf, 0),
-        Err(ClassicGraphicsError::State { error: GraphicsStateError::StackLimit, .. })
+        Err(ClassicGraphicsError::State {
+            error: GraphicsStateError::StackLimit,
+            ..
+        })
     ));
 }
 
@@ -232,7 +285,10 @@ fn graphics_state_rejects_unimplemented_commands_instead_of_ignoring_them() {
         let pdf = fixture(&[bytes]);
         assert!(matches!(
             read_classic_graphics_state(&pdf, 0),
-            Err(ClassicGraphicsError::State { error: GraphicsStateError::UnsupportedInstruction, .. })
+            Err(ClassicGraphicsError::State {
+                error: GraphicsStateError::UnsupportedInstruction,
+                ..
+            })
         ));
     }
 }
@@ -248,7 +304,10 @@ fn vector_path_expands_negative_rectangle_and_preserves_fill_rule() {
     let pdf = fixture(&[b"10 20 -3 4 re f*"]);
     let page = read_classic_vector_page(&pdf, 0).unwrap();
     assert_eq!(page.paints.len(), 1);
-    assert_eq!(page.paints[0].mode, PdfPaintMode::Fill(PdfFillRule::EvenOdd));
+    assert_eq!(
+        page.paints[0].mode,
+        PdfPaintMode::Fill(PdfFillRule::EvenOdd)
+    );
     assert_eq!(
         page.paints[0].segments,
         [
@@ -294,9 +353,15 @@ fn vector_path_preserves_open_fill_stroke_and_explicit_close() {
 
     let pdf = fixture(&[b"0 0 m 1 2 l B 0 0 m 1 2 l b*"]);
     let page = read_classic_vector_page(&pdf, 0).unwrap();
-    assert_eq!(page.paints[0].mode, PdfPaintMode::FillStroke(PdfFillRule::NonZero));
+    assert_eq!(
+        page.paints[0].mode,
+        PdfPaintMode::FillStroke(PdfFillRule::NonZero)
+    );
     assert_eq!(page.paints[0].segments.len(), 2);
-    assert_eq!(page.paints[1].mode, PdfPaintMode::FillStroke(PdfFillRule::EvenOdd));
+    assert_eq!(
+        page.paints[1].mode,
+        PdfPaintMode::FillStroke(PdfFillRule::EvenOdd)
+    );
     assert_eq!(page.paints[1].segments.last(), Some(&PdfPathSegment::Close));
 }
 
@@ -310,8 +375,14 @@ fn vector_path_snapshots_state_and_carries_paths_across_streams() {
     ]);
     let page = read_classic_vector_page(&pdf, 0).unwrap();
     assert_eq!(page.paints[0].stream, reference(5));
-    assert_eq!(page.paints[0].state.matrix, PdfAffineMatrix([2.0, 0.0, 0.0, 2.0, 4.0, 5.0]));
-    assert_eq!(page.paints[0].state.fill, PdfDeviceColor::Rgb([1.0, 0.0, 0.0]));
+    assert_eq!(
+        page.paints[0].state.matrix,
+        PdfAffineMatrix([2.0, 0.0, 0.0, 2.0, 4.0, 5.0])
+    );
+    assert_eq!(
+        page.paints[0].state.fill,
+        PdfDeviceColor::Rgb([1.0, 0.0, 0.0])
+    );
     assert_eq!(page.paints[1].state, ClassicGraphicsState::default());
 }
 
@@ -331,8 +402,14 @@ fn vector_path_rejects_missing_points_and_state_inside_paths() {
         (b"1 2 l S".as_slice(), VectorPathError::MissingCurrentPoint),
         (b"h".as_slice(), VectorPathError::MissingCurrentPoint),
         (b"0 0 m q".as_slice(), VectorPathError::StateInsidePath),
-        (b"0 0 1 1 re W n".as_slice(), VectorPathError::UnsupportedClipping),
-        (b"1000000000 0 1 1 re f".as_slice(), VectorPathError::State(GraphicsStateError::NumericLimit)),
+        (
+            b"0 0 1 1 re W n".as_slice(),
+            VectorPathError::UnsupportedClipping,
+        ),
+        (
+            b"1000000000 0 1 1 re f".as_slice(),
+            VectorPathError::State(GraphicsStateError::NumericLimit),
+        ),
     ] {
         let pdf = fixture(&[bytes]);
         assert!(matches!(
@@ -347,9 +424,15 @@ fn vector_path_rejects_incomplete_path_or_stack() {
     use turkuaz_office_pdf::{ClassicVectorError, read_classic_vector_page};
 
     let pdf = fixture(&[b"0 0 m"]);
-    assert_eq!(read_classic_vector_page(&pdf, 0), Err(ClassicVectorError::IncompletePath));
+    assert_eq!(
+        read_classic_vector_page(&pdf, 0),
+        Err(ClassicVectorError::IncompletePath)
+    );
     let pdf = fixture(&[b"q"]);
-    assert_eq!(read_classic_vector_page(&pdf, 0), Err(ClassicVectorError::UnbalancedStack));
+    assert_eq!(
+        read_classic_vector_page(&pdf, 0),
+        Err(ClassicVectorError::UnbalancedStack)
+    );
 }
 
 #[test]
@@ -363,12 +446,18 @@ fn vector_path_bounds_aggregate_segments_and_paint_snapshots() {
     let pdf = fixture(&[&bytes]);
     assert!(matches!(
         read_classic_vector_page(&pdf, 0),
-        Err(ClassicVectorError::Path { error: VectorPathError::SegmentLimit, .. })
+        Err(ClassicVectorError::Path {
+            error: VectorPathError::SegmentLimit,
+            ..
+        })
     ));
     let bytes = b"0 0 m S ".repeat(MAX_VECTOR_PAINTS + 1);
     let pdf = fixture(&[&bytes]);
     assert!(matches!(
         read_classic_vector_page(&pdf, 0),
-        Err(ClassicVectorError::Path { error: VectorPathError::PaintLimit, .. })
+        Err(ClassicVectorError::Path {
+            error: VectorPathError::PaintLimit,
+            ..
+        })
     ));
 }

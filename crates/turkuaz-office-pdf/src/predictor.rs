@@ -47,8 +47,8 @@ impl PredictorParameters {
         let PdfValue::Integer(value) = value else {
             return Err(ContentFilterError::UnsupportedParameters);
         };
-        let value = usize::try_from(*value)
-            .map_err(|_| ContentFilterError::UnsupportedParameters)?;
+        let value =
+            usize::try_from(*value).map_err(|_| ContentFilterError::UnsupportedParameters)?;
         match key {
             b"Predictor" => self.predictor = value,
             b"Colors" => self.colors = value,
@@ -81,7 +81,8 @@ impl PredictorParameters {
                 row_bytes,
             }),
             10..=15 => Ok(Predictor::Png {
-                pixel_bytes: self.colors
+                pixel_bytes: self
+                    .colors
                     .checked_mul(self.bits)
                     .ok_or(ContentFilterError::UnsupportedParameters)?
                     .div_ceil(8),
