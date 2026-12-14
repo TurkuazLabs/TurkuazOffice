@@ -6,7 +6,8 @@
 // Bagimli Oldugu Katman: Service -> Model
 
 use turkuaz_office_pdf::{
-    ClassicContentError, ClassicPageContents, MAX_CONTENT_STREAM_BYTES, PdfEnvelope,
+    ClassicContentError, ClassicDecodeError, ClassicPageContents, ContentFilterError,
+    MAX_CONTENT_STREAM_BYTES, PdfEnvelope, decode_classic_page_contents,
     PdfObjectReference, PdfValue, read_classic_page_contents, read_pdf_envelope,
 };
 
@@ -156,4 +157,110 @@ fn bounds_repeated_zero_length_stream_metadata() {
     let contents = format!("/Contents [{}]", "4 0 R ".repeat(40));
     let pdf = fixture(&contents, &[stream.as_bytes()]);
     assert_eq!(read(&pdf), Err(ClassicContentError::MetadataByteLimit));
+}
+
+fn encoded_stream(filter: &str, payload: &[u8]) -> Vec<u8> {
+    let mut stream = format!("<< /Length {} {filter} >>\nstream\n", payload.len()).into_bytes();
+    stream.extend_from_slice(payload);
+    stream.extend_from_slice(b"\nendstream\nendobj\n");
+    stream
+}
+
+fn assert_filter_error(filter: &str, payload: &[u8], error: ContentFilterError) {
+    let stream = encoded_stream(filter, payload);
+    let pdf = fixture("/Contents 4 0 R", &[&stream]);
+    assert_eq!(
+        decode_classic_page_contents(&pdf, 0),
+        Err(ClassicDecodeError::Filter(reference(4), error))
+    );
+}
+
+#[test]
+fn decodes_ascii_hex_whitespace_and_odd_nibble() {
+    let stream = encoded_stream("/Filter /ASCIIHexDecode", b"61 6\n2 F> \r");
+    let pdf = fixture("/Contents 4 0 R", &[&stream]);
+    let decoded = decode_classic_page_contents(&pdf, 0).unwrap();
+    assert_eq!(decoded.streams[0].bytes, b"ab\xf0");
+}
+
+#[test]
+fn decodes_ascii85_full_partial_and_zero_groups() {
+    let stream = encoded_stream("/Filter /ASCII85Decode", b"z87cURD]j7BEbo80~>");
+    let pdf = fixture("/Contents 4 0 R", &[&stream]);
+    let decoded = decode_classic_page_contents(&pdf, 0).unwrap();
+    assert_eq!(decoded.streams[0].bytes, b"\0\0\0\0Hello world!");
+    let stream = encoded_stream("/Filter /ASCII85Decode", b"@/~>");
+    let pdf = fixture("/Contents 4 0 R", &[&stream]);
+    assert_eq!(decode_classic_page_contents(&pdf, 0).unwrap().streams[0].bytes, b"a");
+}
+
+#[test]
+fn decodes_run_length_literal_and_repeat_packets() {
+    let stream = encoded_stream("/Filter /RunLengthDecode", &[2, b'a', b'b', b'c', 254, b'x', 128]);
+    let pdf = fixture("/Contents 4 0 R", &[&stream]);
+    assert_eq!(decode_classic_page_contents(&pdf, 0).unwrap().streams[0].bytes, b"abcxxx");
+}
+
+#[test]
+fn applies_filter_chain_in_order_and_preserves_stream_order() {
+    let a = encoded_stream("/Filter [/ASCIIHexDecode /RunLengthDecode] /DecodeParms [null null]", b"006180>");
+    let b = encoded_stream("", b"q Q");
+    let pdf = fixture("/Contents [5 0 R 4 0 R 5 0 R]", &[&a, &b]);
+    let decoded = decode_classic_page_contents(&pdf, 0).unwrap();
+    assert_eq!(decoded.streams[0].bytes, b"q Q");
+    assert_eq!(decoded.streams[1].bytes, b"a");
+    assert_eq!(decoded.streams[2].bytes, b"q Q");
+}
+
+#[test]
+fn rejects_missing_markers_malformed_data_and_trailing_bytes() {
+    use ContentFilterError::{InvalidData, MissingEndMarker, TrailingData};
+    for (filter, bytes, error) in [
+        ("/Filter /ASCIIHexDecode", b"61".as_slice(), MissingEndMarker),
+        ("/Filter /ASCIIHexDecode", b"GG>".as_slice(), InvalidData),
+        ("/Filter /ASCIIHexDecode", b"61>x".as_slice(), TrailingData),
+        ("/Filter /ASCII85Decode", b"!~>".as_slice(), InvalidData),
+        ("/Filter /ASCII85Decode", b"!z~>".as_slice(), InvalidData),
+        ("/Filter /ASCII85Decode", b"uuuuu~>".as_slice(), InvalidData),
+        ("/Filter /ASCII85Decode", b"z".as_slice(), MissingEndMarker),
+        ("/Filter /RunLengthDecode", &[2, b'a'][..], InvalidData),
+        ("/Filter /RunLengthDecode", &[0, b'a'][..], MissingEndMarker),
+        ("/Filter /RunLengthDecode", &[128, 0][..], TrailingData),
+    ] {
+        assert_filter_error(filter, bytes, error);
+    }
+}
+
+#[test]
+fn rejects_unsupported_filters_parameters_and_excessive_stages() {
+    assert_filter_error("/Filter /FlateDecode", b"", ContentFilterError::UnsupportedFilter);
+    assert_filter_error(
+        "/Filter /ASCIIHexDecode /DecodeParms << /Predictor 2 >>",
+        b">",
+        ContentFilterError::UnsupportedParameters,
+    );
+    let chain = format!("/Filter [{}]", "/ASCIIHexDecode ".repeat(9));
+    assert_filter_error(&chain, b">", ContentFilterError::FilterLimit);
+}
+
+#[test]
+fn bounds_run_length_expansion_and_total_decoded_page() {
+    let mut payload = vec![129, b'x'].repeat(131_073);
+    payload.push(128);
+    assert_filter_error("/Filter /RunLengthDecode", &payload, ContentFilterError::OutputLimit);
+    let mut payload = vec![129, b'x'].repeat(65_536);
+    payload.push(128);
+    let stream = encoded_stream("/Filter /RunLengthDecode", &payload);
+    let pdf = fixture("/Contents [4 0 R 4 0 R 4 0 R]", &[&stream]);
+    assert_eq!(decode_classic_page_contents(&pdf, 0), Err(ClassicDecodeError::PageOutputLimit));
+}
+
+#[test]
+fn decodes_empty_page_and_propagates_raw_errors() {
+    let pdf = fixture("", &[]);
+    assert!(decode_classic_page_contents(&pdf, 0).unwrap().streams.is_empty());
+    assert_eq!(
+        decode_classic_page_contents(&pdf, 1),
+        Err(ClassicDecodeError::Content(ClassicContentError::PageOutOfRange))
+    );
 }

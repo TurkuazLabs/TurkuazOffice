@@ -41,3 +41,8 @@ pub const MAX_PAGE_CONTENT_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_PAGE_CONTENT_STREAMS: usize = 4096;
 /// Aggregate parsed stream dictionary prefix budget per page.
 pub const MAX_PAGE_STREAM_METADATA_BYTES: usize = 2 * 1024 * 1024;
+
+/// Strict decoded output and filter work limits for one selected page.
+pub const MAX_DECODED_CONTENT_BYTES: usize = 16 * 1024 * 1024;
+pub const MAX_CONTENT_FILTERS: usize = 8;
+pub const MAX_CONTENT_DECODE_WORK_BYTES: usize = 64 * 1024 * 1024;

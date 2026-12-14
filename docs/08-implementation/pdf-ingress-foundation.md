@@ -286,3 +286,27 @@ ownership, real PDF fixtures and renderer sandbox. No merge/release.
 Security follow-up: aggregate parsed stream dictionary prefixes are
 limited to 2 MiB per selected page, including repeated zero-length
 streams. A tenth negative test covers metadata amplification.
+
+## P-PDF.12 - Bounded elementary stream filters
+
+GOAL: decode raw selected-page contents using the existing validated
+stream API, in original stream and filter order. New service
+decode_classic_page_contents supports ASCIIHexDecode, ASCII85Decode
+and RunLengthDecode, without dependencies or lock changes. Strict
+end markers and malformed/trailing data errors; ASCIIHex odd nibble,
+ASCII85 zero and partial groups, RunLength literal/repeat packets.
+Only parameter-free filters (absent/null DecodeParms, or aligned
+null array) are accepted. No silent fallback for unsupported filters.
+Per-stage decoded output and aggregate final page output <= 16 MiB,
+at most eight filters per stream and 64 MiB aggregate byte work
+(input/output charged across stages). These are product budgets,
+not wall-clock or precise allocator memory bounds.
+
+ACCEPTANCE: eight new public synthetic tests for known vectors,
+filter chains and ordering, malformed data, unsupported filters
+and params, expansion limits, and raw error propagation.
+BLOCKERS: FlateDecode, LZWDecode, predictors, literal strings,
+graphics instruction parser, real-document acceptance and sandbox.
+Candidate compilation, fmt, clippy and new tests NOT RUN locally.
+No release or merge. Prior exact SHA 5425142 Windows/Linux tests
+PASS; workspace format FAIL, known hunks corrected in candidates.

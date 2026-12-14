@@ -187,3 +187,17 @@ pub struct ClassicPageContents<'a> {
     pub page: PdfObjectReference,
     pub streams: Vec<ClassicContentStream<'a>>,
 }
+
+/// Decoded stream bytes, not validated graphics instructions.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ClassicDecodedStream {
+    pub reference: PdfObjectReference,
+    pub bytes: Vec<u8>,
+}
+
+/// Decoded streams in original Contents order, without implicit concatenation.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ClassicDecodedPage {
+    pub page: PdfObjectReference,
+    pub streams: Vec<ClassicDecodedStream>,
+}
