@@ -360,3 +360,10 @@ Prior exact SHA 7ea715f: Windows/Linux Rust tests PASS (84 PDF
 tests each), format FAIL. Exact rustfmt hunks applied in 236c780,
 whose CI is in progress at candidate preparation. Local compilation,
 fmt, clippy and new Rust tests NOT RUN. No merge/release.
+
+CI follow-up: workspace run 49374476145 on 236c780 passed Format,
+but Clippy job 151955889201 failed on two useless_vec diagnostics in
+classic_contents_tests.rs. Replaced both temporary vectors with array
+repeat, without weakening lints or changing test inputs. Also aligned
+new LZW imports/test formatting by inspection; exact fmt and clippy
+on the new SHA are not yet verified. No changes outside PDF scope.

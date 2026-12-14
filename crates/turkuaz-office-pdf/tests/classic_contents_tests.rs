@@ -319,14 +319,14 @@ fn rejects_unsupported_filters_parameters_and_excessive_stages() {
 
 #[test]
 fn bounds_run_length_expansion_and_total_decoded_page() {
-    let mut payload = vec![129, b'x'].repeat(131_073);
+    let mut payload = [129, b'x'].repeat(131_073);
     payload.push(128);
     assert_filter_error(
         "/Filter /RunLengthDecode",
         &payload,
         ContentFilterError::OutputLimit,
     );
-    let mut payload = vec![129, b'x'].repeat(65_536);
+    let mut payload = [129, b'x'].repeat(65_536);
     payload.push(128);
     let stream = encoded_stream("/Filter /RunLengthDecode", &payload);
     let pdf = fixture("/Contents [4 0 R 4 0 R 4 0 R]", &[&stream]);
@@ -502,7 +502,13 @@ fn decoded_lzw(filter: &str, codes: &[(u16, u8)]) -> Vec<u8> {
 #[test]
 fn decodes_lzw_literals_special_case_and_clear() {
     let codes = [
-        (256, 9), (65, 9), (258, 9), (259, 9), (256, 9), (66, 9), (257, 9),
+        (256, 9),
+        (65, 9),
+        (258, 9),
+        (259, 9),
+        (256, 9),
+        (66, 9),
+        (257, 9),
     ];
     assert_eq!(decoded_lzw("/Filter /LZWDecode", &codes), b"AAAAAAB");
     assert!(decoded_lzw("/Filter /LZWDecode", &[(256, 9), (257, 9)]).is_empty());
@@ -548,7 +554,10 @@ fn decodes_lzw_in_filter_chain_with_aligned_parameters() {
         hex.as_bytes(),
     );
     let pdf = fixture("/Contents 4 0 R", &[&stream]);
-    assert_eq!(decode_classic_page_contents(&pdf, 0).unwrap().streams[0].bytes, b"A");
+    assert_eq!(
+        decode_classic_page_contents(&pdf, 0).unwrap().streams[0].bytes,
+        b"A"
+    );
 }
 
 #[test]
@@ -588,8 +597,15 @@ fn rejects_lzw_invalid_parameters() {
 fn bounds_lzw_expansion() {
     let mut codes = vec![(256, 9), (65, 9)];
     for code in 258..4096u16 {
-        let width = if code < 511 { 9 } else if code < 1023 { 10 }
-            else if code < 2047 { 11 } else { 12 };
+        let width = if code < 511 {
+            9
+        } else if code < 1023 {
+            10
+        } else if code < 2047 {
+            11
+        } else {
+            12
+        };
         codes.push((code, width));
     }
     codes.extend(std::iter::repeat_n((4095, 12), 3000));
