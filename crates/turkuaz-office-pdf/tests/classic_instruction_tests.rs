@@ -23,9 +23,8 @@ fn fixture_with_geometry(payloads: &[&[u8]], geometry: &str) -> PdfEnvelope {
     for index in 0..payloads.len() {
         write!(&mut references, "{} 0 R ", index + 4).unwrap();
     }
-    let page = format!(
-        "<< /Type /Page /Parent 2 0 R /Contents [{references}] {geometry} >>\nendobj\n"
-    );
+    let page =
+        format!("<< /Type /Page /Parent 2 0 R /Contents [{references}] {geometry} >>\nendobj\n");
     let mut objects = vec![
         b"<< /Type /Catalog /Pages 2 0 R >>\nendobj\n".to_vec(),
         b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n".to_vec(),
@@ -502,7 +501,10 @@ fn raster_fill_distinguishes_even_odd_and_nonzero() {
         let pdf = fixture_with_geometry(&[content.as_bytes()], "/MediaBox [0 0 6 6]");
         let image = rasterize_classic_fill_page(&pdf, 0, 72.0, 1.0).unwrap();
         assert_eq!(image.pixel(0, 0), Some(raster_rgb(0, 0, 0)));
-        assert_eq!(image.pixel(2, 2), Some(raster_rgb(expected, expected, expected)));
+        assert_eq!(
+            image.pixel(2, 2),
+            Some(raster_rgb(expected, expected, expected))
+        );
     }
 }
 
@@ -538,10 +540,7 @@ fn raster_fill_applies_ctm_crop_rotation_and_clipping() {
 fn raster_fill_handles_offpage_and_fractional_crop() {
     use turkuaz_office_pdf::rasterize_classic_fill_page;
 
-    let pdf = fixture_with_geometry(
-        &[b"-100 -100 200 200 re f"],
-        "/MediaBox [0 0 2.25 2.25]",
-    );
+    let pdf = fixture_with_geometry(&[b"-100 -100 200 200 re f"], "/MediaBox [0 0 2.25 2.25]");
     let image = rasterize_classic_fill_page(&pdf, 0, 72.0, 1.0).unwrap();
     assert_eq!(image.dimensions(), (3, 3));
     assert_eq!(image.pixel(1, 1), Some(raster_rgb(0, 0, 0)));
@@ -577,7 +576,10 @@ fn raster_fill_rejects_allocation_and_work_amplification() {
     let pdf = fixture_with_geometry(&[&bytes], "/MediaBox [0 0 2 1000]");
     assert!(matches!(
         rasterize_classic_fill_page(&pdf, 0, 72.0, 1.0),
-        Err(ClassicRasterError::Paint { error: RasterError::WorkLimit, .. })
+        Err(ClassicRasterError::Paint {
+            error: RasterError::WorkLimit,
+            ..
+        })
     ));
 }
 
@@ -643,7 +645,9 @@ fn raster_cubic_rejects_excessive_subdivision() {
     assert!(matches!(
         rasterize_classic_fill_page(&pdf, 0, 1200.0, 64.0),
         Err(ClassicRasterError::Paint {
-            error: RasterError::CurveSubdivisionLimit | RasterError::EdgeLimit | RasterError::WorkLimit,
+            error: RasterError::CurveSubdivisionLimit
+                | RasterError::EdgeLimit
+                | RasterError::WorkLimit,
             ..
         })
     ));

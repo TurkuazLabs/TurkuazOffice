@@ -597,3 +597,10 @@ limit. Keep hairline, dashed and curved stroke rejection; those
 require separate geometry work. P-PDF.23/24 CI was pending at
 candidate creation. P-PDF.25A/B local Rust compile/fmt/clippy/tests
 NOT RUN. No merge/release.
+
+P-PDF.25B CI follow-up: 3638ba7 Linux 149 PDF tests PASS in
+workspace-ci 49389492029. Applied all eight exact rustfmt changes
+from job 152009497194 to the stroke candidate; the viewport import
+hunk required a context-only adjustment for the new stroke import.
+The new exact SHA still requires compile/fmt/clippy/platform tests.
+No merge/release.

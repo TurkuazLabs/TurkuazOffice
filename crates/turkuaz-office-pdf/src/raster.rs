@@ -16,7 +16,9 @@ use crate::model::{
 };
 use crate::stroke::stroke_polygons;
 use crate::vector_path::{ClassicVectorError, read_classic_vector_page};
-use crate::viewport::{ClassicViewportError, PdfViewport, ViewportError, read_classic_page_viewport};
+use crate::viewport::{
+    ClassicViewportError, PdfViewport, ViewportError, read_classic_page_viewport,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RasterError {
@@ -401,8 +403,8 @@ fn rasterize(
     if count > MAX_RASTER_PIXELS {
         return Err(ClassicRasterError::Raster(RasterError::AllocationLimit));
     }
-    let vector = read_classic_vector_page(envelope, page_index)
-        .map_err(ClassicRasterError::Vector)?;
+    let vector =
+        read_classic_vector_page(envelope, page_index).map_err(ClassicRasterError::Vector)?;
     let count_usize = usize::try_from(count)
         .map_err(|_| ClassicRasterError::Raster(RasterError::AllocationLimit))?;
     let mut pixels = Vec::new();
