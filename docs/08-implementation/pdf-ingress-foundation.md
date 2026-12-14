@@ -477,3 +477,24 @@ fixture: &Vec<u8> does not implement Read. Use body.as_slice(),
 matching the existing envelope fixture contract. This is a test
 fixture correction, not a production API change. Exact new SHA
 compile, fmt, clippy and tests still require CI. No merge/release.
+
+## P-PDF.21 - Bounded page viewport
+
+GOAL: map default user space to continuous top-left/y-down device
+coordinates with the resolved visible CropBox, clockwise Rotate,
+UserUnit, physical DPI and zoom. Provide inverse mapping and an
+explicit local paint point + CTM projection. No automatic clipping,
+stroke-width transformation or rasterization. Pixel allocation is
+not performed. Ceil dimensions only; point coordinates are not
+rounded or clamped. Strict policy: DPI 36-1200, zoom 0.01-64,
+32768 pixels per axis and 64 Mi pixels total; validate finite
+coordinates, matrix coefficients and scale. Reuse canonical page
+layout validation and return typed errors.
+
+ACCEPTANCE: six integration tests of rotations and inverse mapping,
+nonzero crop, DPI/zoom/UserUnit, inherited crop, CTM order,
+invalid settings and size/coordinate limits. Prior exact SHA
+3cc7876 workspace-ci 49382089498, community-preview 49382089455
+and reachability audit 49382089372 all PASS (125 PDF tests on
+Windows/Linux). New local Rust compile/fmt/clippy/tests NOT RUN.
+No dependency changes, merge or release.

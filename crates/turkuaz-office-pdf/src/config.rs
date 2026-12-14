@@ -67,3 +67,14 @@ pub const MAX_GRAPHICS_NUMBER: f64 = 1_000_000_000.0;
 /// Aggregate path construction and paint-record limits per selected page.
 pub const MAX_VECTOR_SEGMENTS: usize = 100_000;
 pub const MAX_VECTOR_PAINTS: usize = 8192;
+
+/// Strict viewport policy, not PDF format maxima.
+pub const MIN_VIEWPORT_DPI: f64 = 36.0;
+pub const MAX_VIEWPORT_DPI: f64 = 1200.0;
+pub const MIN_VIEWPORT_ZOOM: f64 = 0.01;
+pub const MAX_VIEWPORT_ZOOM: f64 = 64.0;
+pub const MAX_VIEWPORT_DIMENSION: u32 = 32_768;
+pub const MAX_VIEWPORT_PIXELS: u64 = 64 * 1024 * 1024;
+pub(crate) const MIN_VIEWPORT_SCALE: f64 = 1.0e-9;
+pub(crate) const POINTS_PER_INCH: f64 = 72.0;
+pub(crate) const MAX_PROJECTED_COORDINATE: f64 = 1.0e12;

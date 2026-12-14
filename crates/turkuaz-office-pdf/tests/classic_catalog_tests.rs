@@ -465,3 +465,123 @@ fn tree_only_api_does_not_require_geometry_but_layout_requires_counts() {
         })
     );
 }
+
+fn viewport_point(x: f64, y: f64) -> turkuaz_office_pdf::PdfPoint {
+    turkuaz_office_pdf::PdfPoint { x, y }
+}
+
+#[test]
+fn viewport_maps_all_rotations_and_crop_origins() {
+    use turkuaz_office_pdf::read_classic_page_viewport;
+
+    for (rotation, dimensions, expected) in [
+        (0, (100, 200), (20.0, 170.0)),
+        (90, (200, 100), (30.0, 20.0)),
+        (180, (100, 200), (80.0, 30.0)),
+        (270, (200, 100), (170.0, 80.0)),
+    ] {
+        let leaf = format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [-10 -20 90 180] /Rotate {rotation} >>\nendobj\n"
+        );
+        let pdf = envelope(&[CATALOG, PAGES, &leaf], "");
+        let viewport = read_classic_page_viewport(&pdf, 0, 72.0, 1.0).unwrap();
+        assert_eq!(viewport.page(), reference(3));
+        assert_eq!(viewport.pixel_dimensions(), dimensions);
+        let point = viewport_point(10.0, 10.0);
+        let mapped = viewport.project(point).unwrap();
+        assert_eq!(mapped, viewport_point(expected.0, expected.1));
+        assert_eq!(viewport.unproject(mapped).unwrap(), point);
+    }
+}
+
+#[test]
+fn viewport_applies_dpi_zoom_user_unit_and_ceil() {
+    use turkuaz_office_pdf::read_classic_page_viewport;
+
+    let leaf = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10.5 20.25] /UserUnit 2 >>\nendobj\n";
+    let pdf = envelope(&[CATALOG, PAGES, leaf], "");
+    let viewport = read_classic_page_viewport(&pdf, 0, 144.0, 1.25).unwrap();
+    assert_eq!(viewport.pixel_dimensions(), (53, 102));
+    assert_eq!(
+        viewport.project(viewport_point(10.5, 0.0)).unwrap(),
+        viewport_point(52.5, 101.25)
+    );
+}
+
+#[test]
+fn viewport_uses_inherited_visible_crop_not_media_extent() {
+    use turkuaz_office_pdf::read_classic_page_viewport;
+
+    let root = "<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 100 100] /CropBox [-20 10 80 120] /Rotate 90 >>\nendobj\n";
+    let leaf = "<< /Type /Page /Parent 2 0 R >>\nendobj\n";
+    let pdf = envelope(&[CATALOG, root, leaf], "");
+    let viewport = read_classic_page_viewport(&pdf, 0, 72.0, 1.0).unwrap();
+    assert_eq!(viewport.pixel_dimensions(), (90, 80));
+    assert_eq!(
+        viewport.project(viewport_point(0.0, 10.0)).unwrap(),
+        viewport_point(0.0, 0.0)
+    );
+}
+
+#[test]
+fn viewport_projects_paint_matrix_before_page_rotation() {
+    use turkuaz_office_pdf::{PdfAffineMatrix, read_classic_page_viewport};
+
+    let leaf = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 200] /Rotate 90 >>\nendobj\n";
+    let pdf = envelope(&[CATALOG, PAGES, leaf], "");
+    let viewport = read_classic_page_viewport(&pdf, 0, 72.0, 1.0).unwrap();
+    let matrix = PdfAffineMatrix([2.0, 0.0, 0.0, 3.0, 4.0, 5.0]);
+    assert_eq!(
+        viewport.project_user_point(matrix, viewport_point(2.0, 3.0)).unwrap(),
+        viewport_point(14.0, 8.0)
+    );
+}
+
+#[test]
+fn viewport_rejects_invalid_settings_and_excessive_dimensions() {
+    use turkuaz_office_pdf::{ClassicViewportError, ViewportError, read_classic_page_viewport};
+
+    let pdf = envelope(&[CATALOG, PAGES, PAGE], "");
+    for (dpi, zoom, expected) in [
+        (f64::NAN, 1.0, ViewportError::InvalidDpi),
+        (0.0, 1.0, ViewportError::InvalidDpi),
+        (72.0, f64::INFINITY, ViewportError::InvalidZoom),
+        (72.0, -1.0, ViewportError::InvalidZoom),
+        (1200.0, 64.0, ViewportError::DimensionLimit),
+        (72.0, 16.0, ViewportError::PixelLimit),
+    ] {
+        assert_eq!(
+            read_classic_page_viewport(&pdf, 0, dpi, zoom),
+            Err(ClassicViewportError::Viewport(expected))
+        );
+    }
+    assert_eq!(
+        read_classic_page_viewport(&pdf, 1, 72.0, 1.0),
+        Err(ClassicViewportError::PageOutOfRange)
+    );
+}
+
+#[test]
+fn viewport_rejects_unbounded_coordinates_and_preserves_off_page_points() {
+    use turkuaz_office_pdf::{PdfAffineMatrix, ViewportError, read_classic_page_viewport};
+
+    let pdf = envelope(&[CATALOG, PAGES, PAGE], "");
+    let viewport = read_classic_page_viewport(&pdf, 0, 72.0, 1.0).unwrap();
+    assert_eq!(
+        viewport.project(viewport_point(-5.0, 800.0)).unwrap(),
+        viewport_point(-5.0, -8.0)
+    );
+    assert_eq!(
+        viewport.project(viewport_point(f64::NAN, 0.0)),
+        Err(ViewportError::CoordinateLimit)
+    );
+    assert_eq!(
+        viewport.unproject(viewport_point(1.0e13, 0.0)),
+        Err(ViewportError::CoordinateLimit)
+    );
+    let matrix = PdfAffineMatrix([1.0e9, 0.0, 0.0, 1.0, 0.0, 0.0]);
+    assert_eq!(
+        viewport.project_user_point(matrix, viewport_point(2.0, 0.0)),
+        Err(ViewportError::CoordinateLimit)
+    );
+}
