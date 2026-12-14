@@ -1,8 +1,8 @@
 // Dosya Yolu: REPO_ROOT/crates/turkuaz-office-pdf/src/predictor.rs
-// Amac: PDF TIFF yatay fark kodlamasini sinirli olarak geri alir
+// Amac: PDF TIFF ve PNG predictor satirlarini sinirli olarak geri alir
 // Modul - FileType: Service - Rust
-// Version: 0.1.0
-// Aciklama: Sample-aware TIFF predictor, in-place row reconstruction
+// Version: 0.2.0
+// Aciklama: Sample-aware TIFF and byte-aware PNG row reconstruction
 // Bagimli Oldugu Katman: Service -> Model -> Config
 
 use crate::config::MAX_PREDICTOR_ROW_BYTES;
@@ -16,6 +16,10 @@ pub(crate) enum Predictor {
         colors: usize,
         bits: usize,
         samples: usize,
+        row_bytes: usize,
+    },
+    Png {
+        pixel_bytes: usize,
         row_bytes: usize,
     },
 }
@@ -76,6 +80,13 @@ impl PredictorParameters {
                 samples,
                 row_bytes,
             }),
+            10..=15 => Ok(Predictor::Png {
+                pixel_bytes: self.colors
+                    .checked_mul(self.bits)
+                    .ok_or(ContentFilterError::UnsupportedParameters)?
+                    .div_ceil(8),
+                row_bytes,
+            }),
             _ => Err(ContentFilterError::UnsupportedParameters),
         }
     }
@@ -84,17 +95,21 @@ impl PredictorParameters {
 impl Predictor {
     pub(crate) fn apply(
         self,
-        bytes: &mut [u8],
+        bytes: &mut Vec<u8>,
         mut charge: impl FnMut(usize) -> Result<(), ContentFilterError>,
     ) -> Result<(), ContentFilterError> {
-        let Self::Tiff {
-            colors,
-            bits,
-            samples,
-            row_bytes,
-        } = self
-        else {
-            return Ok(());
+        let (colors, bits, samples, row_bytes) = match self {
+            Self::None => return Ok(()),
+            Self::Tiff {
+                colors,
+                bits,
+                samples,
+                row_bytes,
+            } => (colors, bits, samples, row_bytes),
+            Self::Png {
+                pixel_bytes,
+                row_bytes,
+            } => return png(bytes, pixel_bytes, row_bytes, charge),
         };
         if !bytes.len().is_multiple_of(row_bytes) {
             return Err(ContentFilterError::InvalidData);
@@ -147,4 +162,77 @@ fn write_sample(
         row[offset] = u8::try_from(byte).map_err(|_| ContentFilterError::InvalidData)?;
     }
     Ok(())
+}
+
+// @dev-id TO-PDF-PREDICTOR-002
+// PNG predictors operate on bytes (including packed samples). PDF PNG
+// rows carry a filter tag even for predictor values 10-14. The tag
+// determines reconstruction. Compact each row forward in place, so
+// the prior decoded row is available without a second allocation.
+fn png(
+    bytes: &mut Vec<u8>,
+    pixel_bytes: usize,
+    row_bytes: usize,
+    mut charge: impl FnMut(usize) -> Result<(), ContentFilterError>,
+) -> Result<(), ContentFilterError> {
+    let stride = row_bytes + 1;
+    if !bytes.len().is_multiple_of(stride) {
+        return Err(ContentFilterError::InvalidData);
+    }
+    charge(bytes.len())?;
+    let rows = bytes.len() / stride;
+    for row in 0..rows {
+        let source = row * stride;
+        let target = row * row_bytes;
+        let tag = bytes[source];
+        if tag > 4 {
+            return Err(ContentFilterError::InvalidData);
+        }
+        for column in 0..row_bytes {
+            let raw = bytes[source + 1 + column];
+            let left = if column >= pixel_bytes {
+                bytes[target + column - pixel_bytes]
+            } else {
+                0
+            };
+            let up = if row > 0 {
+                bytes[target + column - row_bytes]
+            } else {
+                0
+            };
+            let upper_left = if row > 0 && column >= pixel_bytes {
+                bytes[target + column - row_bytes - pixel_bytes]
+            } else {
+                0
+            };
+            let correction = match tag {
+                0 => 0,
+                1 => left,
+                2 => up,
+                3 => u8::midpoint(left, up),
+                4 => paeth(left, up, upper_left),
+                _ => return Err(ContentFilterError::InvalidData),
+            };
+            bytes[target + column] = raw.wrapping_add(correction);
+        }
+    }
+    bytes.truncate(rows * row_bytes);
+    Ok(())
+}
+
+fn paeth(left: u8, up: u8, upper_left: u8) -> u8 {
+    let a = i32::from(left);
+    let b = i32::from(up);
+    let c = i32::from(upper_left);
+    let prediction = a + b - c;
+    let da = (prediction - a).abs();
+    let db = (prediction - b).abs();
+    let dc = (prediction - c).abs();
+    if da <= db && da <= dc {
+        left
+    } else if db <= dc {
+        up
+    } else {
+        upper_left
+    }
 }

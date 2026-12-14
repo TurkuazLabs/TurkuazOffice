@@ -427,9 +427,9 @@ fn rejects_trailing_and_concatenated_zlib_streams() {
 }
 
 #[test]
-fn rejects_unimplemented_flate_predictor() {
+fn rejects_unknown_flate_predictor() {
     assert_filter_error(
-        "/Filter /FlateDecode /DecodeParms << /Predictor 12 /Columns 3 >>",
+        "/Filter /FlateDecode /DecodeParms << /Predictor 16 /Columns 3 >>",
         ZLIB_TEXT,
         ContentFilterError::UnsupportedParameters,
     );
@@ -710,4 +710,83 @@ fn predictor_one_preserves_bytes() {
         decode_classic_page_contents(&pdf, 0).unwrap().streams[0].bytes,
         b"q Q"
     );
+}
+
+fn decoded_png(params: &str, bytes: &[u8]) -> Vec<u8> {
+    let filter = format!("/Filter /FlateDecode /DecodeParms << {params} >>");
+    let stream = encoded_stream(&filter, &zlib_bytes(bytes));
+    let pdf = fixture("/Contents 4 0 R", &[&stream]);
+    decode_classic_page_contents(&pdf, 0)
+        .unwrap()
+        .streams
+        .remove(0)
+        .bytes
+}
+
+#[test]
+fn png_predictor_reconstructs_all_five_row_filters() {
+    let encoded = [
+        0, 10, 20, 30,
+        1, 5, 4, 7,
+        2, 5, 11, 14,
+        3, 10, 10, 10,
+        4, 1, 2, 3,
+    ];
+    assert_eq!(
+        decoded_png("/Predictor 15 /Columns 3", &encoded),
+        [
+            10, 20, 30,
+            5, 9, 16,
+            10, 20, 30,
+            15, 27, 38,
+            16, 29, 41,
+        ]
+    );
+}
+
+#[test]
+fn png_predictor_handles_every_parameter_mode_and_wraparound() {
+    for mode in 10..=15 {
+        let params = format!("/Predictor {mode} /Columns 2");
+        assert_eq!(decoded_png(&params, &[1, 250, 10]), [250, 4]);
+    }
+}
+
+#[test]
+fn png_predictor_handles_component_stride_and_packed_rows() {
+    assert_eq!(
+        decoded_png("/Predictor 11 /Colors 3 /Columns 2", &[1, 10, 20, 30, 1, 2, 3]),
+        [10, 20, 30, 11, 22, 33]
+    );
+    assert_eq!(
+        decoded_png("/Predictor 11 /BitsPerComponent 1 /Columns 16", &[1, 0b1010_1010, 1]),
+        [0b1010_1010, 0b1010_1011]
+    );
+    assert_eq!(
+        decoded_png("/Predictor 11 /BitsPerComponent 16 /Columns 2", &[1, 255, 254, 2, 5]),
+        [255, 254, 1, 3]
+    );
+}
+
+#[test]
+fn png_predictor_applies_after_lzw() {
+    let codes = [(256, 9), (1, 9), (10, 9), (5, 9), (257, 9)];
+    let filter = "/Filter /LZWDecode /DecodeParms << /Predictor 11 /Columns 2 >>";
+    assert_eq!(decoded_lzw(filter, &codes), [10, 15]);
+}
+
+#[test]
+fn png_predictor_rejects_bad_tags_and_truncated_rows() {
+    let filter = "/Filter /FlateDecode /DecodeParms << /Predictor 15 /Columns 2 >>";
+    for bytes in [&[5, 1, 2][..], &[0, 1][..], &[0, 1, 2, 4][..]] {
+        assert_filter_error(filter, &zlib_bytes(bytes), ContentFilterError::InvalidData);
+    }
+}
+
+#[test]
+fn png_predictor_accepts_empty_input_and_compacts_many_rows() {
+    assert!(decoded_png("/Predictor 15 /Columns 1", b"").is_empty());
+    let encoded = [2, 1].repeat(1024);
+    let expected: Vec<_> = (0u8..=255).cycle().skip(1).take(1024).collect();
+    assert_eq!(decoded_png("/Predictor 12 /Columns 1", &encoded), expected);
 }

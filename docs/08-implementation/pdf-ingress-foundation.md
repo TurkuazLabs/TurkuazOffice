@@ -385,3 +385,22 @@ interleaved components, packed samples, 16-bit samples, LZW
 integration, invalid parameters/partial rows and identity.
 Prior 5708cb4 CI in progress; candidate not locally compiled,
 formatted or tested. No merge or release.
+
+## P-PDF.17 - PNG row predictors
+
+GOAL: support Predictor 10-15 in the existing Flate/LZW pipeline.
+Use each row's mandatory tag (0 None, 1 Sub, 2 Up, 3 Average,
+4 Paeth) for reconstruction, including fixed predictor modes.
+Byte stride is ceil(Colors * BitsPerComponent / 8), independent
+of packed sample arithmetic used by TIFF. Use wrapping byte
+addition, zero neighbors at edges, floor average and deterministic
+Paeth tie order. Compact tag bytes forward in the original buffer;
+no second output or previous-row allocation. Keep existing 1 MiB
+row cap, stage/page budgets and precharge the tagged input bytes
+for predictor work. Reject partial rows, unknown tags and invalid
+parameters. No dependency additions.
+ACCEPTANCE: six synthetic tests (all tags and parameter modes,
+wraparound, packed/multicomponent/16-bit stride, LZW integration,
+invalid tags/truncation, empty/multirow input).
+Local Rust compile/fmt/clippy/tests NOT RUN. Candidate follows
+P-PDF.16, whose exact-SHA CI is not yet available. No merge/release.

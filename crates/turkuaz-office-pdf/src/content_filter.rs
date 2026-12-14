@@ -48,7 +48,10 @@ enum Filter {
     Ascii85,
     RunLength,
     Flate(Predictor),
-    Lzw { early_change: u16, predictor: Predictor },
+    Lzw {
+        early_change: u16,
+        predictor: Predictor,
+    },
 }
 
 impl Filter {
