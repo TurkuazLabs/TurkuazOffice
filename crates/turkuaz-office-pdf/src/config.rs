@@ -82,3 +82,8 @@ pub(crate) const MAX_PROJECTED_COORDINATE: f64 = 1.0e12;
 /// Initial opaque raster allocation and operation limits.
 pub const MAX_RASTER_PIXELS: u64 = 16 * 1024 * 1024;
 pub const MAX_RASTER_WORK: u64 = 64 * 1024 * 1024;
+
+/// Device-space flatness and bounded adaptive cubic subdivision.
+pub(crate) const CURVE_FLATNESS_PIXELS: f64 = 0.25;
+pub const MAX_CURVE_SUBDIVISION_DEPTH: u8 = 18;
+pub const MAX_RASTER_EDGES: usize = 200_000;

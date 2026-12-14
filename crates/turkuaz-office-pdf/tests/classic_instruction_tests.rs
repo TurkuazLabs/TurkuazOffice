@@ -554,19 +554,17 @@ fn raster_fill_handles_offpage_and_fractional_crop() {
 }
 
 #[test]
-fn raster_fill_rejects_stroke_and_curves_without_partial_output() {
+fn raster_fill_rejects_stroke_without_partial_output() {
     use turkuaz_office_pdf::{ClassicRasterError, RasterError, rasterize_classic_fill_page};
 
-    for (bytes, expected) in [
-        (b"0 0 1 1 re S".as_slice(), RasterError::UnsupportedPaintMode),
-        (b"0 0 m 1 1 2 1 2 2 c f".as_slice(), RasterError::UnsupportedCurve),
-    ] {
-        let pdf = fixture_with_geometry(&[bytes], "/MediaBox [0 0 4 4]");
-        assert!(matches!(
-            rasterize_classic_fill_page(&pdf, 0, 72.0, 1.0),
-            Err(ClassicRasterError::Paint { error, .. }) if error == expected
-        ));
-    }
+    let pdf = fixture_with_geometry(&[b"0 0 1 1 re S"], "/MediaBox [0 0 4 4]");
+    assert!(matches!(
+        rasterize_classic_fill_page(&pdf, 0, 72.0, 1.0),
+        Err(ClassicRasterError::Paint {
+            error: RasterError::UnsupportedPaintMode,
+            ..
+        })
+    ));
 }
 
 #[test]
@@ -584,5 +582,73 @@ fn raster_fill_rejects_allocation_and_work_amplification() {
     assert!(matches!(
         rasterize_classic_fill_page(&pdf, 0, 72.0, 1.0),
         Err(ClassicRasterError::Paint { error: RasterError::WorkLimit, .. })
+    ));
+}
+
+#[test]
+fn raster_cubic_fill_draws_curved_cap() {
+    use turkuaz_office_pdf::rasterize_classic_fill_page;
+
+    let pdf = fixture_with_geometry(&[b"0 0 m 0 8 8 8 8 0 c f"], "/MediaBox [0 0 8 8]");
+    let image = rasterize_classic_fill_page(&pdf, 0, 72.0, 1.0).unwrap();
+    assert_eq!(image.pixel(3, 3), Some(raster_rgb(0, 0, 0)));
+    assert_eq!(image.pixel(3, 0), Some(raster_rgb(255, 255, 255)));
+    assert_eq!(image.pixel(0, 2), Some(raster_rgb(255, 255, 255)));
+}
+
+#[test]
+fn raster_cubic_fill_preserves_coincident_endpoint_loop() {
+    use turkuaz_office_pdf::rasterize_classic_fill_page;
+
+    let pdf = fixture_with_geometry(&[b"4 1 m 0 9 8 9 4 1 c f"], "/MediaBox [0 0 8 8]");
+    let image = rasterize_classic_fill_page(&pdf, 0, 72.0, 1.0).unwrap();
+    assert_eq!(image.pixel(3, 4), Some(raster_rgb(0, 0, 0)));
+    assert_eq!(image.pixel(0, 0), Some(raster_rgb(255, 255, 255)));
+}
+
+#[test]
+fn raster_cubic_flat_segment_matches_polygon() {
+    use turkuaz_office_pdf::rasterize_classic_fill_page;
+
+    let curved = fixture_with_geometry(
+        &[b"0 0 m 1 0 3 0 4 0 c 4 4 l 0 4 l f"],
+        "/MediaBox [0 0 4 4]",
+    );
+    let straight = fixture_with_geometry(&[b"0 0 4 4 re f"], "/MediaBox [0 0 4 4]");
+    assert_eq!(
+        rasterize_classic_fill_page(&curved, 0, 72.0, 1.0).unwrap(),
+        rasterize_classic_fill_page(&straight, 0, 72.0, 1.0).unwrap()
+    );
+}
+
+#[test]
+fn raster_cubic_subdivision_uses_projected_scale() {
+    use turkuaz_office_pdf::rasterize_classic_fill_page;
+
+    let scaled = fixture_with_geometry(
+        &[b"2 0 0 2 0 0 cm 0 0 m 0 4 4 4 4 0 c f"],
+        "/MediaBox [0 0 8 8]",
+    );
+    let direct = fixture_with_geometry(&[b"0 0 m 0 8 8 8 8 0 c f"], "/MediaBox [0 0 8 8]");
+    assert_eq!(
+        rasterize_classic_fill_page(&scaled, 0, 72.0, 1.0).unwrap(),
+        rasterize_classic_fill_page(&direct, 0, 72.0, 1.0).unwrap()
+    );
+}
+
+#[test]
+fn raster_cubic_rejects_excessive_subdivision() {
+    use turkuaz_office_pdf::{ClassicRasterError, RasterError, rasterize_classic_fill_page};
+
+    let pdf = fixture_with_geometry(
+        &[b"0 0 m 0 1000000000 1000000000 1000000000 1000000000 0 c f"],
+        "/MediaBox [0 0 1 1]",
+    );
+    assert!(matches!(
+        rasterize_classic_fill_page(&pdf, 0, 1200.0, 64.0),
+        Err(ClassicRasterError::Paint {
+            error: RasterError::CurveSubdivisionLimit | RasterError::EdgeLimit | RasterError::WorkLimit,
+            ..
+        })
     ));
 }

@@ -1,12 +1,15 @@
 // Dosya Yolu: REPO_ROOT/crates/turkuaz-office-pdf/src/raster.rs
 // Amac: Sinirli PDF poligon dolgularini RGB8 piksel tamponuna cizer
 // Modul - FileType: Service - Rust
-// Version: 0.1.0
-// Aciklama: Opaque polygon scanline raster; no strokes or curves
+// Version: 0.2.0
+// Aciklama: Opaque scanline fill with bounded adaptive cubic flattening
 // Bagimli Oldugu Katman: Service -> Model -> Config
 
 use crate::color::{ColorConversionError, PdfRgb8, device_color_to_rgb8};
-use crate::config::{MAX_RASTER_PIXELS, MAX_RASTER_WORK};
+use crate::config::{
+    CURVE_FLATNESS_PIXELS, MAX_CURVE_SUBDIVISION_DEPTH, MAX_RASTER_EDGES, MAX_RASTER_PIXELS,
+    MAX_RASTER_WORK,
+};
 use crate::model::{
     ClassicPathPaint, PdfEnvelope, PdfFillRule, PdfObjectReference, PdfPaintMode, PdfPathSegment,
     PdfPoint,
@@ -21,6 +24,8 @@ pub enum RasterError {
     WorkLimit,
     UnsupportedPaintMode,
     UnsupportedCurve,
+    CurveSubdivisionLimit,
+    EdgeLimit,
     InvalidPath,
     Projection(ViewportError),
     Color(ColorConversionError),
@@ -74,16 +79,71 @@ struct Edge {
     end: PdfPoint,
 }
 
-fn edge(edges: &mut Vec<Edge>, start: PdfPoint, end: PdfPoint) {
+fn edge(edges: &mut Vec<Edge>, start: PdfPoint, end: PdfPoint) -> Result<(), RasterError> {
     // Horizontal edges do not cross the horizontal sample line.
     if start.y != end.y {
+        if edges.len() >= MAX_RASTER_EDGES {
+            return Err(RasterError::EdgeLimit);
+        }
         edges.push(Edge { start, end });
     }
+    Ok(())
+}
+
+fn midpoint(a: PdfPoint, b: PdfPoint) -> PdfPoint {
+    PdfPoint {
+        x: f64::midpoint(a.x, b.x),
+        y: f64::midpoint(a.y, b.y),
+    }
+}
+
+fn distance_to_segment(p: PdfPoint, a: PdfPoint, b: PdfPoint) -> f64 {
+    let dx = b.x - a.x;
+    let dy = b.y - a.y;
+    let length = dx.hypot(dy);
+    if length == 0.0 {
+        return (p.x - a.x).hypot(p.y - a.y);
+    }
+    let ux = dx / length;
+    let uy = dy / length;
+    let along = ((p.x - a.x) * ux + (p.y - a.y) * uy).clamp(0.0, length);
+    (p.x - a.x - along * ux).hypot(p.y - a.y - along * uy)
+}
+
+// @dev-id TO-PDF-CURVE-001
+// Device-space De Casteljau subdivision. Test both controls against the
+// finite chord, not its infinite line: collinear reversals and coincident
+// endpoints must not be mistaken for a flat zero-length segment.
+fn flatten_cubic(
+    edges: &mut Vec<Edge>,
+    points: [PdfPoint; 4],
+    depth: u8,
+    work: &mut Work,
+) -> Result<(), RasterError> {
+    work.charge(1)?;
+    let [a, b, c, d] = points;
+    if distance_to_segment(b, a, d) <= CURVE_FLATNESS_PIXELS
+        && distance_to_segment(c, a, d) <= CURVE_FLATNESS_PIXELS
+    {
+        return edge(edges, a, d);
+    }
+    if depth >= MAX_CURVE_SUBDIVISION_DEPTH {
+        return Err(RasterError::CurveSubdivisionLimit);
+    }
+    let ab = midpoint(a, b);
+    let bc = midpoint(b, c);
+    let cd = midpoint(c, d);
+    let abc = midpoint(ab, bc);
+    let bcd = midpoint(bc, cd);
+    let center = midpoint(abc, bcd);
+    flatten_cubic(edges, [a, ab, abc, center], depth + 1, work)?;
+    flatten_cubic(edges, [center, bcd, cd, d], depth + 1, work)
 }
 
 fn polygon_edges(
     paint: &ClassicPathPaint,
     viewport: &PdfViewport,
+    work: &mut Work,
 ) -> Result<Vec<Edge>, RasterError> {
     let mut edges = Vec::new();
     let mut current = None;
@@ -97,7 +157,7 @@ fn polygon_edges(
         match *segment {
             PdfPathSegment::Move(point) => {
                 if let (Some(last), Some(first)) = (current, start) {
-                    edge(&mut edges, last, first);
+                    edge(&mut edges, last, first)?;
                 }
                 let point = project(point)?;
                 current = Some(point);
@@ -106,20 +166,34 @@ fn polygon_edges(
             PdfPathSegment::Line(point) => {
                 let last = current.ok_or(RasterError::InvalidPath)?;
                 let point = project(point)?;
-                edge(&mut edges, last, point);
+                edge(&mut edges, last, point)?;
                 current = Some(point);
             }
             PdfPathSegment::Close => {
                 let first = start.ok_or(RasterError::InvalidPath)?;
-                edge(&mut edges, current.ok_or(RasterError::InvalidPath)?, first);
+                edge(&mut edges, current.ok_or(RasterError::InvalidPath)?, first)?;
                 current = Some(first);
             }
-            PdfPathSegment::Cubic { .. } => return Err(RasterError::UnsupportedCurve),
+            PdfPathSegment::Cubic {
+                control1,
+                control2,
+                end,
+            } => {
+                let last = current.ok_or(RasterError::InvalidPath)?;
+                let end = project(end)?;
+                flatten_cubic(
+                    &mut edges,
+                    [last, project(control1)?, project(control2)?, end],
+                    0,
+                    work,
+                )?;
+                current = Some(end);
+            }
         }
     }
     // PDF fill implicitly closes each open subpath.
     if let (Some(last), Some(first)) = (current, start) {
-        edge(&mut edges, last, first);
+        edge(&mut edges, last, first)?;
     }
     Ok(edges)
 }
@@ -178,7 +252,7 @@ fn fill_polygon(
     };
     let color = device_color_to_rgb8(paint.state.fill).map_err(RasterError::Color)?;
     work.charge(u64::try_from(paint.segments.len()).map_err(|_| RasterError::WorkLimit)?)?;
-    let edges = polygon_edges(paint, viewport)?;
+    let edges = polygon_edges(paint, viewport, work)?;
     if edges.is_empty() {
         return Ok(());
     }
@@ -241,8 +315,8 @@ fn fill_polygon(
     Ok(())
 }
 
-/// Rasterizes the strict polygon-fill subset onto an opaque white background.
-/// No antialiasing, curve flattening, strokes, arbitrary clipping, text,
+/// Rasterizes the strict path-fill subset onto an opaque white background.
+/// Cubics are flattened in device space. No antialiasing, strokes, arbitrary clipping, text,
 /// images or transparency. Unsupported paints fail; no partial page returns.
 ///
 /// # Errors

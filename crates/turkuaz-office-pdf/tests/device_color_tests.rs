@@ -8,11 +8,7 @@
 use turkuaz_office_pdf::{ColorConversionError, PdfDeviceColor, PdfRgb8, device_color_to_rgb8};
 
 fn rgb(red: u8, green: u8, blue: u8) -> PdfRgb8 {
-    PdfRgb8 {
-        red,
-        green,
-        blue,
-    }
+    PdfRgb8 { red, green, blue }
 }
 
 #[test]

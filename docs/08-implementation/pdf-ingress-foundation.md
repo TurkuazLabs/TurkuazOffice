@@ -534,3 +534,22 @@ ACCEPTANCE: seven synthetic PDF tests for pixels/background, winding,
 open triangle and paint order, CTM/rotation, off-page/fractional crop,
 unsupported paints and allocation/work caps. Prior 5cbc36c CI pending;
 local Rust compile/fmt/clippy/tests NOT RUN. No merge/release.
+
+## P-PDF.24 - Adaptive cubic fill rasterization
+
+GOAL: flatten cubic curves after CTM and viewport projection using
+De Casteljau subdivision, 0.25-pixel finite-chord control distance,
+18-level depth cap, 200000 edges per paint and existing shared work
+budget charged per subdivision node. Finite-segment distance handles
+collinear overshoot and coincident endpoints; reject excessive
+subdivision rather than silently approximating beyond tolerance.
+Reuse the existing scanline fill and public raster API. No strokes,
+antialiasing, text or image rendering. No dependencies.
+
+ACCEPTANCE: five additional synthetic tests covering curved cap,
+coincident endpoints, straight cubic, transformed equivalence and
+subdivision limits. Preserve stroke rejection and legacy public
+UnsupportedCurve variant for compatibility. Apply exact color-test
+rustfmt correction from 5cbc36c CI job 152001141966. That run's
+platform tests were pending when this candidate was prepared.
+Local compile/fmt/clippy/tests NOT RUN. No merge/release.
