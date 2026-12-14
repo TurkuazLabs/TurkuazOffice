@@ -1,7 +1,7 @@
 // Dosya Yolu: REPO_ROOT/crates/turkuaz-office-pdf/src/object_header.rs
 // Amac: Klasik xref konumlarindaki indirect object basliklarini dogrular
 // Modul - FileType: Service - Rust
-// Version: 0.1.0
+// Version: 0.1.1
 // Aciklama: Bounded prefix, exact object ID/generation, no body parsing
 // Bagimli Oldugu Katman: Service -> Model -> Config
 
@@ -81,6 +81,8 @@ fn take_number(input: &[u8]) -> Option<(u64, &[u8])> {
     let end = input.iter().position(|&byte| is_pdf_whitespace(byte))?;
     let value = decimal(&input[..end])?;
     let remaining = &input[end..];
-    let next = remaining.iter().position(|&byte| !is_pdf_whitespace(byte))?;
+    let next = remaining
+        .iter()
+        .position(|&byte| !is_pdf_whitespace(byte))?;
     Some((value, &remaining[next..]))
 }

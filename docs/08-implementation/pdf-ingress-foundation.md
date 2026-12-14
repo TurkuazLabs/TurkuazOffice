@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/08-implementation/pdf-ingress-foundation.md
 Amac: Bagimsiz PDF modulunun ilk girdi kontratini kaydeder
 Modul - FileType: Documentation - Markdown
-Version: 0.3.0
+Version: 0.3.1
 Aciklama: Bounded reader ve strict envelope preflight; parser/renderer kabul siniri
 Bagimli Oldugu Katman: Documentation -> Service -> Model
 -->
@@ -107,3 +107,15 @@ compressed objects, trailer dictionary, encryption, object body/stream
 parsing, page graph validation and sandboxed renderer remain open.
 No dependency, workspace, IPC, Writer or Sheet changes. New tests and
 quality gates require exact-SHA CI; local Rust toolchain unavailable.
+
+## P-PDF.05 - Object header compiler-backed acceptance
+
+14 Aralik 2026, 4847a5c: Windows Rust job 151786034653 ve Linux
+Rust job 151786034622, object_header_tests 8/8, classic_xref_tests
+10/10, envelope_tests 8/8 PASS. Preview 49327145167 ve audit
+49327145593 PASS. Workspace 49327145196 FAIL: Rust quality job
+151786034803 Format adiminda dort rustfmt diff'i; bu job'in sonraki
+check/clippy adimlari calismadi. Iki dosyada dort exact CI format
+hunk'i uygulandi. Davranis, public API ve test sayisi degismedi.
+Yeni exact SHA CI bekleniyor. Yerel Rust toolchain yok; belge body,
+trailer dictionary, page tree, encryption ve renderer henuz acik.
