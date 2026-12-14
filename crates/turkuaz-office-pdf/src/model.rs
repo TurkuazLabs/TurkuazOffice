@@ -1,7 +1,7 @@
 // Dosya Yolu: REPO_ROOT/crates/turkuaz-office-pdf/src/model.rs
 // Amac: PDF preflight read modelini tanimlar
 // Modul - FileType: Model - Rust
-// Version: 0.1.0
+// Version: 0.2.0
 // Aciklama: Immutable bytes ve syntax envelope metadata
 // Bagimli Oldugu Katman: Model
 
@@ -17,6 +17,7 @@ pub struct PdfEnvelope {
     pub(crate) bytes: Vec<u8>,
     pub(crate) version: PdfHeaderVersion,
     pub(crate) start_xref: usize,
+    pub(crate) final_trailer_boundary: usize,
 }
 
 impl PdfEnvelope {
@@ -33,5 +34,40 @@ impl PdfEnvelope {
     #[must_use]
     pub fn start_xref(&self) -> usize {
         self.start_xref
+    }
+}
+
+/// Location information from a classic xref record; not a resolved object.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClassicXrefEntryKind {
+    InUse { byte_offset: usize },
+    Free { next_free_object: u32 },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ClassicXrefEntry {
+    pub object_number: u32,
+    pub generation: u16,
+    pub kind: ClassicXrefEntryKind,
+}
+
+/// The final classic xref section only. No /Prev, /XRefStm, trailer
+/// dictionary, encryption, object header, or object graph validation.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ClassicXrefTable {
+    pub(crate) entries: Vec<ClassicXrefEntry>,
+    pub(crate) trailer_offset: usize,
+}
+
+impl ClassicXrefTable {
+    /// Entries sorted by object number. Sparse object IDs never size a buffer.
+    #[must_use]
+    pub fn entries(&self) -> &[ClassicXrefEntry] {
+        &self.entries
+    }
+
+    #[must_use]
+    pub fn trailer_offset(&self) -> usize {
+        self.trailer_offset
     }
 }

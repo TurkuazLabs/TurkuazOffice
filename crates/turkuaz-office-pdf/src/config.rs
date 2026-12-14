@@ -1,7 +1,7 @@
 // Dosya Yolu: REPO_ROOT/crates/turkuaz-office-pdf/src/config.rs
 // Amac: PDF ingress limitlerini tanimlar
 // Modul - FileType: Config - Rust
-// Version: 0.1.0
+// Version: 0.2.0
 // Aciklama: Strict header/trailer ve bounded read kontrati
 // Bagimli Oldugu Katman: Config
 
@@ -10,3 +10,8 @@ pub(crate) const MAX_TRAILER_BYTES: usize = 1024;
 pub(crate) const PDF_HEADER: &[u8] = b"%PDF-";
 pub(crate) const START_XREF: &[u8] = b"startxref";
 pub(crate) const END_MARKER: &[u8] = b"%%EOF";
+
+/// Strict initial classic cross-reference profile, not an ISO maximum.
+pub const MAX_CLASSIC_XREF_ENTRIES: usize = 100_000;
+pub(crate) const MAX_XREF_CONTROL_LINE_BYTES: usize = 64;
+pub(crate) const XREF_ENTRY_BYTES: usize = 20;

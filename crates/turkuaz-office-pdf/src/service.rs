@@ -1,7 +1,7 @@
 // Dosya Yolu: REPO_ROOT/crates/turkuaz-office-pdf/src/service.rs
 // Amac: Sinirli PDF girdisini salt okunur preflight eder
 // Modul - FileType: Service - Rust
-// Version: 0.1.0
+// Version: 0.2.0
 // Aciklama: Read cap, header, trailer ve offset validation; object parsing yapmaz
 // Bagimli Oldugu Katman: Service -> Model -> Config
 
@@ -36,11 +36,12 @@ pub fn read_pdf_envelope(reader: impl Read) -> Result<PdfEnvelope, PdfInputError
         return Err(PdfInputError::InputTooLarge);
     }
     let version = parse_header(&bytes)?;
-    let start_xref = parse_trailer(&bytes)?;
+    let (start_xref, final_trailer_boundary) = parse_trailer(&bytes)?;
     Ok(PdfEnvelope {
         bytes,
         version,
         start_xref,
+        final_trailer_boundary,
     })
 }
 
@@ -87,7 +88,7 @@ fn previous_line(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
     Some((prefix, line))
 }
 
-fn parse_trailer(bytes: &[u8]) -> Result<usize, PdfInputError> {
+fn parse_trailer(bytes: &[u8]) -> Result<(usize, usize), PdfInputError> {
     let tail_start = bytes.len().saturating_sub(MAX_TRAILER_BYTES);
     let tail = &bytes[tail_start..];
     // Permit trailing whitespace but require the three trailer lines.
@@ -120,5 +121,5 @@ fn parse_trailer(bytes: &[u8]) -> Result<usize, PdfInputError> {
     if value < PDF_HEADER.len() + 4 || value >= tail_start + body.len() {
         return Err(PdfInputError::InvalidXrefOffset);
     }
-    Ok(value)
+    Ok((value, tail_start + body.len()))
 }
