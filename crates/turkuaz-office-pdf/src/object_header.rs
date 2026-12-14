@@ -1,12 +1,12 @@
 // Dosya Yolu: REPO_ROOT/crates/turkuaz-office-pdf/src/object_header.rs
 // Amac: Klasik xref konumlarindaki indirect object basliklarini dogrular
 // Modul - FileType: Service - Rust
-// Version: 0.1.1
+// Version: 0.2.0
 // Aciklama: Bounded prefix, exact object ID/generation, no body parsing
 // Bagimli Oldugu Katman: Service -> Model -> Config
 
 use crate::config::MAX_OBJECT_HEADER_BYTES;
-use crate::model::{ClassicObjectHeader, ClassicXrefEntryKind, PdfEnvelope};
+use crate::model::{ClassicObjectHeader, ClassicXrefEntryKind, ClassicXrefTable, PdfEnvelope};
 use crate::service::is_pdf_whitespace;
 use crate::xref::{ClassicXrefError, decimal, read_classic_xref};
 
@@ -30,6 +30,13 @@ pub fn read_classic_object_headers(
     envelope: &PdfEnvelope,
 ) -> Result<Vec<ClassicObjectHeader>, ClassicObjectHeaderError> {
     let table = read_classic_xref(envelope).map_err(ClassicObjectHeaderError::CrossReference)?;
+    read_object_headers_from_table(envelope, &table)
+}
+
+pub(crate) fn read_object_headers_from_table(
+    envelope: &PdfEnvelope,
+    table: &ClassicXrefTable,
+) -> Result<Vec<ClassicObjectHeader>, ClassicObjectHeaderError> {
     let mut headers = Vec::new();
     for entry in table.entries() {
         let ClassicXrefEntryKind::InUse { byte_offset } = entry.kind else {

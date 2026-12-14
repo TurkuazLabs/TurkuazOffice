@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/08-implementation/pdf-ingress-foundation.md
 Amac: Bagimsiz PDF modulunun ilk girdi kontratini kaydeder
 Modul - FileType: Documentation - Markdown
-Version: 0.4.1
+Version: 0.5.0
 Aciklama: Bounded reader ve strict envelope preflight; parser/renderer kabul siniri
 Bagimli Oldugu Katman: Documentation -> Service -> Model
 -->
@@ -161,3 +161,36 @@ adiminda sekiz rustfmt diff'i nedeniyle FAIL; check/clippy NOT RUN.
 Uc dosyaya exact CI format hunk'lari uygulandi. Islevsel davranis,
 public API, dependency ve diger moduller degismedi. Yeni SHA CI
 bekleniyor. Katalog nesnesi ve sayfa agaci henuz okunmuyor.
+
+## P-PDF.08 - Catalog and root page-tree inspection
+
+P-PDF.07 SHA f3808d7: Rust quality and Ubuntu Rust tests passed;
+audit 49366350318 PASS. Workspace 49366350292 and preview 49366350392
+were still running at the start of this slice. Preserve the active
+baseline until the complete CI outcome is known.
+
+New read_classic_catalog(&PdfEnvelope) builds one classic xref table,
+checks the existing strict trailer policy and matches in-use object
+headers from the same envelope. Resolve /Root and /Pages by exact
+ID and generation; require /Type /Catalog and /Type /Pages, no root
+/Parent, bounded nonnegative integer /Count and an array of unique
+in-use /Kids references. A repeated direct child, self reference or
+catalog reference is rejected. Count remains declared metadata, not
+an independently traversed page count.
+
+Dictionary object reads reuse the existing direct-value parser and
+require the exact endobj token with only whitespace/comments until
+the next indexed object or xref boundary. Each selected object span
+is limited to 64 KiB. No body search, stream decoding, repair or
+recursive graph traversal. Xref/header matching and these boundaries
+do not prove offsets are outside another object's stream. Strict
+profile can reject otherwise readable PDFs. Literal strings, real
+numbers, complete tree traversal, inherited page dimensions, graph
+validation and renderer authorization remain unsupported.
+
+Eight public API tests: root metadata, declared vs observed count,
+catalog type, root identity/type, child references/count, exact
+endobj/stream rejection, span limit and encrypted trailer policy.
+No dependency, lockfile, desktop composition or other module changes.
+Candidate tests and format verification NOT RUN locally; Rust toolchain
+unavailable. No merge or release.

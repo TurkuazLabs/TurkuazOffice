@@ -1,13 +1,13 @@
 // Dosya Yolu: REPO_ROOT/crates/turkuaz-office-pdf/src/trailer.rs
 // Amac: Final klasik trailer metadata ve root referansini okur
 // Modul - FileType: Service - Rust
-// Version: 0.1.1
+// Version: 0.2.0
 // Aciklama: Strict single-section profile; encryption/update fail-closed
 // Bagimli Oldugu Katman: Service -> Model -> Config
 
 use crate::config::MAX_TRAILER_DICTIONARY_BYTES;
 use crate::direct_value::{DirectValueError, read_dictionary};
-use crate::model::{ClassicTrailer, ClassicXrefEntryKind, PdfEnvelope, PdfValue};
+use crate::model::{ClassicTrailer, ClassicXrefEntryKind, ClassicXrefTable, PdfEnvelope, PdfValue};
 use crate::xref::{ClassicXrefError, read_classic_xref};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,6 +29,13 @@ pub enum ClassicTrailerError {
 /// trailers, and missing or mismatched size and root references.
 pub fn read_classic_trailer(envelope: &PdfEnvelope) -> Result<ClassicTrailer, ClassicTrailerError> {
     let table = read_classic_xref(envelope).map_err(ClassicTrailerError::CrossReference)?;
+    read_trailer_from_table(envelope, &table)
+}
+
+pub(crate) fn read_trailer_from_table(
+    envelope: &PdfEnvelope,
+    table: &ClassicXrefTable,
+) -> Result<ClassicTrailer, ClassicTrailerError> {
     let input = &envelope.bytes[table.trailer_offset..envelope.final_trailer_boundary];
     let input = input
         .strip_prefix(b"trailer")

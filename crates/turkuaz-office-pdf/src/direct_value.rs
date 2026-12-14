@@ -1,7 +1,7 @@
 // Dosya Yolu: REPO_ROOT/crates/turkuaz-office-pdf/src/direct_value.rs
 // Amac: Sinirli PDF direct value syntax'ini okur
 // Modul - FileType: Service - Rust
-// Version: 0.1.0
+// Version: 0.2.0
 // Aciklama: Dictionary, array, name, integer, reference ve hex string subset
 // Bagimli Oldugu Katman: Service -> Model -> Config
 
@@ -20,11 +20,30 @@ pub enum DirectValueError {
 }
 
 pub(crate) fn read_dictionary(input: &[u8]) -> Result<PdfDictionary, DirectValueError> {
+    read_dictionary_with_end(input, false)
+}
+
+pub(crate) fn read_indirect_dictionary(input: &[u8]) -> Result<PdfDictionary, DirectValueError> {
+    read_dictionary_with_end(input, true)
+}
+
+fn read_dictionary_with_end(
+    input: &[u8],
+    indirect: bool,
+) -> Result<PdfDictionary, DirectValueError> {
     let mut parser = Parser { input, nodes: 0 };
     let PdfValue::Dictionary(dictionary) = parser.value(0)? else {
         return Err(DirectValueError::InvalidSyntax);
     };
     parser.skip_space();
+    if indirect {
+        let (keyword, rest) = token(parser.input);
+        if keyword != b"endobj" {
+            return Err(DirectValueError::InvalidSyntax);
+        }
+        parser.input = rest;
+        parser.skip_space();
+    }
     if !parser.input.is_empty() {
         return Err(DirectValueError::TrailingData);
     }

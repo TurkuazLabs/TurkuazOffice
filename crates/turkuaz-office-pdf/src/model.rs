@@ -1,7 +1,7 @@
 // Dosya Yolu: REPO_ROOT/crates/turkuaz-office-pdf/src/model.rs
 // Amac: PDF preflight read modelini tanimlar
 // Modul - FileType: Model - Rust
-// Version: 0.4.0
+// Version: 0.5.0
 // Aciklama: Immutable bytes ve syntax envelope metadata
 // Bagimli Oldugu Katman: Model
 
@@ -109,4 +109,13 @@ pub struct ClassicTrailer {
     pub size: u64,
     pub root: PdfObjectReference,
     pub dictionary: PdfDictionary,
+}
+
+/// Root page-tree metadata only. The declared count is not a traversal result.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ClassicCatalog {
+    pub catalog: PdfObjectReference,
+    pub pages_root: PdfObjectReference,
+    pub declared_page_count: u32,
+    pub direct_children: Vec<PdfObjectReference>,
 }
