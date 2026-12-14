@@ -8,7 +8,7 @@
 use std::f64::consts::{PI, TAU};
 
 use crate::config::{CURVE_FLATNESS_PIXELS, MAX_ROUND_STROKE_SEGMENTS};
-use crate::model::{ClassicPathPaint, PdfPathSegment, PdfPoint};
+use crate::model::{ClassicGraphicsState, PdfPathSegment, PdfPoint};
 use crate::raster::RasterError;
 
 fn add(a: PdfPoint, b: PdfPoint) -> PdfPoint {
@@ -131,7 +131,7 @@ fn round_disk(
 fn subpath(
     points: &mut Vec<PdfPoint>,
     closed: bool,
-    paint: &ClassicPathPaint,
+    state: &ClassicGraphicsState,
     device_scale: f64,
     emit: &mut impl FnMut(&[PdfPoint]) -> Result<(), RasterError>,
 ) -> Result<(), RasterError> {
@@ -142,7 +142,7 @@ fn subpath(
         points.clear();
         return Ok(());
     }
-    let radius = paint.state.line_width / 2.0;
+    let radius = state.line_width / 2.0;
     let count = if closed {
         points.len()
     } else {
@@ -161,7 +161,7 @@ fn subpath(
     for (index, &tangent) in directions.iter().enumerate() {
         let mut a = points[index];
         let mut b = points[(index + 1) % points.len()];
-        if !closed && paint.state.line_cap == 2 {
+        if !closed && state.line_cap == 2 {
             if index == 0 {
                 a = sub(a, scale(tangent, radius));
             }
@@ -172,17 +172,17 @@ fn subpath(
         let n = normal(tangent, radius);
         emit(&[sub(a, n), sub(b, n), add(b, n), add(a, n)])?;
     }
-    if !closed && paint.state.line_cap == 1 {
+    if !closed && state.line_cap == 1 {
         round_disk(points[0], radius, device_scale, emit)?;
         round_disk(points[points.len() - 1], radius, device_scale, emit)?;
     }
-    let miter_limit = (paint.state.line_join == 0).then_some(paint.state.miter_limit);
+    let miter_limit = (state.line_join == 0).then_some(state.miter_limit);
     for index in 0..count {
         if !closed && index == 0 {
             continue;
         }
         let previous = (index + count - 1) % count;
-        if paint.state.line_join == 1 {
+        if state.line_join == 1 {
             round_disk(points[index], radius, device_scale, emit)?;
             continue;
         }
@@ -199,17 +199,17 @@ fn subpath(
     Ok(())
 }
 
-/// Emits user-space outline components without approximating unsupported
-/// line styles. The caller charges vertices and projects them before fill.
+/// Emits outline components in the supplied coordinate space.
+/// The caller charges vertices and maps the outline before fill.
 pub(crate) fn stroke_polygons(
-    paint: &ClassicPathPaint,
+    state: &ClassicGraphicsState,
     segments: &[PdfPathSegment],
     device_scale: f64,
     mut emit: impl FnMut(&[PdfPoint]) -> Result<(), RasterError>,
 ) -> Result<(), RasterError> {
-    if paint.state.line_width <= 0.0
-        || !matches!(paint.state.line_cap, 0..=2)
-        || !matches!(paint.state.line_join, 0..=2)
+    if state.line_width <= 0.0
+        || !matches!(state.line_cap, 0..=2)
+        || !matches!(state.line_join, 0..=2)
     {
         return Err(RasterError::UnsupportedStroke);
     }
@@ -217,7 +217,7 @@ pub(crate) fn stroke_polygons(
     for segment in segments {
         match *segment {
             PdfPathSegment::Move(point) => {
-                subpath(&mut points, false, paint, device_scale, &mut emit)?;
+                subpath(&mut points, false, state, device_scale, &mut emit)?;
                 points.push(point);
             }
             PdfPathSegment::Line(point) => {
@@ -229,9 +229,9 @@ pub(crate) fn stroke_polygons(
                 }
                 points.push(point);
             }
-            PdfPathSegment::Close => subpath(&mut points, true, paint, device_scale, &mut emit)?,
+            PdfPathSegment::Close => subpath(&mut points, true, state, device_scale, &mut emit)?,
             PdfPathSegment::Cubic { .. } => return Err(RasterError::UnsupportedCurve),
         }
     }
-    subpath(&mut points, false, paint, device_scale, &mut emit)
+    subpath(&mut points, false, state, device_scale, &mut emit)
 }

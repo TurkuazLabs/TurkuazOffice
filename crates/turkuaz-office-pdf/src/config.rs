@@ -94,3 +94,6 @@ pub(crate) const MAX_ROUND_STROKE_SEGMENTS: u32 = 4096;
 /// Strict per-paint dash splitting budget, including gap-only intervals.
 pub(crate) const MAX_DASH_STEPS: usize = 100_000;
 pub(crate) const DASH_STEP_WORK: u64 = 16;
+
+/// Nominal device-space width of a PDF zero-width linear stroke.
+pub(crate) const HAIRLINE_WIDTH_PIXELS: f64 = 1.0;

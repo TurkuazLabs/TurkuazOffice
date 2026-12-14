@@ -726,10 +726,6 @@ fn raster_stroke_rejects_unsupported_styles_and_curves() {
 
     for (bytes, expected) in [
         (
-            b"0 w 1 1 m 3 3 l S".as_slice(),
-            RasterError::UnsupportedStroke,
-        ),
-        (
             b"[0 1] 0 d 1 1 m 3 3 l S".as_slice(),
             RasterError::UnsupportedStroke,
         ),
@@ -1061,4 +1057,71 @@ fn raster_dash_closed_subpaths_restart_independently() {
     assert_eq!(image.pixel(9, 6), Some(raster_rgb(0, 0, 0)));
     assert_eq!(image.pixel(6, 2), Some(raster_rgb(255, 255, 255)));
     assert_eq!(image.pixel(14, 2), Some(raster_rgb(255, 255, 255)));
+}
+
+#[test]
+fn raster_hairline_is_one_pixel_at_identity_and_zoom() {
+    use turkuaz_office_pdf::rasterize_classic_path_page;
+
+    let pdf = fixture_with_geometry(&[b"0 w 1 2 m 5 2 l S"], "/MediaBox [0 0 6 6]");
+    for (zoom, x, row) in [(1.0, 2, 3), (2.0, 4, 7)] {
+        let image = rasterize_classic_path_page(&pdf, 0, 72.0, zoom).unwrap();
+        assert_eq!(image.pixel(x, row), Some(raster_rgb(0, 0, 0)));
+        assert_eq!(image.pixel(x, row - 1), Some(raster_rgb(255, 255, 255)));
+        assert_eq!(image.pixel(x, row + 1), Some(raster_rgb(255, 255, 255)));
+    }
+}
+
+#[test]
+fn raster_hairline_width_ignores_anisotropic_ctm() {
+    use turkuaz_office_pdf::rasterize_classic_path_page;
+
+    let pdf = fixture_with_geometry(
+        &[b"2 0 0 3 0 0 cm 0 w 1 1 m 3 1 l S"],
+        "/MediaBox [0 0 8 8]",
+    );
+    let image = rasterize_classic_path_page(&pdf, 0, 72.0, 1.0).unwrap();
+    assert_eq!(image.pixel(3, 4), Some(raster_rgb(0, 0, 0)));
+    assert_eq!(image.pixel(3, 3), Some(raster_rgb(255, 255, 255)));
+    assert_eq!(image.pixel(3, 5), Some(raster_rgb(255, 255, 255)));
+}
+
+#[test]
+fn raster_hairline_dash_lengths_are_resolved_before_projection() {
+    use turkuaz_office_pdf::rasterize_classic_path_page;
+
+    let pdf = fixture_with_geometry(
+        &[b"2 0 0 1 0 0 cm 0 w [1 1] 0 d 0 2 m 4 2 l S"],
+        "/MediaBox [0 0 8 4]",
+    );
+    let image = rasterize_classic_path_page(&pdf, 0, 72.0, 1.0).unwrap();
+    for (x, expected) in [(0, 0), (1, 0), (2, 255), (3, 255), (4, 0)] {
+        assert_eq!(
+            image.pixel(x, 1),
+            Some(raster_rgb(expected, expected, expected))
+        );
+        assert_eq!(image.pixel(x, 2), Some(raster_rgb(255, 255, 255)));
+    }
+}
+
+#[test]
+fn raster_hairline_rejects_collapsed_and_curved_paths() {
+    use turkuaz_office_pdf::{ClassicRasterError, RasterError, rasterize_classic_path_page};
+
+    for (bytes, expected) in [
+        (
+            b"0 0 0 0 0 0 cm 0 w 1 1 m 3 3 l S".as_slice(),
+            RasterError::UnsupportedStroke,
+        ),
+        (
+            b"0 w 1 J 1 j 1 1 m 1 2 3 2 3 3 c S".as_slice(),
+            RasterError::UnsupportedCurve,
+        ),
+    ] {
+        let pdf = fixture_with_geometry(&[bytes], "/MediaBox [0 0 4 4]");
+        assert!(matches!(
+            rasterize_classic_path_page(&pdf, 0, 72.0, 1.0),
+            Err(ClassicRasterError::Paint { error, .. }) if error == expected
+        ));
+    }
 }

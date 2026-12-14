@@ -7,8 +7,9 @@
 
 use crate::color::{ColorConversionError, PdfRgb8, device_color_to_rgb8};
 use crate::config::{
-    CURVE_FLATNESS_PIXELS, MAX_CURVE_SUBDIVISION_DEPTH, MAX_RASTER_EDGES, MAX_RASTER_PIXELS,
-    MAX_RASTER_WORK, MAX_VECTOR_SEGMENTS,
+    CURVE_FLATNESS_PIXELS, HAIRLINE_WIDTH_PIXELS, MAX_CURVE_SUBDIVISION_DEPTH,
+    MAX_PROJECTED_COORDINATE, MAX_RASTER_EDGES, MAX_RASTER_PIXELS, MAX_RASTER_WORK,
+    MAX_VECTOR_SEGMENTS,
 };
 use crate::dash::split_linear_dashes;
 use crate::model::{
@@ -396,6 +397,36 @@ fn curved_stroke_segments(
     Ok(output)
 }
 
+// @dev-id TO-PDF-HAIRLINE-001
+// Width zero is a device hairline, not an empty user-space outline.
+// Dash distances (if present) have already been resolved in user space.
+fn project_linear_segments(
+    segments: &[PdfPathSegment],
+    viewport: &PdfViewport,
+    paint: &ClassicPathPaint,
+    work: &mut Work,
+) -> Result<Vec<PdfPathSegment>, RasterError> {
+    work.charge(u64::try_from(segments.len()).map_err(|_| RasterError::WorkLimit)?)?;
+    let mut projected = Vec::new();
+    projected
+        .try_reserve_exact(segments.len())
+        .map_err(|_| RasterError::AllocationFailed)?;
+    let project = |point| {
+        viewport
+            .project_user_point(paint.state.matrix, point)
+            .map_err(RasterError::Projection)
+    };
+    for segment in segments {
+        projected.push(match *segment {
+            PdfPathSegment::Move(point) => PdfPathSegment::Move(project(point)?),
+            PdfPathSegment::Line(point) => PdfPathSegment::Line(project(point)?),
+            PdfPathSegment::Close => PdfPathSegment::Close,
+            PdfPathSegment::Cubic { .. } => return Err(RasterError::UnsupportedCurve),
+        });
+    }
+    Ok(projected)
+}
+
 fn render_paint(
     page: &mut PdfRasterPage,
     viewport: &PdfViewport,
@@ -433,17 +464,40 @@ fn render_paint(
             generated = split_linear_dashes(paint, |amount| work.charge(amount))?;
             generated.as_slice()
         };
-        let outline_scale = if has_curve {
-            device_scale * 2.0
+        let hairline = paint.state.line_width == 0.0;
+        let hairline_segments;
+        let hairline_state;
+        let (state, segments, outline_scale) = if hairline {
+            hairline_segments = project_linear_segments(segments, viewport, paint, work)?;
+            hairline_state = crate::model::ClassicGraphicsState {
+                line_width: HAIRLINE_WIDTH_PIXELS,
+                ..paint.state.clone()
+            };
+            (&hairline_state, hairline_segments.as_slice(), 1.0)
         } else {
-            device_scale
+            let outline_scale = if has_curve {
+                device_scale * 2.0
+            } else {
+                device_scale
+            };
+            (&paint.state, segments, outline_scale)
         };
-        stroke_polygons(paint, segments, outline_scale, |polygon| {
+        stroke_polygons(state, segments, outline_scale, |polygon| {
             work.charge(u64::try_from(polygon.len()).map_err(|_| RasterError::WorkLimit)?)?;
-            let project = |point| {
-                viewport
-                    .project_user_point(paint.state.matrix, point)
-                    .map_err(RasterError::Projection)
+            let project = |point: PdfPoint| {
+                if hairline {
+                    if ![point.x, point.y]
+                        .into_iter()
+                        .all(|value| value.is_finite() && value.abs() <= MAX_PROJECTED_COORDINATE)
+                    {
+                        return Err(RasterError::Projection(ViewportError::CoordinateLimit));
+                    }
+                    Ok(point)
+                } else {
+                    viewport
+                        .project_user_point(paint.state.matrix, point)
+                        .map_err(RasterError::Projection)
+                }
             };
             let (first, rest) = polygon.split_first().ok_or(RasterError::InvalidPath)?;
             let first = project(*first)?;
@@ -479,6 +533,7 @@ pub fn rasterize_classic_fill_page(
 /// Rasterizes path fills and straight-line strokes with butt/round/square
 /// caps and miter/round/bevel joins. Positive dash arrays on linear paths
 /// and solid cubic strokes with round caps and joins are supported.
+/// Linear hairlines use a nominal one-device-pixel outline.
 /// Unsupported styles fail without returning
 /// a partial page. Uses the same raster pipeline as the fill-only API.
 ///

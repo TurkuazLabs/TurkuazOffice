@@ -676,3 +676,23 @@ closed subpaths. Prior exact SHA 7f2e9ce Rust quality and Ubuntu
 tests PASS; Windows was pending during this review. The parent cubic
 stroke candidate and this follow-up are not yet verified by Rust CI.
 No merge/release.
+
+## P-PDF.25F.1 - Linear device hairlines
+
+GOAL: interpret zero-width linear strokes as a nominal one-pixel
+device-space outline. Resolve positive dash patterns in user space
+before mapping the resulting linear runs; reuse the canonical
+stroke outline and scanline pipeline with a one-pixel width and
+device-space caps/joins. Do not change nonzero stroke behavior.
+Guard transformed coordinates, allocation and shared work; reject
+collapsed segments and cubic hairlines. This pixel-center preview
+does not claim exact device-specific thin-line adjustment or
+guaranteed continuous one-pixel coverage at every diagonal.
+No new dependencies.
+
+ACCEPTANCE: four synthetic tests for zoom-invariant width,
+anisotropic CTM, user-space dash lengths and unsupported geometry.
+Prior exact SHA 7f2e9ce workspace-ci 49396948838 all six jobs PASS,
+164 PDF tests per OS on the prior verified baseline. Cubic/closed
+dash candidates activated at bf48e35; new CI is pending. Hairline
+candidate Rust compile/fmt/clippy/tests NOT RUN. No merge/release.
