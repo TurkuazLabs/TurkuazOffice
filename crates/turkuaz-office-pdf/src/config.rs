@@ -26,3 +26,6 @@ pub const MAX_DIRECT_VALUE_NODES: usize = 4096;
 
 /// Strict maximum span of a non-stream dictionary object and its padding.
 pub const MAX_DICTIONARY_OBJECT_BYTES: usize = 64 * 1024;
+
+/// Maximum number of edges from the root to a page-tree node.
+pub const MAX_PAGE_TREE_DEPTH: usize = 64;

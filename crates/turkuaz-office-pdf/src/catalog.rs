@@ -38,6 +38,12 @@ pub enum ClassicCatalogError {
 /// Rejects unsupported trailers, mismatched headers/references, malformed
 /// non-stream dictionaries, invalid root types, counts and direct children.
 pub fn read_classic_catalog(envelope: &PdfEnvelope) -> Result<ClassicCatalog, ClassicCatalogError> {
+    read_catalog_indexed(envelope).map(|(catalog, _)| catalog)
+}
+
+pub(crate) fn read_catalog_indexed(
+    envelope: &PdfEnvelope,
+) -> Result<(ClassicCatalog, DictionaryIndex<'_>), ClassicCatalogError> {
     let table = read_classic_xref(envelope)
         .map_err(|error| ClassicCatalogError::Trailer(ClassicTrailerError::CrossReference(error)))?;
     let trailer =
@@ -45,7 +51,8 @@ pub fn read_classic_catalog(envelope: &PdfEnvelope) -> Result<ClassicCatalog, Cl
     let headers = read_object_headers_from_table(envelope, &table)
         .map_err(ClassicCatalogError::ObjectHeader)?;
 
-    let catalog = dictionary_at(envelope, &headers, trailer.root)?;
+    let index = DictionaryIndex::new(envelope, headers);
+    let catalog = index.dictionary_at(trailer.root)?;
     if !has_type(&catalog, b"Catalog") {
         return Err(ClassicCatalogError::InvalidCatalog);
     }
@@ -56,7 +63,7 @@ pub fn read_classic_catalog(envelope: &PdfEnvelope) -> Result<ClassicCatalog, Cl
     if pages_root == trailer.root {
         return Err(ClassicCatalogError::InvalidPagesRoot);
     }
-    let pages = dictionary_at(envelope, &headers, pages_root)?;
+    let pages = index.dictionary_at(pages_root)?;
     if !has_type(&pages, b"Pages") || pages.contains_key(b"Parent".as_slice()) {
         return Err(ClassicCatalogError::InvalidPagesRoot);
     }
@@ -82,18 +89,21 @@ pub fn read_classic_catalog(envelope: &PdfEnvelope) -> Result<ClassicCatalog, Cl
         {
             return Err(ClassicCatalogError::InvalidChildren);
         }
-        find_header(&headers, *reference)?;
+        find_header(&index.headers, *reference)?;
         direct_children.push(*reference);
     }
-    Ok(ClassicCatalog {
-        catalog: trailer.root,
-        pages_root,
-        declared_page_count,
-        direct_children,
-    })
+    Ok((
+        ClassicCatalog {
+            catalog: trailer.root,
+            pages_root,
+            declared_page_count,
+            direct_children,
+        },
+        index,
+    ))
 }
 
-fn has_type(dictionary: &PdfDictionary, expected: &[u8]) -> bool {
+pub(crate) fn has_type(dictionary: &PdfDictionary, expected: &[u8]) -> bool {
     matches!(dictionary.get(b"Type".as_slice()), Some(PdfValue::Name(name)) if name.as_slice() == expected)
 }
 
@@ -111,28 +121,40 @@ fn find_header(
     Ok(header)
 }
 
-fn dictionary_at(
-    envelope: &PdfEnvelope,
-    headers: &[ClassicObjectHeader],
-    reference: PdfObjectReference,
-) -> Result<PdfDictionary, ClassicCatalogError> {
-    let header = find_header(headers, reference)?;
-    // @dev-id TO-PDF-CATALOG-001
-    // Limit the candidate slice to the next indexed offset or final xref.
-    // Require a complete dictionary and exact endobj token within it.
-    // This is not proof that the offset lies outside another stream.
-    let end = headers
-        .iter()
-        .map(|item| item.byte_offset)
-        .filter(|&offset| offset > header.byte_offset)
-        .min()
-        .unwrap_or(envelope.start_xref);
-    if header.header_end >= end {
-        return Err(ClassicCatalogError::ObjectBoundary(reference));
+pub(crate) struct DictionaryIndex<'a> {
+    envelope: &'a PdfEnvelope,
+    headers: Vec<ClassicObjectHeader>,
+    offsets: Vec<usize>,
+}
+
+impl<'a> DictionaryIndex<'a> {
+    fn new(envelope: &'a PdfEnvelope, headers: Vec<ClassicObjectHeader>) -> Self {
+        let mut offsets: Vec<_> = headers.iter().map(|header| header.byte_offset).collect();
+        offsets.sort_unstable();
+        Self {
+            envelope,
+            headers,
+            offsets,
+        }
     }
-    if end - header.byte_offset > MAX_DICTIONARY_OBJECT_BYTES {
-        return Err(ClassicCatalogError::ObjectByteLimit(reference));
+
+    pub(crate) fn dictionary_at(
+        &self,
+        reference: PdfObjectReference,
+    ) -> Result<PdfDictionary, ClassicCatalogError> {
+        let header = find_header(&self.headers, reference)?;
+        // @dev-id TO-PDF-CATALOG-001
+        // Sorted physical offsets avoid a full index scan per tree node.
+        // The next indexed offset bounds parsing, not stream ownership.
+        let next = self.offsets.partition_point(|&offset| offset <= header.byte_offset);
+        let end = self.offsets.get(next).copied().unwrap_or(self.envelope.start_xref);
+        if header.header_end >= end {
+            return Err(ClassicCatalogError::ObjectBoundary(reference));
+        }
+        if end - header.byte_offset > MAX_DICTIONARY_OBJECT_BYTES {
+            return Err(ClassicCatalogError::ObjectByteLimit(reference));
+        }
+        read_indirect_dictionary(&self.envelope.bytes[header.header_end..end])
+            .map_err(|error| ClassicCatalogError::Dictionary(reference, error))
     }
-    read_indirect_dictionary(&envelope.bytes[header.header_end..end])
-        .map_err(|error| ClassicCatalogError::Dictionary(reference, error))
 }

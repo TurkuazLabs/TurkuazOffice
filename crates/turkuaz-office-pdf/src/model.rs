@@ -119,3 +119,13 @@ pub struct ClassicCatalog {
     pub declared_page_count: u32,
     pub direct_children: Vec<PdfObjectReference>,
 }
+
+/// Validated leaf order and subtree counts within the strict classic profile.
+/// Does not establish renderability or validate page content or geometry.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ClassicPageTree {
+    pub catalog: PdfObjectReference,
+    pub pages_root: PdfObjectReference,
+    pub page_count: u32,
+    pub pages: Vec<PdfObjectReference>,
+}

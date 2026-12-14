@@ -194,3 +194,29 @@ endobj/stream rejection, span limit and encrypted trailer policy.
 No dependency, lockfile, desktop composition or other module changes.
 Candidate tests and format verification NOT RUN locally; Rust toolchain
 unavailable. No merge or release.
+
+## P-PDF.09 - Bounded full classic page-tree traversal
+
+P-PDF.07 f3808d7 exact workspace 49366350292, preview 49366350392
+and audit 49366350318 PASS. P-PDF.08 5425142 advanced to modules/pdf
+with a non-force expected-head update. Its own CI is not yet verified.
+
+GOAL: verify actual page references and counts, preserving Kids order.
+New read_classic_page_tree(&PdfEnvelope) shares catalog resolution and
+a sorted physical offset index with the existing catalog API.
+Validate every Pages node's Count against the actual leaf count and
+each child's exact Parent ID/generation. Reject repeated nodes, cycles,
+shared descendants, wrong types, malformed Kids and invalid references.
+Depth is bounded to 64 edges; node count is bounded by the classic
+xref limit. No allocation from declared Count. The result is metadata,
+not validated content, geometry or permission to render. The sorted
+offset index avoids scanning all headers for each dictionary lookup.
+
+ACCEPTANCE: eight additional synthetic public API tests for nested
+order, empty root, root/subtree counts, cycles/shared descendants,
+parent/type, child/count syntax, unresolved references and depth.
+Local compilation, fmt and clippy NOT RUN (no Rust toolchain).
+BLOCKERS: literal strings and real numbers, inherited MediaBox/CropBox,
+Rotate, content streams, stream ownership, broader PDF profiles and
+renderer sandbox remain open. No dependency, lockfile, desktop or
+other module change. Candidate only; no merge, release or tag.
