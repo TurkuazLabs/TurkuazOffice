@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.55
+Version: 0.2.56
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -280,3 +280,8 @@ Manual retest: use [verified test artifact](https://github.com/TurkuazLabs/Turku
 
 - The P0.74 raw Windows UI acceptance completed successfully; installed acceptance remains pending. Existing ordinary snapshot coverage is limited to acknowledged canonical revisions. A mounted unfocused draft, or text typed during snapshot IPC, must not be represented as fully protected.
 - Check mounted drafts before snapshot publication and again after acknowledgement. Retain the successful canonical snapshot and its exact revision, but report incomplete recovery coverage while unacknowledged text remains. Two deferred snapshot scenarios cover text present before and arriving during the native request, unchanged revision on repeated ticks, and successful recovery acknowledgement after the draft is committed. No change to snapshot storage or automatic replay. Candidate includes P0.75/P0.76 and requires CI. Preserve active Windows installed acceptance; no production release.
+
+## P0.78 - Verified native close and staged safety activation
+
+- P0.74 exact source ca5b6f0: workspace 49168401728, audit 49168401738 and community preview 49168401705 all PASS. Frontend 262/262, paragraph 11/11 and typing service 46/46. Windows job 151253217295 confirmed both raw EXE and installed application: Cancel retained exact text and recovery revision 2; Discard exited and restart opened a blank document revision 0; Save As cancellation preserved exact text and recovery revision 3; successful Save closed, restart opened blank revision 0, and saved TKO reopened exactly at revision 3 with unchanged SHA256. Existing ordinary crash recovery, typing and installed ownership/uninstall acceptance also passed. Verified Setup artifact 16700310023 (16322355 bytes, not expired when checked). Test package, not production release; manual visual acceptance still outstanding.
+- Activate the already prepared P0.75-P0.77 commits in order after the complete P0.74 CI baseline passed. These include post-cleanup close revalidation, Undo/Redo guard for mounted unfocused drafts, and accurate reporting of incomplete recovery coverage. Six new service regressions require new CI. P0.78 records evidence only; no additional production changes in this commit. Unmounted drafts and forced shutdown remain outside this protection.
