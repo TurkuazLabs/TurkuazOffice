@@ -404,3 +404,22 @@ wraparound, packed/multicomponent/16-bit stride, LZW integration,
 invalid tags/truncation, empty/multirow input).
 Local Rust compile/fmt/clippy/tests NOT RUN. Candidate follows
 P-PDF.16, whose exact-SHA CI is not yet available. No merge/release.
+
+## P-PDF.18 - Restricted content instruction syntax
+
+GOAL: parse decoded content as inert operator/operand records with
+source stream reference and decoded operator byte offset. Reuse
+direct syntax with content-only literal strings (nested parentheses,
+escape/octal/EOL handling), disable indirect references in content.
+Allow-list common graphics, text, path, color and resource-name
+operators; check operand shape and count. No operator execution,
+graphics state, font interpretation, resource access or rendering.
+Unknown operators, inline images, cross-stream operand fragments
+and malformed values fail closed. Existing dictionary API remains
+strict and does not enable literal strings. Page limits: 100000
+instructions, 200000 operand nodes, 64 operands per instruction,
+64 KiB per operand; existing decoded page/depth/node caps apply.
+ACCEPTANCE: seven synthetic tests for offsets, ordered streams,
+strings and arrays, bad operators/shapes, malformed/cross-stream
+operands, count limits and empty pages. Local compile/fmt/clippy/tests
+NOT RUN; previous LZW CI still in progress. No merge/release.

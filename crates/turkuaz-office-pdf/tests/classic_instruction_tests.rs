@@ -1,0 +1,143 @@
+// Dosya Yolu: REPO_ROOT/crates/turkuaz-office-pdf/tests/classic_instruction_tests.rs
+// Amac: Sayfa icerik komutlari ve guvenlik sinirlarini dogrular
+// Modul - FileType: Test - Rust
+// Version: 0.1.0
+// Aciklama: Classic PDF fixtures; syntax-only instruction contract
+// Bagimli Oldugu Katman: Service -> Model
+
+use turkuaz_office_pdf::{
+    ClassicInstructionError, ContentSyntaxError, MAX_CONTENT_INSTRUCTIONS,
+    MAX_CONTENT_OPERANDS, PdfEnvelope, PdfObjectReference, PdfValue,
+    read_classic_page_instructions, read_pdf_envelope,
+};
+
+fn fixture(payloads: &[&[u8]]) -> PdfEnvelope {
+    use std::fmt::Write;
+    let mut body = b"%PDF-1.7\n".to_vec();
+    let mut references = String::new();
+    for index in 0..payloads.len() {
+        write!(&mut references, "{} 0 R ", index + 4).unwrap();
+    }
+    let page = format!("<< /Type /Page /Parent 2 0 R /Contents [{references}] >>\nendobj\n");
+    let mut objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>\nendobj\n".to_vec(),
+        b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n".to_vec(),
+        page.into_bytes(),
+    ];
+    for payload in payloads {
+        let mut stream = format!("<< /Length {} >>\nstream\n", payload.len()).into_bytes();
+        stream.extend_from_slice(payload);
+        stream.extend_from_slice(b"\nendstream\nendobj\n");
+        objects.push(stream);
+    }
+    let size = objects.len() + 1;
+    let mut records = format!("0 {size}\n0000000000 65535 f \n");
+    for (index, object) in objects.iter().enumerate() {
+        writeln!(&mut records, "{:010} 00000 n ", body.len()).unwrap();
+        body.extend_from_slice(format!("{} 0 obj\n", index + 1).as_bytes());
+        body.extend_from_slice(object);
+    }
+    let xref = body.len();
+    body.extend_from_slice(
+        format!("xref\n{records}trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n").as_bytes(),
+    );
+    read_pdf_envelope(&body).unwrap()
+}
+
+fn reference(object_number: u32) -> PdfObjectReference {
+    PdfObjectReference {
+        object_number,
+        generation: 0,
+    }
+}
+
+#[test]
+fn reads_graphics_and_text_instructions_with_exact_offsets() {
+    let payload = b"q 1 0 0 1 5.5 7 cm\n0 0 10 20 re f Q\nBT /F#31 12 Tf (Hello) Tj ET";
+    let pdf = fixture(&[payload]);
+    let result = read_classic_page_instructions(&pdf, 0).unwrap();
+    let names: Vec<_> = result.instructions.iter().map(|item| item.operator).collect();
+    assert_eq!(names, ["q", "cm", "re", "f", "Q", "BT", "Tf", "Tj", "ET"]);
+    assert_eq!(result.instructions[1].operands[4], PdfValue::Real("5.5".into()));
+    assert_eq!(result.instructions[6].operands[0], PdfValue::Name(b"F1".to_vec()));
+    assert_eq!(result.instructions[7].operands[0], PdfValue::LiteralString(b"Hello".to_vec()));
+    assert_eq!(result.instructions[1].byte_offset, 16);
+    assert_eq!(result.instructions[1].stream, reference(4));
+}
+
+#[test]
+fn parses_literal_escapes_nested_strings_and_hex_arrays() {
+    let pdf = fixture(&[b"[(A\\nB\\050C\\051(D)\\377\\\r\nZ) -120 <4f2>] TJ"]);
+    let result = read_classic_page_instructions(&pdf, 0).unwrap();
+    assert_eq!(
+        result.instructions[0].operands,
+        [PdfValue::Array(vec![
+            PdfValue::LiteralString(b"A\nB(C)(D)\xffZ".to_vec()),
+            PdfValue::Integer(-120),
+            PdfValue::HexString(vec![0x4f, 0x20]),
+        ])]
+    );
+}
+
+#[test]
+fn keeps_stream_order_and_ignores_comments() {
+    let pdf = fixture(&[b"% fake BT\nq", b"Q % trailing"]);
+    let result = read_classic_page_instructions(&pdf, 0).unwrap();
+    assert_eq!(result.instructions.len(), 2);
+    assert_eq!(result.instructions[0].stream, reference(4));
+    assert_eq!(result.instructions[1].stream, reference(5));
+}
+
+#[test]
+fn rejects_unknown_operators_inline_images_and_wrong_shapes() {
+    for (bytes, expected) in [
+        (b"BI /W 1 ID x EI".as_slice(), ContentSyntaxError::UnsupportedOperator),
+        (b"1 0 R".as_slice(), ContentSyntaxError::UnsupportedOperator),
+        (b"1 2 re".as_slice(), ContentSyntaxError::InvalidOperands),
+        (b"12 /F1 Tf".as_slice(), ContentSyntaxError::InvalidOperands),
+        (b"[(x) /Bad] TJ".as_slice(), ContentSyntaxError::InvalidOperands),
+        (b"1 2".as_slice(), ContentSyntaxError::DanglingOperands),
+    ] {
+        let pdf = fixture(&[bytes]);
+        assert!(matches!(
+            read_classic_page_instructions(&pdf, 0),
+            Err(ClassicInstructionError::Syntax { error, .. }) if error == expected
+        ));
+    }
+}
+
+#[test]
+fn rejects_unterminated_and_cross_stream_operands() {
+    let pdf = fixture(&[b"(unterminated Tj"]);
+    assert!(matches!(
+        read_classic_page_instructions(&pdf, 0),
+        Err(ClassicInstructionError::Syntax { error: ContentSyntaxError::Operand(_), .. })
+    ));
+    let pdf = fixture(&[b"1 2", b"m"]);
+    assert!(matches!(
+        read_classic_page_instructions(&pdf, 0),
+        Err(ClassicInstructionError::Syntax { error: ContentSyntaxError::DanglingOperands, .. })
+    ));
+}
+
+#[test]
+fn bounds_operand_and_instruction_counts() {
+    let many = b"1 ".repeat(MAX_CONTENT_OPERANDS + 1);
+    let pdf = fixture(&[&many]);
+    assert!(matches!(
+        read_classic_page_instructions(&pdf, 0),
+        Err(ClassicInstructionError::Syntax { error: ContentSyntaxError::OperandCountLimit, .. })
+    ));
+    let many = b"q ".repeat(MAX_CONTENT_INSTRUCTIONS + 1);
+    let pdf = fixture(&[&many]);
+    assert!(matches!(
+        read_classic_page_instructions(&pdf, 0),
+        Err(ClassicInstructionError::Syntax { error: ContentSyntaxError::InstructionLimit, .. })
+    ));
+}
+
+#[test]
+fn accepts_empty_page_without_instructions() {
+    let pdf = fixture(&[]);
+    assert!(read_classic_page_instructions(&pdf, 0).unwrap().instructions.is_empty());
+}

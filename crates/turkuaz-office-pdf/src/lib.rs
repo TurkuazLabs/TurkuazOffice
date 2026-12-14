@@ -8,6 +8,7 @@
 mod catalog;
 mod config;
 mod content_filter;
+mod content_instruction;
 mod content_stream;
 mod direct_value;
 mod lzw;
@@ -23,18 +24,20 @@ mod xref;
 pub use catalog::{ClassicCatalogError, read_classic_catalog};
 pub use config::{
     MAX_CLASSIC_XREF_ENTRIES, MAX_CONTENT_DECODE_WORK_BYTES, MAX_CONTENT_FILTERS,
-    MAX_CONTENT_STREAM_BYTES, MAX_DECODED_CONTENT_BYTES, MAX_DICTIONARY_OBJECT_BYTES,
+    MAX_CONTENT_INSTRUCTIONS, MAX_CONTENT_OPERANDS, MAX_CONTENT_OPERAND_BYTES,
+    MAX_CONTENT_OPERAND_NODES, MAX_CONTENT_STREAM_BYTES, MAX_DECODED_CONTENT_BYTES, MAX_DICTIONARY_OBJECT_BYTES,
     MAX_DIRECT_VALUE_DEPTH, MAX_DIRECT_VALUE_NODES, MAX_OBJECT_HEADER_BYTES,
     MAX_PAGE_CONTENT_BYTES, MAX_PAGE_CONTENT_STREAMS, MAX_PAGE_COORDINATE,
     MAX_PAGE_STREAM_METADATA_BYTES, MAX_PAGE_TREE_DEPTH, MAX_PAGE_USER_UNIT, MAX_PDF_INPUT_BYTES,
     MAX_REAL_TOKEN_BYTES, MAX_TRAILER_DICTIONARY_BYTES,
 };
 pub use content_filter::{ClassicDecodeError, ContentFilterError, decode_classic_page_contents};
+pub use content_instruction::{ClassicInstructionError, ContentSyntaxError, read_classic_page_instructions};
 pub use content_stream::{ClassicContentError, read_classic_page_contents};
 pub use direct_value::DirectValueError;
 pub use model::{
-    ClassicCatalog, ClassicContentStream, ClassicDecodedPage, ClassicDecodedStream,
-    ClassicObjectHeader, ClassicPageContents, ClassicPageGeometry, ClassicPageLayout,
+    ClassicCatalog, ClassicContentInstruction, ClassicContentStream, ClassicDecodedPage, ClassicDecodedStream,
+    ClassicObjectHeader, ClassicPageContents, ClassicPageGeometry, ClassicPageInstructions, ClassicPageLayout,
     ClassicPageTree, ClassicTrailer, ClassicXrefEntry, ClassicXrefEntryKind, ClassicXrefTable,
     PdfDictionary, PdfEnvelope, PdfHeaderVersion, PdfObjectReference, PdfRectangle, PdfValue,
 };

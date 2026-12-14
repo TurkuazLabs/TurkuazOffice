@@ -30,7 +30,11 @@ pub(crate) fn read_indirect_dictionary(input: &[u8]) -> Result<PdfDictionary, Di
 pub(crate) fn read_dictionary_prefix(
     input: &[u8],
 ) -> Result<(PdfDictionary, &[u8]), DirectValueError> {
-    let mut parser = Parser { input, nodes: 0 };
+    let mut parser = Parser {
+        input,
+        nodes: 0,
+        content: false,
+    };
     let PdfValue::Dictionary(dictionary) = parser.value(0)? else {
         return Err(DirectValueError::InvalidSyntax);
     };
@@ -39,7 +43,11 @@ pub(crate) fn read_dictionary_prefix(
 }
 
 pub(crate) fn read_indirect_integer(input: &[u8]) -> Result<i64, DirectValueError> {
-    let mut parser = Parser { input, nodes: 0 };
+    let mut parser = Parser {
+        input,
+        nodes: 0,
+        content: false,
+    };
     let PdfValue::Integer(value) = parser.value(0)? else {
         return Err(DirectValueError::InvalidSyntax);
     };
@@ -53,11 +61,27 @@ pub(crate) fn read_indirect_integer(input: &[u8]) -> Result<i64, DirectValueErro
     Ok(value)
 }
 
+pub(crate) fn read_content_operand(
+    input: &[u8],
+) -> Result<(PdfValue, &[u8], usize), DirectValueError> {
+    let mut parser = Parser {
+        input,
+        nodes: 0,
+        content: true,
+    };
+    let value = parser.value(0)?;
+    Ok((value, parser.input, parser.nodes))
+}
+
 fn read_dictionary_with_end(
     input: &[u8],
     indirect: bool,
 ) -> Result<PdfDictionary, DirectValueError> {
-    let mut parser = Parser { input, nodes: 0 };
+    let mut parser = Parser {
+        input,
+        nodes: 0,
+        content: false,
+    };
     let PdfValue::Dictionary(dictionary) = parser.value(0)? else {
         return Err(DirectValueError::InvalidSyntax);
     };
@@ -79,6 +103,7 @@ fn read_dictionary_with_end(
 struct Parser<'a> {
     input: &'a [u8],
     nodes: usize,
+    content: bool,
 }
 
 fn boundary(byte: u8) -> bool {
@@ -189,6 +214,7 @@ impl Parser<'_> {
             Some(b'<') => self.hex_string(),
             Some(b'[') => self.array(depth),
             Some(b'/') => self.name().map(PdfValue::Name),
+            Some(b'(') if self.content => self.literal_string(),
             Some(b'(') => Err(DirectValueError::UnsupportedValue),
             Some(_) => self.scalar(),
             None => Err(DirectValueError::InvalidSyntax),
@@ -279,6 +305,73 @@ impl Parser<'_> {
         Err(DirectValueError::InvalidSyntax)
     }
 
+    // @dev-id TO-PDF-CONTENT-STRING-001
+    // Decode PDF string escapes as bytes, not Unicode. Nested parentheses
+    // are bounded separately from the recursive direct-value depth.
+    fn literal_string(&mut self) -> Result<PdfValue, DirectValueError> {
+        let mut input = &self.input[1..];
+        let mut depth = 1usize;
+        let mut bytes = Vec::new();
+        while let Some((&byte, rest)) = input.split_first() {
+            input = rest;
+            match byte {
+                b'(' => {
+                    depth += 1;
+                    if depth > MAX_DIRECT_VALUE_DEPTH {
+                        return Err(DirectValueError::DepthLimit);
+                    }
+                    bytes.push(byte);
+                }
+                b')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        self.input = input;
+                        return Ok(PdfValue::LiteralString(bytes));
+                    }
+                    bytes.push(byte);
+                }
+                b'\\' => {
+                    let (&escaped, rest) =
+                        input.split_first().ok_or(DirectValueError::InvalidSyntax)?;
+                    input = rest;
+                    match escaped {
+                        b'n' => bytes.push(b'\n'),
+                        b'r' => bytes.push(b'\r'),
+                        b't' => bytes.push(b'\t'),
+                        b'b' => bytes.push(8),
+                        b'f' => bytes.push(12),
+                        b'\n' => {}
+                        b'\r' => {
+                            input = input.strip_prefix(b"\n").unwrap_or(input);
+                        }
+                        b'0'..=b'7' => {
+                            let mut value = escaped - b'0';
+                            for _ in 0..2 {
+                                let Some((&digit, rest)) = input.split_first()
+                                else {
+                                    break;
+                                };
+                                if !(b'0'..=b'7').contains(&digit) {
+                                    break;
+                                }
+                                value = value.wrapping_mul(8).wrapping_add(digit - b'0');
+                                input = rest;
+                            }
+                            bytes.push(value);
+                        }
+                        _ => bytes.push(escaped),
+                    }
+                }
+                b'\r' => {
+                    input = input.strip_prefix(b"\n").unwrap_or(input);
+                    bytes.push(b'\n');
+                }
+                _ => bytes.push(byte),
+            }
+        }
+        Err(DirectValueError::InvalidSyntax)
+    }
+
     fn scalar(&mut self) -> Result<PdfValue, DirectValueError> {
         let (raw, rest) = token(self.input);
         self.input = rest;
@@ -293,7 +386,9 @@ impl Parser<'_> {
                         .map(PdfValue::Real)
                         .ok_or(DirectValueError::UnsupportedValue);
                 };
-                if let Some((value, remaining)) = reference(number, rest) {
+                if !self.content
+                    && let Some((value, remaining)) = reference(number, rest)
+                {
                     self.input = remaining;
                     Ok(PdfValue::Reference(value))
                 } else {

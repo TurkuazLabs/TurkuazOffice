@@ -52,3 +52,9 @@ pub(crate) const FLATE_OUTPUT_CHUNK_BYTES: usize = 8 * 1024;
 
 /// Strict maximum decoded predictor row size.
 pub(crate) const MAX_PREDICTOR_ROW_BYTES: usize = 1024 * 1024;
+
+/// Strict content syntax budgets per selected page.
+pub const MAX_CONTENT_INSTRUCTIONS: usize = 100_000;
+pub const MAX_CONTENT_OPERAND_NODES: usize = 200_000;
+pub const MAX_CONTENT_OPERANDS: usize = 64;
+pub const MAX_CONTENT_OPERAND_BYTES: usize = 64 * 1024;

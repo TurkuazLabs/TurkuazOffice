@@ -100,6 +100,8 @@ pub enum PdfValue {
     Real(String),
     Name(Vec<u8>),
     HexString(Vec<u8>),
+    /// Decoded literal string bytes; supported in content operands only.
+    LiteralString(Vec<u8>),
     Reference(PdfObjectReference),
     Array(Vec<PdfValue>),
     Dictionary(PdfDictionary),
@@ -200,4 +202,21 @@ pub struct ClassicDecodedStream {
 pub struct ClassicDecodedPage {
     pub page: PdfObjectReference,
     pub streams: Vec<ClassicDecodedStream>,
+}
+
+/// Parsed content instruction. Operator is an allow-listed PDF token.
+/// Offsets refer to decoded stream bytes, not original file offsets.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ClassicContentInstruction {
+    pub stream: PdfObjectReference,
+    pub byte_offset: usize,
+    pub operator: &'static str,
+    pub operands: Vec<PdfValue>,
+}
+
+/// Syntax-only instruction list; no graphics state or resources are resolved.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ClassicPageInstructions {
+    pub page: PdfObjectReference,
+    pub instructions: Vec<ClassicContentInstruction>,
 }
