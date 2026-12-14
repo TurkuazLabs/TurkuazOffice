@@ -171,3 +171,19 @@ pub struct ClassicPageLayout {
     pub tree: ClassicPageTree,
     pub pages: Vec<ClassicPageGeometry>,
 }
+
+/// Raw bytes borrowed from the original envelope, not decoded instructions.
+/// Filters and decode parameters remain inert dictionary metadata.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ClassicContentStream<'a> {
+    pub reference: PdfObjectReference,
+    pub dictionary: PdfDictionary,
+    pub bytes: &'a [u8],
+}
+
+/// Raw content streams in Contents array order for one validated page.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ClassicPageContents<'a> {
+    pub page: PdfObjectReference,
+    pub streams: Vec<ClassicContentStream<'a>>,
+}

@@ -7,6 +7,7 @@
 
 mod catalog;
 mod config;
+mod content_stream;
 mod direct_value;
 mod model;
 mod object_header;
@@ -18,15 +19,18 @@ mod xref;
 
 pub use catalog::{ClassicCatalogError, read_classic_catalog};
 pub use config::{
-    MAX_CLASSIC_XREF_ENTRIES, MAX_DICTIONARY_OBJECT_BYTES, MAX_DIRECT_VALUE_DEPTH,
-    MAX_DIRECT_VALUE_NODES, MAX_OBJECT_HEADER_BYTES, MAX_PAGE_COORDINATE, MAX_PAGE_TREE_DEPTH,
-    MAX_PAGE_USER_UNIT, MAX_PDF_INPUT_BYTES, MAX_REAL_TOKEN_BYTES, MAX_TRAILER_DICTIONARY_BYTES,
+    MAX_CLASSIC_XREF_ENTRIES, MAX_CONTENT_STREAM_BYTES, MAX_DICTIONARY_OBJECT_BYTES,
+    MAX_DIRECT_VALUE_DEPTH, MAX_DIRECT_VALUE_NODES, MAX_OBJECT_HEADER_BYTES, MAX_PAGE_CONTENT_BYTES,
+    MAX_PAGE_CONTENT_STREAMS, MAX_PAGE_COORDINATE, MAX_PAGE_TREE_DEPTH, MAX_PAGE_USER_UNIT,
+    MAX_PDF_INPUT_BYTES, MAX_REAL_TOKEN_BYTES, MAX_TRAILER_DICTIONARY_BYTES,
 };
+pub use content_stream::{ClassicContentError, read_classic_page_contents};
 pub use direct_value::DirectValueError;
 pub use model::{
-    ClassicCatalog, ClassicObjectHeader, ClassicPageGeometry, ClassicPageLayout, ClassicPageTree,
-    ClassicTrailer, ClassicXrefEntry, ClassicXrefEntryKind, ClassicXrefTable, PdfDictionary,
-    PdfEnvelope, PdfHeaderVersion, PdfObjectReference, PdfRectangle, PdfValue,
+    ClassicCatalog, ClassicContentStream, ClassicObjectHeader, ClassicPageContents,
+    ClassicPageGeometry, ClassicPageLayout, ClassicPageTree, ClassicTrailer, ClassicXrefEntry,
+    ClassicXrefEntryKind, ClassicXrefTable, PdfDictionary, PdfEnvelope, PdfHeaderVersion,
+    PdfObjectReference, PdfRectangle, PdfValue,
 };
 pub use object_header::{ClassicObjectHeaderError, read_classic_object_headers};
 pub use page_geometry::PageGeometryError;

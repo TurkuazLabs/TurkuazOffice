@@ -34,3 +34,8 @@ pub const MAX_PAGE_TREE_DEPTH: usize = 64;
 pub const MAX_REAL_TOKEN_BYTES: usize = 64;
 pub const MAX_PAGE_COORDINATE: f64 = 1_000_000_000.0;
 pub const MAX_PAGE_USER_UNIT: f64 = 75_000.0;
+
+/// Strict raw content limits; decoded content requires a separate budget.
+pub const MAX_CONTENT_STREAM_BYTES: usize = 8 * 1024 * 1024;
+pub const MAX_PAGE_CONTENT_BYTES: usize = 16 * 1024 * 1024;
+pub const MAX_PAGE_CONTENT_STREAMS: usize = 4096;

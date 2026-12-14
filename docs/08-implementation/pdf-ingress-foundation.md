@@ -255,3 +255,30 @@ BLOCKERS: indirect geometry values, literal strings, compressed
 objects, incremental/encrypted profiles, content/resource resolution
 and sandboxed rendering. No dependency or other module changes.
 No merge/release. Candidate is separate from active CI.
+
+## P-PDF.11 - Bounded raw page contents
+
+GOAL: read the raw Contents of one zero-based page without copying,
+decoding or interpreting binary payloads. read_classic_page_contents
+reuses the same validated tree traversal and object index. Missing
+or null Contents is empty; direct reference and direct arrays of
+references are supported. Indirect array objects are not supported.
+Preserve order and repetitions. Resolve direct integer Length or
+one exact-generation integer object, never search for endstream.
+Require LF/CRLF after stream, a separate EOL before endstream,
+exact endstream/endobj tokens and no trailing non-comment data.
+The next indexed offset bounds the object; stream ownership across
+the entire document is still unproven. Strict profile may reject
+otherwise readable PDFs. Filter name or array is inert metadata;
+no decoding, no external file access (F, FFilter, FDecodeParms
+rejected). DecodeParms remains unprocessed. Borrowed payloads have
+8 MiB per stream, 16 MiB aggregate per page and 4096 references as
+upper bounds; the direct value node budget may be stricter.
+ACCEPTANCE: nine synthetic public tests for binary payload,
+indirect Length, filters, order, empty pages, invalid references,
+length/boundaries and resource limits. Existing candidate geometry
+and page tree tests remain NOT RUN until exact SHA CI. No local
+Rust toolchain. No dependencies, lockfile or other module changes.
+BLOCKERS: compressed stream decoding, indirect Contents array,
+literal strings, resources, graphics operators, global stream
+ownership, real PDF fixtures and renderer sandbox. No merge/release.

@@ -144,19 +144,31 @@ impl<'a> DictionaryIndex<'a> {
         &self,
         reference: PdfObjectReference,
     ) -> Result<PdfDictionary, ClassicCatalogError> {
+        let (header, body) = self.object_at(reference)?;
+        if body.len() + (header.header_end - header.byte_offset) > MAX_DICTIONARY_OBJECT_BYTES {
+            return Err(ClassicCatalogError::ObjectByteLimit(reference));
+        }
+        read_indirect_dictionary(body)
+            .map_err(|error| ClassicCatalogError::Dictionary(reference, error))
+    }
+
+    pub(crate) fn object_at(
+        &self,
+        reference: PdfObjectReference,
+    ) -> Result<(ClassicObjectHeader, &'a [u8]), ClassicCatalogError> {
         let header = find_header(&self.headers, reference)?;
         // @dev-id TO-PDF-CATALOG-001
         // Sorted physical offsets avoid a full index scan per tree node.
         // The next indexed offset bounds parsing, not stream ownership.
         let next = self.offsets.partition_point(|&offset| offset <= header.byte_offset);
-        let end = self.offsets.get(next).copied().unwrap_or(self.envelope.start_xref);
+        let end = self
+            .offsets
+            .get(next)
+            .copied()
+            .unwrap_or(self.envelope.start_xref);
         if header.header_end >= end {
             return Err(ClassicCatalogError::ObjectBoundary(reference));
         }
-        if end - header.byte_offset > MAX_DICTIONARY_OBJECT_BYTES {
-            return Err(ClassicCatalogError::ObjectByteLimit(reference));
-        }
-        read_indirect_dictionary(&self.envelope.bytes[header.header_end..end])
-            .map_err(|error| ClassicCatalogError::Dictionary(reference, error))
+        Ok((*header, &self.envelope.bytes[header.header_end..end]))
     }
 }

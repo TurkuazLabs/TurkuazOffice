@@ -27,6 +27,32 @@ pub(crate) fn read_indirect_dictionary(input: &[u8]) -> Result<PdfDictionary, Di
     read_dictionary_with_end(input, true)
 }
 
+pub(crate) fn read_dictionary_prefix(
+    input: &[u8],
+) -> Result<(PdfDictionary, &[u8]), DirectValueError> {
+    let mut parser = Parser { input, nodes: 0 };
+    let PdfValue::Dictionary(dictionary) = parser.value(0)? else {
+        return Err(DirectValueError::InvalidSyntax);
+    };
+    parser.skip_space();
+    Ok((dictionary, parser.input))
+}
+
+pub(crate) fn read_indirect_integer(input: &[u8]) -> Result<i64, DirectValueError> {
+    let mut parser = Parser { input, nodes: 0 };
+    let PdfValue::Integer(value) = parser.value(0)? else {
+        return Err(DirectValueError::InvalidSyntax);
+    };
+    let (keyword, rest) = token(skip_space(parser.input));
+    if keyword != b"endobj" {
+        return Err(DirectValueError::InvalidSyntax);
+    }
+    if !skip_space(rest).is_empty() {
+        return Err(DirectValueError::TrailingData);
+    }
+    Ok(value)
+}
+
 fn read_dictionary_with_end(
     input: &[u8],
     indirect: bool,
@@ -59,7 +85,7 @@ fn boundary(byte: u8) -> bool {
     is_pdf_whitespace(byte) || b"()<>[]{}/%".contains(&byte)
 }
 
-fn skip_space(mut input: &[u8]) -> &[u8] {
+pub(crate) fn skip_space(mut input: &[u8]) -> &[u8] {
     loop {
         let count = input
             .iter()
@@ -77,7 +103,7 @@ fn skip_space(mut input: &[u8]) -> &[u8] {
     }
 }
 
-fn token(input: &[u8]) -> (&[u8], &[u8]) {
+pub(crate) fn token(input: &[u8]) -> (&[u8], &[u8]) {
     let end = input
         .iter()
         .position(|&byte| boundary(byte))

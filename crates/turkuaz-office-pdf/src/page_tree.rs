@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use crate::catalog::{ClassicCatalogError, DictionaryIndex, has_type, read_catalog_indexed};
 use crate::config::{MAX_CLASSIC_XREF_ENTRIES, MAX_PAGE_TREE_DEPTH};
 use crate::model::{
-    ClassicPageGeometry, ClassicPageLayout, ClassicPageTree, PdfDictionary, PdfEnvelope,
+    ClassicCatalog, ClassicPageGeometry, ClassicPageLayout, ClassicPageTree, PdfDictionary, PdfEnvelope,
     PdfObjectReference, PdfValue,
 };
 use crate::page_geometry::{InheritedGeometry, PageGeometryError};
@@ -59,8 +59,24 @@ fn traverse(
     geometry: bool,
 ) -> Result<ClassicPageLayout, ClassicPageTreeError> {
     let (catalog, index) = read_catalog_indexed(envelope).map_err(ClassicPageTreeError::Catalog)?;
+    traverse_indexed(&catalog, &index, geometry)
+}
+
+pub(crate) fn read_tree_indexed(
+    envelope: &PdfEnvelope,
+) -> Result<(ClassicPageTree, DictionaryIndex<'_>), ClassicPageTreeError> {
+    let (catalog, index) = read_catalog_indexed(envelope).map_err(ClassicPageTreeError::Catalog)?;
+    let layout = traverse_indexed(&catalog, &index, false)?;
+    Ok((layout.tree, index))
+}
+
+fn traverse_indexed(
+    catalog: &ClassicCatalog,
+    index: &DictionaryIndex<'_>,
+    geometry: bool,
+) -> Result<ClassicPageLayout, ClassicPageTreeError> {
     let mut traversal = Traversal {
-        index: &index,
+        index,
         seen: BTreeSet::from([catalog.catalog.object_number]),
         pages: Vec::new(),
         geometry: Vec::new(),
