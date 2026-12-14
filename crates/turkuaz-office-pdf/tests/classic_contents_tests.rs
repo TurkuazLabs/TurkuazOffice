@@ -585,7 +585,7 @@ fn rejects_lzw_invalid_parameters() {
     for parameters in [
         "<< /EarlyChange 2 >>",
         "<< /EarlyChange 1.0 >>",
-        "<< /Predictor 2 >>",
+        "<< /Predictor 3 >>",
         "4 0 R",
     ] {
         let filter = format!("/Filter /LZWDecode /DecodeParms {parameters}");
@@ -614,5 +614,100 @@ fn bounds_lzw_expansion() {
         "/Filter /LZWDecode",
         &pack_lzw(&codes),
         ContentFilterError::OutputLimit,
+    );
+}
+
+fn zlib_bytes(bytes: &[u8]) -> Vec<u8> {
+    use flate2::{Compression, write::ZlibEncoder};
+    use std::io::Write;
+
+    let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
+    encoder.write_all(bytes).unwrap();
+    encoder.finish().unwrap()
+}
+
+fn decoded_tiff(params: &str, bytes: &[u8]) -> Vec<u8> {
+    let filter = format!("/Filter /FlateDecode /DecodeParms << /Predictor 2 {params} >>");
+    let stream = encoded_stream(&filter, &zlib_bytes(bytes));
+    let pdf = fixture("/Contents 4 0 R", &[&stream]);
+    decode_classic_page_contents(&pdf, 0).unwrap().streams.remove(0).bytes
+}
+
+#[test]
+fn tiff_predictor_resets_rows_and_wraps_8_bit_samples() {
+    assert_eq!(
+        decoded_tiff("/Columns 3", &[250, 10, 2, 7, 8, 9]),
+        [250, 4, 6, 7, 15, 24]
+    );
+}
+
+#[test]
+fn tiff_predictor_tracks_interleaved_color_components() {
+    assert_eq!(
+        decoded_tiff("/Colors 3 /Columns 2", &[10, 20, 30, 5, 7, 9]),
+        [10, 20, 30, 15, 27, 39]
+    );
+}
+
+#[test]
+fn tiff_predictor_handles_packed_samples_and_padding() {
+    for (bits, input, expected) in [
+        (1, 0b1110_1011, 0b1010_1011),
+        (2, 0b01_10_11_01, 0b01_11_10_01),
+        (4, 0xfe, 0xfd),
+    ] {
+        let columns = if bits == 4 { 2 } else { 3 };
+        let params = format!("/BitsPerComponent {bits} /Columns {columns}");
+        assert_eq!(decoded_tiff(&params, &[input]), [expected]);
+    }
+}
+
+#[test]
+fn tiff_predictor_uses_16_bit_big_endian_sample_arithmetic() {
+    assert_eq!(
+        decoded_tiff("/BitsPerComponent 16 /Columns 3", &[255, 254, 0, 5, 1, 2]),
+        [255, 254, 0, 3, 1, 5]
+    );
+}
+
+#[test]
+fn tiff_predictor_applies_after_lzw() {
+    let codes = [(256, 9), (10, 9), (5, 9), (7, 9), (257, 9)];
+    let filter = "/Filter /LZWDecode /DecodeParms << /Predictor 2 /Columns 3 /EarlyChange 0 >>";
+    assert_eq!(decoded_lzw(filter, &codes), [10, 15, 22]);
+}
+
+#[test]
+fn tiff_predictor_rejects_invalid_parameters_and_partial_rows() {
+    let payload = zlib_bytes(&[1, 2]);
+    for params in [
+        "/Columns 0",
+        "/Colors -1",
+        "/BitsPerComponent 3",
+        "/Columns 9223372036854775807 /Colors 9223372036854775807",
+        "/Columns 1048577",
+        "/Unknown 1",
+    ] {
+        let filter = format!("/Filter /FlateDecode /DecodeParms << /Predictor 2 {params} >>");
+        assert_filter_error(&filter, &payload, ContentFilterError::UnsupportedParameters);
+    }
+    assert_filter_error(
+        "/Filter /FlateDecode /DecodeParms << /Predictor 2 /Columns 3 >>",
+        &payload,
+        ContentFilterError::InvalidData,
+    );
+}
+
+#[test]
+fn predictor_one_preserves_bytes() {
+    let payload = zlib_bytes(b"q Q");
+    let stream = encoded_stream(
+        "/Filter /FlateDecode /DecodeParms << /Predictor 1 >>",
+        &payload,
+    );
+    let pdf = fixture("/Contents 4 0 R", &[&stream]);
+    assert_eq!(
+        decode_classic_page_contents(&pdf, 0).unwrap().streams[0].bytes,
+        b"q Q"
     );
 }

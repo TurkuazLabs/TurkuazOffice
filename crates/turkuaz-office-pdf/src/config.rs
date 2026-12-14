@@ -49,3 +49,6 @@ pub const MAX_CONTENT_DECODE_WORK_BYTES: usize = 64 * 1024 * 1024;
 
 /// Fixed scratch buffer for incremental zlib decoding.
 pub(crate) const FLATE_OUTPUT_CHUNK_BYTES: usize = 8 * 1024;
+
+/// Strict maximum decoded predictor row size.
+pub(crate) const MAX_PREDICTOR_ROW_BYTES: usize = 1024 * 1024;

@@ -15,6 +15,7 @@ mod model;
 mod object_header;
 mod page_geometry;
 mod page_tree;
+mod predictor;
 mod service;
 mod trailer;
 mod xref;

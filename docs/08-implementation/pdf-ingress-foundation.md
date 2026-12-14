@@ -367,3 +367,21 @@ classic_contents_tests.rs. Replaced both temporary vectors with array
 repeat, without weakening lints or changing test inputs. Also aligned
 new LZW imports/test formatting by inspection; exact fmt and clippy
 on the new SHA are not yet verified. No changes outside PDF scope.
+
+## P-PDF.16 - TIFF horizontal predictor
+
+GOAL: implement Predictor 2 after Flate/LZW decompression, plus
+explicit Predictor 1 identity. DecodeParms validates Colors,
+BitsPerComponent, Columns and Predictor (plus LZW EarlyChange).
+Support 1, 2, 4, 8 and 16-bit samples, component-stride horizontal
+addition modulo sample width, independent rows and big-endian
+16-bit samples. Preserve unused packed-row padding. Checked
+dimensions, strict 1 MiB row limit, reject partial rows and unknown
+parameters. In-place reconstruction with precharged sample work
+against the existing aggregate budget. No new dependencies.
+PNG predictors 10-15 remain unsupported.
+ACCEPTANCE: seven synthetic public tests for row reset, wrapping,
+interleaved components, packed samples, 16-bit samples, LZW
+integration, invalid parameters/partial rows and identity.
+Prior 5708cb4 CI in progress; candidate not locally compiled,
+formatted or tested. No merge or release.

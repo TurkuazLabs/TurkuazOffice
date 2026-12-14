@@ -1,7 +1,7 @@
 // Dosya Yolu: REPO_ROOT/crates/turkuaz-office-pdf/src/content_filter.rs
 // Amac: PDF sayfa akislari icin sinirli temel filtre cozumleme
 // Modul - FileType: Service - Rust
-// Version: 0.3.0
+// Version: 0.4.0
 // Aciklama: ASCIIHex, ASCII85, RunLength, Flate, LZW; bounded ordered filter stages
 // Bagimli Oldugu Katman: Service -> Model -> Config
 
@@ -19,6 +19,7 @@ use crate::model::{
     ClassicDecodedPage, ClassicDecodedStream, PdfDictionary, PdfEnvelope, PdfObjectReference,
     PdfValue,
 };
+use crate::predictor::{Predictor, PredictorParameters};
 use crate::service::is_pdf_whitespace;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,8 +47,8 @@ enum Filter {
     Hex,
     Ascii85,
     RunLength,
-    Flate,
-    Lzw { early_change: u16 },
+    Flate(Predictor),
+    Lzw { early_change: u16, predictor: Predictor },
 }
 
 impl Filter {
@@ -56,8 +57,11 @@ impl Filter {
             b"ASCIIHexDecode" => Ok(Self::Hex),
             b"ASCII85Decode" => Ok(Self::Ascii85),
             b"RunLengthDecode" => Ok(Self::RunLength),
-            b"FlateDecode" => Ok(Self::Flate),
-            b"LZWDecode" => Ok(Self::Lzw { early_change: 1 }),
+            b"FlateDecode" => Ok(Self::Flate(Predictor::None)),
+            b"LZWDecode" => Ok(Self::Lzw {
+                early_change: 1,
+                predictor: Predictor::None,
+            }),
             _ => Err(ContentFilterError::UnsupportedFilter),
         }
     }
@@ -110,18 +114,34 @@ fn with_parameters(filter: Filter, value: &PdfValue) -> Result<Filter, ContentFi
     if matches!(value, PdfValue::Null) {
         return Ok(filter);
     }
-    let (Filter::Lzw { .. }, PdfValue::Dictionary(parameters)) = (filter, value) else {
+    let PdfValue::Dictionary(parameters) = value else {
         return Err(ContentFilterError::UnsupportedParameters);
     };
+    if !matches!(filter, Filter::Flate(_) | Filter::Lzw { .. }) {
+        return Err(ContentFilterError::UnsupportedParameters);
+    }
     let mut early_change = 1;
+    let mut predictor = PredictorParameters::default();
     for (key, value) in parameters {
         match (key.as_slice(), value) {
-            (b"EarlyChange", PdfValue::Integer(0)) => early_change = 0,
-            (b"EarlyChange", PdfValue::Integer(1)) => early_change = 1,
-            _ => return Err(ContentFilterError::UnsupportedParameters),
+            (b"EarlyChange", PdfValue::Integer(value @ (0 | 1)))
+                if matches!(filter, Filter::Lzw { .. }) =>
+            {
+                early_change = u16::try_from(*value)
+                    .map_err(|_| ContentFilterError::UnsupportedParameters)?;
+            }
+            _ => predictor.set(key, value)?,
         }
     }
-    Ok(Filter::Lzw { early_change })
+    let predictor = predictor.resolve()?;
+    match filter {
+        Filter::Flate(_) => Ok(Filter::Flate(predictor)),
+        Filter::Lzw { .. } => Ok(Filter::Lzw {
+            early_change,
+            predictor,
+        }),
+        _ => Err(ContentFilterError::UnsupportedParameters),
+    }
 }
 
 struct Budget {
@@ -316,12 +336,18 @@ fn decode_stage(
         Filter::Hex => hex(input, &mut output)?,
         Filter::Ascii85 => ascii85(input, &mut output)?,
         Filter::RunLength => run_length(input, &mut output)?,
-        Filter::Flate => flate(input, &mut output)?,
-        Filter::Lzw { early_change } => {
+        Filter::Flate(_) => flate(input, &mut output)?,
+        Filter::Lzw { early_change, .. } => {
             decode_lzw(input, early_change, |bytes| output.append(bytes))?;
         }
     }
-    Ok(output.bytes)
+    let predictor = match filter {
+        Filter::Flate(predictor) | Filter::Lzw { predictor, .. } => predictor,
+        _ => Predictor::None,
+    };
+    let mut bytes = output.bytes;
+    predictor.apply(&mut bytes, |work| budget.charge(work))?;
+    Ok(bytes)
 }
 
 /// Decodes supported filters in listed order for the selected classic page.
