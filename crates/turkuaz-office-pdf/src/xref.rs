@@ -1,11 +1,13 @@
 // Dosya Yolu: REPO_ROOT/crates/turkuaz-office-pdf/src/xref.rs
 // Amac: Final klasik PDF xref section kayitlarini sinirli olarak okur
 // Modul - FileType: Service - Rust
-// Version: 0.1.0
+// Version: 0.1.1
 // Aciklama: Fixed-width kayitlar, sparse ID, checked offset ve strict reject
 // Bagimli Oldugu Katman: Service -> Model -> Config
 
-use crate::config::{MAX_CLASSIC_XREF_ENTRIES, MAX_XREF_CONTROL_LINE_BYTES, PDF_HEADER, XREF_ENTRY_BYTES};
+use crate::config::{
+    MAX_CLASSIC_XREF_ENTRIES, MAX_XREF_CONTROL_LINE_BYTES, PDF_HEADER, XREF_ENTRY_BYTES,
+};
 use crate::model::{ClassicXrefEntry, ClassicXrefEntryKind, ClassicXrefTable, PdfEnvelope};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,7 +47,8 @@ pub fn read_classic_xref(envelope: &PdfEnvelope) -> Result<ClassicXrefTable, Cla
         }
         let line = take_line(&mut input).ok_or(ClassicXrefError::InvalidSubsection)?;
         let (first, count) = parse_subsection(line)?;
-        let count_usize = usize::try_from(count).map_err(|_| ClassicXrefError::EntryLimitExceeded)?;
+        let count_usize =
+            usize::try_from(count).map_err(|_| ClassicXrefError::EntryLimitExceeded)?;
         if count_usize > MAX_CLASSIC_XREF_ENTRIES - entries.len() {
             return Err(ClassicXrefError::EntryLimitExceeded);
         }
@@ -128,8 +131,8 @@ fn parse_entry(
         .ok_or(ClassicXrefError::InvalidEntry)?;
     let kind = match record[17] {
         b'n' => {
-            let byte_offset = usize::try_from(number)
-                .map_err(|_| ClassicXrefError::InvalidObjectOffset)?;
+            let byte_offset =
+                usize::try_from(number).map_err(|_| ClassicXrefError::InvalidObjectOffset)?;
             if object_number == 0
                 || byte_offset < PDF_HEADER.len() + 4
                 || byte_offset >= section_offset

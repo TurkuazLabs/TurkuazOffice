@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/08-implementation/pdf-ingress-foundation.md
 Amac: Bagimsiz PDF modulunun ilk girdi kontratini kaydeder
 Modul - FileType: Documentation - Markdown
-Version: 0.2.0
+Version: 0.2.1
 Aciklama: Bounded reader ve strict envelope preflight; parser/renderer kabul siniri
 Bagimli Oldugu Katman: Documentation -> Service -> Model
 -->
@@ -70,3 +70,14 @@ https://pdf-issues.pdfa.org/32000-2-2020/clause07.html
 stream, count overflow, entry budget, malformed records, offset range,
 overlap ve trailer prefix. Yeni testler CI bekliyor. Yeni dependency,
 workspace/lock degisikligi, IPC, UI, Writer veya diger modul degisikligi yok.
+
+## P-PDF.03 - Classic xref compiler-backed acceptance
+
+14 Aralik 2026, 9415d70: Linux Rust job 151661353491 ve Windows
+Rust job 151661353748, classic_xref_tests 10/10 ve envelope_tests
+8/8 PASS. Preview 49291929903 ve audit 49291930189 PASS.
+Workspace 49291929879 FAIL: Rust quality job 151661353456 Format
+adiminda sekiz rustfmt diff'i; check/clippy bu job'da calismadi.
+Iki dosyaya CI'nin sekiz exact format hunk'i uygulandi. Davranis,
+test sayisi, dependency, public API ve diger modul degismedi.
+Yeni exact SHA quality CI bekleniyor; local Rust toolchain mevcut degil.

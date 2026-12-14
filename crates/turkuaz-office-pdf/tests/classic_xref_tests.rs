@@ -1,7 +1,7 @@
 // Dosya Yolu: REPO_ROOT/crates/turkuaz-office-pdf/tests/classic_xref_tests.rs
 // Amac: Final klasik xref section icin public API ve negatif testler
 // Modul - FileType: Test - Rust
-// Version: 0.1.0
+// Version: 0.1.1
 // Aciklama: Fixed width, sparse IDs, offsets, limits ve unsupported format
 // Bagimli Oldugu Katman: Service -> Model
 
@@ -16,9 +16,7 @@ fn fixture(section: &str) -> Vec<u8> {
     format!("{BODY}{section}\nstartxref\n{}\n%%EOF\n", BODY.len()).into_bytes()
 }
 
-fn section_result(
-    section: &str,
-) -> Result<turkuaz_office_pdf::ClassicXrefTable, ClassicXrefError> {
+fn section_result(section: &str) -> Result<turkuaz_office_pdf::ClassicXrefTable, ClassicXrefError> {
     let bytes = fixture(section);
     read_classic_xref(&read_pdf_envelope(bytes.as_slice()).unwrap())
 }
@@ -57,9 +55,8 @@ fn reads_classic_table_with_real_object_offsets() {
 #[test]
 fn accepts_fixed_width_records_with_supported_line_endings() {
     for (eol, padding) in [("\r\n", ""), ("\n", " "), ("\r", " ")] {
-        let section = format!(
-            "xref{eol}0 1{eol}0000000000 65535 f{padding}{eol}trailer{eol}<< /Size 1 >>"
-        );
+        let section =
+            format!("xref{eol}0 1{eol}0000000000 65535 f{padding}{eol}trailer{eol}<< /Size 1 >>");
         assert_eq!(section_result(&section).unwrap().entries().len(), 1);
     }
 }
@@ -124,9 +121,7 @@ fn rejects_invalid_record_width_flags_and_generation() {
 fn rejects_out_of_body_and_reserved_object_offsets() {
     for offset in [0, 8, BODY.len(), BODY.len() + 1] {
         assert_eq!(
-            section_result(&format!(
-                "xref\n1 1\n{offset:010} 00000 n \ntrailer<<>>"
-            )),
+            section_result(&format!("xref\n1 1\n{offset:010} 00000 n \ntrailer<<>>")),
             Err(ClassicXrefError::InvalidObjectOffset)
         );
     }
@@ -139,9 +134,7 @@ fn rejects_out_of_body_and_reserved_object_offsets() {
 #[test]
 fn rejects_overlapping_subsections() {
     assert_eq!(
-        section_result(
-            "xref\n1 1\n0000000009 00000 n \n1 1\n0000000009 00001 n \ntrailer<<>>"
-        ),
+        section_result("xref\n1 1\n0000000009 00000 n \n1 1\n0000000009 00001 n \ntrailer<<>>"),
         Err(ClassicXrefError::DuplicateObject)
     );
 }
@@ -150,9 +143,7 @@ fn rejects_overlapping_subsections() {
 fn rejects_missing_or_fake_trailer_prefix() {
     for trailer in ["trailer", "trailers<<>>", "trailer[1]", "trailer <"] {
         assert_eq!(
-            section_result(&format!(
-                "xref\n0 1\n0000000000 65535 f \n{trailer}"
-            )),
+            section_result(&format!("xref\n0 1\n0000000000 65535 f \n{trailer}")),
             Err(ClassicXrefError::InvalidTrailerPrefix)
         );
     }
