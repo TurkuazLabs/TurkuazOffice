@@ -581,3 +581,19 @@ closed fill+stroke, anisotropic CTM and unsupported modes.
 Prior 5cbc36c Windows and Linux 137 tests each PASS; format correction
 and P-PDF.23/24 activated at 3638ba7. Their CI is pending.
 New candidate Rust compile/fmt/clippy/tests NOT RUN. No merge/release.
+
+## P-PDF.25B - Round linear stroke caps and joins
+
+GOAL: support line cap 1 and line join 1 using consistently wound
+user-space disk polygons unioned with the existing segment strips.
+Bound transformed approximation error by the CTM Frobenius norm and
+viewport scale; 0.25 pixel sagitta target, maximum 4096 sides per
+disk, existing edge/work limits. Project each outline vertex once
+and reuse the NonZero scanline fill. No new dependencies.
+
+ACCEPTANCE: four additional tests for round caps versus square
+corners, round versus bevel joins, anisotropic CTM and subdivision
+limit. Keep hairline, dashed and curved stroke rejection; those
+require separate geometry work. P-PDF.23/24 CI was pending at
+candidate creation. P-PDF.25A/B local Rust compile/fmt/clippy/tests
+NOT RUN. No merge/release.

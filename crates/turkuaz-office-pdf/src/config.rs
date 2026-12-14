@@ -87,3 +87,6 @@ pub const MAX_RASTER_WORK: u64 = 64 * 1024 * 1024;
 pub(crate) const CURVE_FLATNESS_PIXELS: f64 = 0.25;
 pub const MAX_CURVE_SUBDIVISION_DEPTH: u8 = 18;
 pub const MAX_RASTER_EDGES: usize = 200_000;
+
+/// Maximum polygon sides for one round cap or join.
+pub(crate) const MAX_ROUND_STROKE_SEGMENTS: u32 = 4096;

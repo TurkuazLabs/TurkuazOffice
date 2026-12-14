@@ -1,23 +1,35 @@
 // Dosya Yolu: REPO_ROOT/crates/turkuaz-office-pdf/src/stroke.rs
 // Amac: Duz cizgi konturlarini doldurulabilir kontur parcalarina donusturur
 // Modul - FileType: Service - Rust
-// Version: 0.1.0
-// Aciklama: Solid linear strokes; butt/square caps and miter/bevel joins
+// Version: 0.2.0
+// Aciklama: Solid linear strokes; bounded round, square and bevel/miter outlines
 // Bagimli Oldugu Katman: Service -> Model
 
+use std::f64::consts::{PI, TAU};
+
+use crate::config::{CURVE_FLATNESS_PIXELS, MAX_ROUND_STROKE_SEGMENTS};
 use crate::model::{ClassicPathPaint, PdfPathSegment, PdfPoint};
 use crate::raster::RasterError;
 
 fn add(a: PdfPoint, b: PdfPoint) -> PdfPoint {
-    PdfPoint { x: a.x + b.x, y: a.y + b.y }
+    PdfPoint {
+        x: a.x + b.x,
+        y: a.y + b.y,
+    }
 }
 
 fn sub(a: PdfPoint, b: PdfPoint) -> PdfPoint {
-    PdfPoint { x: a.x - b.x, y: a.y - b.y }
+    PdfPoint {
+        x: a.x - b.x,
+        y: a.y - b.y,
+    }
 }
 
 fn scale(a: PdfPoint, factor: f64) -> PdfPoint {
-    PdfPoint { x: a.x * factor, y: a.y * factor }
+    PdfPoint {
+        x: a.x * factor,
+        y: a.y * factor,
+    }
 }
 
 fn direction(a: PdfPoint, b: PdfPoint) -> Result<PdfPoint, RasterError> {
@@ -26,11 +38,17 @@ fn direction(a: PdfPoint, b: PdfPoint) -> Result<PdfPoint, RasterError> {
     if length == 0.0 || !length.is_finite() {
         return Err(RasterError::UnsupportedStroke);
     }
-    Ok(PdfPoint { x: delta.x / length, y: delta.y / length })
+    Ok(PdfPoint {
+        x: delta.x / length,
+        y: delta.y / length,
+    })
 }
 
 fn normal(t: PdfPoint, radius: f64) -> PdfPoint {
-    PdfPoint { x: -t.y * radius, y: t.x * radius }
+    PdfPoint {
+        x: -t.y * radius,
+        y: t.x * radius,
+    }
 }
 
 // @dev-id TO-PDF-STROKE-001
@@ -42,7 +60,7 @@ fn join(
     outgoing: PdfPoint,
     radius: f64,
     miter_limit: Option<f64>,
-    emit: &mut impl FnMut([PdfPoint; 4]) -> Result<(), RasterError>,
+    emit: &mut impl FnMut(&[PdfPoint]) -> Result<(), RasterError>,
 ) -> Result<(), RasterError> {
     let cross = incoming.x * outgoing.y - incoming.y * outgoing.x;
     if cross == 0.0 {
@@ -69,14 +87,53 @@ fn join(
     if cross < 0.0 {
         polygon.reverse();
     }
-    emit(polygon)
+    emit(&polygon)
+}
+
+// @dev-id TO-PDF-STROKE-002
+// A round cap/join is the union of the segment strips and a disk.
+// Approximate the disk in user space, using a conservative device-space
+// radius bound. For n sides, sagitta <= radius * (PI / n)^2 / 2.
+fn round_disk(
+    center: PdfPoint,
+    radius: f64,
+    device_scale: f64,
+    emit: &mut impl FnMut(&[PdfPoint]) -> Result<(), RasterError>,
+) -> Result<(), RasterError> {
+    let device_radius = radius * device_scale;
+    let mut count = 8u32;
+    loop {
+        let half_angle = PI / f64::from(count);
+        if device_radius * half_angle * half_angle / 2.0 <= CURVE_FLATNESS_PIXELS {
+            break;
+        }
+        if count >= MAX_ROUND_STROKE_SEGMENTS {
+            return Err(RasterError::RoundSubdivisionLimit);
+        }
+        count *= 2;
+    }
+    let capacity = usize::try_from(count).map_err(|_| RasterError::AllocationLimit)?;
+    let mut polygon = Vec::new();
+    polygon
+        .try_reserve_exact(capacity)
+        .map_err(|_| RasterError::AllocationFailed)?;
+    for index in 0..count {
+        let angle = TAU * f64::from(index) / f64::from(count);
+        let (sin, cos) = angle.sin_cos();
+        polygon.push(PdfPoint {
+            x: center.x + radius * cos,
+            y: center.y + radius * sin,
+        });
+    }
+    emit(&polygon)
 }
 
 fn subpath(
     points: &mut Vec<PdfPoint>,
     closed: bool,
     paint: &ClassicPathPaint,
-    emit: &mut impl FnMut([PdfPoint; 4]) -> Result<(), RasterError>,
+    device_scale: f64,
+    emit: &mut impl FnMut(&[PdfPoint]) -> Result<(), RasterError>,
 ) -> Result<(), RasterError> {
     if closed && points.len() > 1 && points.first() == points.last() {
         points.pop();
@@ -106,7 +163,11 @@ fn subpath(
             }
         }
         let n = normal(tangent, radius);
-        emit([sub(a, n), sub(b, n), add(b, n), add(a, n)])?;
+        emit(&[sub(a, n), sub(b, n), add(b, n), add(a, n)])?;
+    }
+    if !closed && paint.state.line_cap == 1 {
+        round_disk(points[0], radius, device_scale, emit)?;
+        round_disk(points[points.len() - 1], radius, device_scale, emit)?;
     }
     let miter_limit = (paint.state.line_join == 0).then_some(paint.state.miter_limit);
     for index in 0..count {
@@ -114,6 +175,10 @@ fn subpath(
             continue;
         }
         let previous = (index + count - 1) % count;
+        if paint.state.line_join == 1 {
+            round_disk(points[index], radius, device_scale, emit)?;
+            continue;
+        }
         join(
             points[index],
             directions[previous],
@@ -131,12 +196,13 @@ fn subpath(
 /// line styles. The caller charges vertices and projects them before fill.
 pub(crate) fn stroke_polygons(
     paint: &ClassicPathPaint,
-    mut emit: impl FnMut([PdfPoint; 4]) -> Result<(), RasterError>,
+    device_scale: f64,
+    mut emit: impl FnMut(&[PdfPoint]) -> Result<(), RasterError>,
 ) -> Result<(), RasterError> {
     if paint.state.line_width <= 0.0
         || !paint.state.dash_pattern.is_empty()
-        || !matches!(paint.state.line_cap, 0 | 2)
-        || !matches!(paint.state.line_join, 0 | 2)
+        || !matches!(paint.state.line_cap, 0..=2)
+        || !matches!(paint.state.line_join, 0..=2)
     {
         return Err(RasterError::UnsupportedStroke);
     }
@@ -144,7 +210,7 @@ pub(crate) fn stroke_polygons(
     for segment in &paint.segments {
         match *segment {
             PdfPathSegment::Move(point) => {
-                subpath(&mut points, false, paint, &mut emit)?;
+                subpath(&mut points, false, paint, device_scale, &mut emit)?;
                 points.push(point);
             }
             PdfPathSegment::Line(point) => {
@@ -156,9 +222,9 @@ pub(crate) fn stroke_polygons(
                 }
                 points.push(point);
             }
-            PdfPathSegment::Close => subpath(&mut points, true, paint, &mut emit)?,
+            PdfPathSegment::Close => subpath(&mut points, true, paint, device_scale, &mut emit)?,
             PdfPathSegment::Cubic { .. } => return Err(RasterError::UnsupportedCurve),
         }
     }
-    subpath(&mut points, false, paint, &mut emit)
+    subpath(&mut points, false, paint, device_scale, &mut emit)
 }

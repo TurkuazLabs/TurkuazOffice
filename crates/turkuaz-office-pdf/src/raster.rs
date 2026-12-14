@@ -25,6 +25,7 @@ pub enum RasterError {
     WorkLimit,
     UnsupportedPaintMode,
     UnsupportedStroke,
+    RoundSubdivisionLimit,
     UnsupportedCurve,
     CurveSubdivisionLimit,
     EdgeLimit,
@@ -332,18 +333,23 @@ fn render_paint(
     if matches!(paint.mode, PdfPaintMode::Stroke | PdfPaintMode::FillStroke(_)) {
         let color = device_color_to_rgb8(paint.state.stroke).map_err(RasterError::Color)?;
         let mut edges = Vec::new();
-        stroke_polygons(paint, |polygon| {
-            work.charge(4)?;
-            let mut projected = polygon;
-            for point in &mut projected {
-                *point = viewport
-                    .project_user_point(paint.state.matrix, *point)
-                    .map_err(RasterError::Projection)?;
+        let device_scale = viewport.linear_scale_bound(paint.state.matrix);
+        stroke_polygons(paint, device_scale, |polygon| {
+            work.charge(u64::try_from(polygon.len()).map_err(|_| RasterError::WorkLimit)?)?;
+            let project = |point| {
+                viewport
+                    .project_user_point(paint.state.matrix, point)
+                    .map_err(RasterError::Projection)
+            };
+            let (first, rest) = polygon.split_first().ok_or(RasterError::InvalidPath)?;
+            let first = project(*first)?;
+            let mut previous = first;
+            for point in rest {
+                let next = project(*point)?;
+                edge(&mut edges, previous, next)?;
+                previous = next;
             }
-            for index in 0..projected.len() {
-                edge(&mut edges, projected[index], projected[(index + 1) % projected.len()])?;
-            }
-            Ok(())
+            edge(&mut edges, previous, first)
         })?;
         fill_edges(page, viewport, &edges, PdfFillRule::NonZero, color, work)?;
     }
@@ -366,8 +372,8 @@ pub fn rasterize_classic_fill_page(
     rasterize(envelope, page_index, dpi, zoom, false)
 }
 
-/// Rasterizes path fills and solid straight-line strokes with butt/square
-/// caps and miter/bevel joins. Unsupported styles fail without returning
+/// Rasterizes path fills and solid straight-line strokes with butt/round/square
+/// caps and miter/round/bevel joins. Unsupported styles fail without returning
 /// a partial page. Uses the same raster pipeline as the fill-only API.
 ///
 /// # Errors

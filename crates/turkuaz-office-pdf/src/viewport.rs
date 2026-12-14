@@ -129,6 +129,13 @@ impl PdfViewport {
         (self.width, self.height)
     }
 
+    // Frobenius norm bounds the largest singular value of the linear CTM.
+    // Rotation/reflection of the viewport does not change this bound.
+    pub(crate) fn linear_scale_bound(&self, matrix: PdfAffineMatrix) -> f64 {
+        let [a, b, c, d, _, _] = matrix.0;
+        self.scale * a.hypot(b).hypot(c.hypot(d))
+    }
+
     pub(crate) fn continuous_dimensions(&self) -> (f64, f64) {
         let (width, height) = if matches!(self.rotation, 90 | 270) {
             (self.crop.height(), self.crop.width())
