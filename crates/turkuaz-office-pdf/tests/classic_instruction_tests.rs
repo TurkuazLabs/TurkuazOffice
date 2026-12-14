@@ -469,11 +469,7 @@ fn vector_path_bounds_aggregate_segments_and_paint_snapshots() {
 }
 
 fn raster_rgb(red: u8, green: u8, blue: u8) -> turkuaz_office_pdf::PdfRgb8 {
-    turkuaz_office_pdf::PdfRgb8 {
-        red,
-        green,
-        blue,
-    }
+    turkuaz_office_pdf::PdfRgb8 { red, green, blue }
 }
 
 #[test]
@@ -641,7 +637,7 @@ fn raster_cubic_rejects_excessive_subdivision() {
     use turkuaz_office_pdf::{ClassicRasterError, RasterError, rasterize_classic_fill_page};
 
     let pdf = fixture_with_geometry(
-        &[b"0 0 m 0 1000000000 1000000000 1000000000 1000000000 0 c f"],
+        &[b"0 0 m 0 750000000 750000000 750000000 750000000 0 c f"],
         "/MediaBox [0 0 1 1]",
     );
     assert!(matches!(

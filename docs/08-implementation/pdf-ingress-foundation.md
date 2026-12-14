@@ -553,3 +553,13 @@ UnsupportedCurve variant for compatibility. Apply exact color-test
 rustfmt correction from 5cbc36c CI job 152001141966. That run's
 platform tests were pending when this candidate was prepared.
 Local compile/fmt/clippy/tests NOT RUN. No merge/release.
+
+P-PDF.24 review follow-up: the original excessive-subdivision test
+at 1200 DPI and 64x zoom exceeded the projected-coordinate limit
+before reaching subdivision. Reduce its control/end coordinates to
+750000000 (projected 8e11), keeping the stress case within the
+projection contract. An independent JavaScript numerical check
+confirmed the curved-cap and loop pixel expectations and that the
+adjusted stress curve exceeds depth 18. This is not a Rust test run.
+Windows tests on 5cbc36c: 137 PASS, including all six color tests.
+New candidate compile/fmt/clippy/tests still unverified.
