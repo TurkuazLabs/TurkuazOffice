@@ -81,11 +81,7 @@ impl PdfViewport {
     ///
     /// # Errors
     /// Rejects invalid crop, rotation, UserUnit, DPI, zoom or size limits.
-    pub fn new(
-        geometry: &ClassicPageGeometry,
-        dpi: f64,
-        zoom: f64,
-    ) -> Result<Self, ViewportError> {
+    pub fn new(geometry: &ClassicPageGeometry, dpi: f64, zoom: f64) -> Result<Self, ViewportError> {
         if !(MIN_VIEWPORT_DPI..=MAX_VIEWPORT_DPI).contains(&dpi) {
             return Err(ViewportError::InvalidDpi);
         }

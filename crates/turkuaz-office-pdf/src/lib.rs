@@ -6,6 +6,7 @@
 // Bagimli Oldugu Katman: Service -> Model
 
 mod catalog;
+mod color;
 mod config;
 mod content_filter;
 mod content_instruction;
@@ -25,6 +26,7 @@ mod viewport;
 mod xref;
 
 pub use catalog::{ClassicCatalogError, read_classic_catalog};
+pub use color::{ColorConversionError, PdfRgb8, device_color_to_rgb8};
 pub use config::{
     MAX_CLASSIC_XREF_ENTRIES, MAX_CONTENT_DECODE_WORK_BYTES, MAX_CONTENT_FILTERS,
     MAX_CONTENT_INSTRUCTIONS, MAX_CONTENT_OPERAND_BYTES, MAX_CONTENT_OPERAND_NODES,

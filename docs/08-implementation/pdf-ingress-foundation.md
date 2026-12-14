@@ -498,3 +498,21 @@ invalid settings and size/coordinate limits. Prior exact SHA
 and reachability audit 49382089372 all PASS (125 PDF tests on
 Windows/Linux). New local Rust compile/fmt/clippy/tests NOT RUN.
 No dependency changes, merge or release.
+
+## P-PDF.22 - Unmanaged device color preview
+
+GOAL: convert existing PdfDeviceColor values to deterministic RGB8
+preview bytes. DeviceGray replicates its channel, DeviceRGB retains
+channel order, DeviceCMYK uses the explicit approximate formula
+(1 - component) * (1 - black). Round to nearest byte with ties upward.
+Reject invalid public components including NaN/infinity, keep original
+device colors and existing interpreter clipping unchanged. No ICC
+profile, output intent, calibrated color, spot color, transparency,
+gamma transform or print-accurate color claim. No new dependencies.
+
+ACCEPTANCE: six public API tests for gray, RGB order and rounding,
+CMYK primaries and mixed values, all invalid component positions,
+and all 256 RGB byte round trips. Also apply the two exact rustfmt
+hunks from workspace CI 49386114833, job 151997503601 on 9e5e018.
+That commit's Linux tests passed; Windows was pending at review.
+New local Rust compile/fmt/clippy/tests NOT RUN. No merge/release.

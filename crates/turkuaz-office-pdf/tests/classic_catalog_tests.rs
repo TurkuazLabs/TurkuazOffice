@@ -532,7 +532,9 @@ fn viewport_projects_paint_matrix_before_page_rotation() {
     let viewport = read_classic_page_viewport(&pdf, 0, 72.0, 1.0).unwrap();
     let matrix = PdfAffineMatrix([2.0, 0.0, 0.0, 3.0, 4.0, 5.0]);
     assert_eq!(
-        viewport.project_user_point(matrix, viewport_point(2.0, 3.0)).unwrap(),
+        viewport
+            .project_user_point(matrix, viewport_point(2.0, 3.0))
+            .unwrap(),
         viewport_point(14.0, 8.0)
     );
 }
