@@ -1,7 +1,7 @@
 // Dosya Yolu: REPO_ROOT/crates/turkuaz-office-pdf/src/xref.rs
 // Amac: Final klasik PDF xref section kayitlarini sinirli olarak okur
 // Modul - FileType: Service - Rust
-// Version: 0.1.1
+// Version: 0.1.2
 // Aciklama: Fixed-width kayitlar, sparse ID, checked offset ve strict reject
 // Bagimli Oldugu Katman: Service -> Model -> Config
 
@@ -87,7 +87,7 @@ fn take_line<'a>(input: &mut &'a [u8]) -> Option<&'a [u8]> {
     Some(&bytes[..end])
 }
 
-fn decimal(bytes: &[u8]) -> Option<u64> {
+pub(crate) fn decimal(bytes: &[u8]) -> Option<u64> {
     if bytes.is_empty() {
         return None;
     }

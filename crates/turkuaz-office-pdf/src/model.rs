@@ -1,7 +1,7 @@
 // Dosya Yolu: REPO_ROOT/crates/turkuaz-office-pdf/src/model.rs
 // Amac: PDF preflight read modelini tanimlar
 // Modul - FileType: Model - Rust
-// Version: 0.2.0
+// Version: 0.3.0
 // Aciklama: Immutable bytes ve syntax envelope metadata
 // Bagimli Oldugu Katman: Model
 
@@ -70,4 +70,14 @@ impl ClassicXrefTable {
     pub fn trailer_offset(&self) -> usize {
         self.trailer_offset
     }
+}
+
+/// A matched indirect object header, not a parsed object or trusted body range.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ClassicObjectHeader {
+    pub object_number: u32,
+    pub generation: u16,
+    pub byte_offset: usize,
+    /// First byte after the obj keyword; may be whitespace or a delimiter.
+    pub header_end: usize,
 }

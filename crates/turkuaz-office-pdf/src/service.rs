@@ -1,7 +1,7 @@
 // Dosya Yolu: REPO_ROOT/crates/turkuaz-office-pdf/src/service.rs
 // Amac: Sinirli PDF girdisini salt okunur preflight eder
 // Modul - FileType: Service - Rust
-// Version: 0.2.0
+// Version: 0.2.1
 // Aciklama: Read cap, header, trailer ve offset validation; object parsing yapmaz
 // Bagimli Oldugu Katman: Service -> Model -> Config
 
@@ -49,7 +49,7 @@ fn is_eol(byte: u8) -> bool {
     matches!(byte, b'\r' | b'\n')
 }
 
-fn is_pdf_whitespace(byte: u8) -> bool {
+pub(crate) fn is_pdf_whitespace(byte: u8) -> bool {
     matches!(byte, 0 | b'\t' | b'\n' | 12 | b'\r' | b' ')
 }
 

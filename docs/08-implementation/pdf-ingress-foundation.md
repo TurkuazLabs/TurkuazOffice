@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/08-implementation/pdf-ingress-foundation.md
 Amac: Bagimsiz PDF modulunun ilk girdi kontratini kaydeder
 Modul - FileType: Documentation - Markdown
-Version: 0.2.1
+Version: 0.3.0
 Aciklama: Bounded reader ve strict envelope preflight; parser/renderer kabul siniri
 Bagimli Oldugu Katman: Documentation -> Service -> Model
 -->
@@ -81,3 +81,29 @@ adiminda sekiz rustfmt diff'i; check/clippy bu job'da calismadi.
 Iki dosyaya CI'nin sekiz exact format hunk'i uygulandi. Davranis,
 test sayisi, dependency, public API ve diger modul degismedi.
 Yeni exact SHA quality CI bekleniyor; local Rust toolchain mevcut degil.
+
+## P-PDF.04 - Indirect object header inspection
+
+P-PDF.03 exact SHA 600460b: workspace 49295506913, preview
+49295506851, audit 49295506925 all PASS. Windows job 151673708494
+and Linux job 151673708707 each confirm 18/18 PDF tests; Rust quality
+151673709048 passed.
+
+New read_classic_object_headers(&PdfEnvelope) uses the existing
+read_classic_xref entry point on the same immutable envelope. Only
+in-use records are inspected. Each prefix is limited to 128 bytes
+and cannot cross the final xref boundary. Exact unsigned object ID,
+generation and obj token boundary are required; mismatches fail with
+typed errors. The result contains locations and header ends sorted
+by object number, not a parsed body or trusted object range.
+
+Eight public API tests cover a synthetic one-page catalog/page-tree/
+page/content-stream fixture, generation/whitespace, free records,
+identity mismatches, malformed tokens and offsets, prefix budget,
+aliases, and propagated xref errors. The one-page fixture is not
+rendered and does not prove page-tree parsing. Comments between header
+tokens are outside this strict initial profile. Previous xref sections,
+compressed objects, trailer dictionary, encryption, object body/stream
+parsing, page graph validation and sandboxed renderer remain open.
+No dependency, workspace, IPC, Writer or Sheet changes. New tests and
+quality gates require exact-SHA CI; local Rust toolchain unavailable.
