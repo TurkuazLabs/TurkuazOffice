@@ -143,13 +143,20 @@ fn subpath(
         return Ok(());
     }
     let radius = paint.state.line_width / 2.0;
-    let count = if closed { points.len() } else { points.len() - 1 };
+    let count = if closed {
+        points.len()
+    } else {
+        points.len() - 1
+    };
     let mut directions = Vec::new();
     directions
         .try_reserve_exact(count)
         .map_err(|_| RasterError::AllocationFailed)?;
     for index in 0..count {
-        directions.push(direction(points[index], points[(index + 1) % points.len()])?);
+        directions.push(direction(
+            points[index],
+            points[(index + 1) % points.len()],
+        )?);
     }
     for (index, &tangent) in directions.iter().enumerate() {
         let mut a = points[index];

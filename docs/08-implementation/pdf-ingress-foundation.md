@@ -623,3 +623,11 @@ of unsupported/expansive inputs. Prior SHA 3638ba7 Windows/Linux 149
 PDF tests each PASS. Stroke candidate d9dbe58 activated; its CI is
 pending. New exact SHA Rust compile/fmt/clippy/tests NOT RUN.
 No merge/release.
+
+P-PDF.25C review: d9dbe58 workspace-ci 49390911475 Windows and
+Linux each 158 PDF tests PASS. Applied eight rustfmt hunks from
+job 152014548435, preserving the new zero-entry rejection fixture.
+Adjusted the dash phase-reset fixture to width 2 so its sampled
+rows are strictly inside both strokes, not on the excluded edge
+of the half-open pixel-center rule. New exact SHA tests and quality
+checks remain pending. No merge/release.

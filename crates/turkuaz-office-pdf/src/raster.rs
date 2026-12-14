@@ -335,7 +335,10 @@ fn render_paint(
         let edges = polygon_edges(paint, viewport, work)?;
         fill_edges(page, viewport, &edges, rule, color, work)?;
     }
-    if matches!(paint.mode, PdfPaintMode::Stroke | PdfPaintMode::FillStroke(_)) {
+    if matches!(
+        paint.mode,
+        PdfPaintMode::Stroke | PdfPaintMode::FillStroke(_)
+    ) {
         let color = device_color_to_rgb8(paint.state.stroke).map_err(RasterError::Color)?;
         let mut edges = Vec::new();
         let device_scale = viewport.linear_scale_bound(paint.state.matrix);
