@@ -1,7 +1,7 @@
 ﻿# Dosya Yolu: REPO_ROOT/tools/run-writer-windows-ui-smoke.ps1
 # Amac: Staged Windows Writer EXE uzerinde native UI Automation kabul testi.
 # Modul - FileType: Test - PowerShell
-# Version: 0.2.14
+# Version: 0.2.15
 # Aciklama: Hosted CI, izole state, native UIA ve kullanici klavye girisi; debug portu yok.
 # Bagimli Oldugu Katman: CI -> Desktop View
 
@@ -430,6 +430,38 @@ function Focus-Editor($Process, [int]$Index) {
         [WriterSmokeWindow]::GetForegroundWindow() -eq $Process.MainWindowHandle -and
         $editors[$Index].Current.HasKeyboardFocus
     }
+}
+
+# Wait for exact editor text and revision to settle before sending the next
+# history command. The renderer may still be restoring selection after undo.
+# Never retry the history keystroke: a duplicate could undo/redo extra edits.
+function Wait-HistoryReady($Process, [int]$Index, [string[]]$Expected, [long]$Revision) {
+    $stable = [pscustomobject]@{ Since = [DateTime]::MinValue }
+    $null = Wait-Condition 'History acknowledgement and exact focused paragraph' {
+        $editors = @(Get-Editors $Process)
+        $matches = $editors.Count -eq $Expected.Count -and $Index -lt $editors.Count
+        if ($matches) {
+            for ($i = 0; $i -lt $Expected.Count; $i++) {
+                if (([string](Get-EditorText $editors[$i])) -cne $Expected[$i]) { $matches = $false; break }
+            }
+        }
+        if ($matches -and (Get-Revision $Process) -eq $Revision -and
+            [WriterSmokeWindow]::GetForegroundWindow() -eq $Process.MainWindowHandle) {
+            $focused = [Windows.Automation.AutomationElement]::FocusedElement
+            if ($null -ne $focused -and [Windows.Automation.Automation]::Compare($focused, $editors[$Index])) {
+                if ($stable.Since -eq [DateTime]::MinValue) {
+                    $stable.Since = [DateTime]::UtcNow
+                }
+                if (([DateTime]::UtcNow - $stable.Since).TotalMilliseconds -ge 600) { return $true }
+            } else {
+                $stable.Since = [DateTime]::MinValue
+            }
+        } else {
+            $stable.Since = [DateTime]::MinValue
+        }
+        return $false
+    }
+    Write-Host "History input readiness PASS, revision $Revision, paragraph $Index."
 }
 
 function Send-WriterKeys($Process, [string]$Keys) {
@@ -870,6 +902,7 @@ try {
     Send-WriterKeys $process '^z'
     $undone = Wait-Document $process @($first, '') $edited 'Undo'
     Focus-Editor $process 1
+    Wait-HistoryReady $process 1 @($first, '') $undone
     Send-WriterKeys $process '^y'
     $final = Wait-Document $process @($first, $second) $undone 'Redo'
 

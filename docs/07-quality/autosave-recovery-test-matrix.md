@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/autosave-recovery-test-matrix.md
 Amac: Writer autosave ve recovery regression senaryolarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.56
+Version: 0.2.57
 Aciklama: Snapshot, startup scan, restore, compare, discard, cleanup ve retention kalite bariyerlerini listeler
 Bagimli Oldugu Katman: Test
 -->
@@ -285,3 +285,8 @@ Manual retest: use [verified test artifact](https://github.com/TurkuazLabs/Turku
 
 - P0.74 exact source ca5b6f0: workspace 49168401728, audit 49168401738 and community preview 49168401705 all PASS. Frontend 262/262, paragraph 11/11 and typing service 46/46. Windows job 151253217295 confirmed both raw EXE and installed application: Cancel retained exact text and recovery revision 2; Discard exited and restart opened a blank document revision 0; Save As cancellation preserved exact text and recovery revision 3; successful Save closed, restart opened blank revision 0, and saved TKO reopened exactly at revision 3 with unchanged SHA256. Existing ordinary crash recovery, typing and installed ownership/uninstall acceptance also passed. Verified Setup artifact 16700310023 (16322355 bytes, not expired when checked). Test package, not production release; manual visual acceptance still outstanding.
 - Activate the already prepared P0.75-P0.77 commits in order after the complete P0.74 CI baseline passed. These include post-cleanup close revalidation, Undo/Redo guard for mounted unfocused drafts, and accurate reporting of incomplete recovery coverage. Six new service regressions require new CI. P0.78 records evidence only; no additional production changes in this commit. Unmounted drafts and forced shutdown remain outside this protection.
+
+## P0.81 - Separate native startup and history input diagnostics
+
+- P0.78 workspace 49222948476 and audit 49222948462 PASS; frontend 268/268 and typing 52/52. Preview 49222948519 attempt 1 passed ordinary crash recovery, normal close Cancel/Discard/Save, Save As cancellation and exact TKO round trip; Undo reached revision 4, Redo timed out with ready status and revision 4. Root cause not established. Attempt 2 Windows job 151500442471 built successfully but timed out before finding the first native Writer window; no history interaction ran in that attempt. Linux passed. Do not conflate these failures or mark either acceptance passed.
+- Keep production source identical to P0.78 for isolation; P0.79 candidate 414ae84 remains staged, not included. Extend initial startup readiness to bounded 120 seconds with process/window/title/journal-root observations on change, require all original conditions and clean exit. After Undo require exact expected text, revision, foreground and UIA focused-element identity for a continuous 600 ms before sending Ctrl+Y once. No retry of history input, no bypass or weakened revision assertions. If focus identity cannot be established, fail at the explicit readiness boundary instead of mislabeling a missing input as a Redo failure. New Windows CI required; neither a runner-only nor a production-only cause is yet proven.
