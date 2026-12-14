@@ -631,3 +631,10 @@ Adjusted the dash phase-reset fixture to width 2 so its sampled
 rows are strictly inside both strokes, not on the excluded edge
 of the half-open pixel-center rule. New exact SHA tests and quality
 checks remain pending. No merge/release.
+
+P-PDF.25C verification: exact SHA 5bbd10b workspace-ci 49392421011
+Windows and Ubuntu each 164 PDF tests PASS, frontend/web/WASM PASS.
+Community-preview 49392421031 and reachability audit 49392421053
+PASS. Rust quality failed Format only; apply all five exact hunks
+from job 152019912288. Clippy was not reached. New exact SHA CI
+remains required. No merge/release.

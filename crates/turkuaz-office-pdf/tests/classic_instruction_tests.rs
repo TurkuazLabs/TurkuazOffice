@@ -810,7 +810,10 @@ fn raster_dash_draws_alternating_intervals() {
     let pdf = fixture_with_geometry(&[b"2 w [2 2] 0 d 1 3 m 11 3 l S"], "/MediaBox [0 0 12 6]");
     let image = rasterize_classic_path_page(&pdf, 0, 72.0, 1.0).unwrap();
     for (x, expected) in [(1, 0), (2, 0), (3, 255), (4, 255), (5, 0), (7, 255), (9, 0)] {
-        assert_eq!(image.pixel(x, 2), Some(raster_rgb(expected, expected, expected)));
+        assert_eq!(
+            image.pixel(x, 2),
+            Some(raster_rgb(expected, expected, expected))
+        );
     }
 }
 
@@ -829,7 +832,10 @@ fn raster_dash_repeats_odd_arrays_and_normalizes_phase() {
     let a = fixture_with_geometry(&[b"2 w [2 1 1] 9 d 0 3 m 8 3 l S"], "/MediaBox [0 0 8 6]");
     let b = fixture_with_geometry(&[b"2 w [2 1 1] 1 d 0 3 m 8 3 l S"], "/MediaBox [0 0 8 6]");
     let shifted = rasterize_classic_path_page(&a, 0, 72.0, 1.0).unwrap();
-    assert_eq!(shifted, rasterize_classic_path_page(&b, 0, 72.0, 1.0).unwrap());
+    assert_eq!(
+        shifted,
+        rasterize_classic_path_page(&b, 0, 72.0, 1.0).unwrap()
+    );
     assert_eq!(shifted.pixel(0, 2), Some(raster_rgb(0, 0, 0)));
     assert_eq!(shifted.pixel(1, 2), Some(raster_rgb(255, 255, 255)));
 }
@@ -881,9 +887,18 @@ fn raster_dash_rejects_closed_seams_zero_entries_and_amplification() {
     use turkuaz_office_pdf::{ClassicRasterError, RasterError, rasterize_classic_path_page};
 
     for (bytes, expected) in [
-        (b"[2 2] 0 d 1 1 4 4 re S".as_slice(), RasterError::UnsupportedStroke),
-        (b"[0 2] 0 d 1 1 m 5 1 l S".as_slice(), RasterError::UnsupportedStroke),
-        (b"[.000001 .000001] 0 d 0 1 m 1000 1 l S".as_slice(), RasterError::DashLimit),
+        (
+            b"[2 2] 0 d 1 1 4 4 re S".as_slice(),
+            RasterError::UnsupportedStroke,
+        ),
+        (
+            b"[0 2] 0 d 1 1 m 5 1 l S".as_slice(),
+            RasterError::UnsupportedStroke,
+        ),
+        (
+            b"[.000001 .000001] 0 d 0 1 m 1000 1 l S".as_slice(),
+            RasterError::DashLimit,
+        ),
     ] {
         let pdf = fixture_with_geometry(&[bytes], "/MediaBox [0 0 8 8]");
         assert!(matches!(

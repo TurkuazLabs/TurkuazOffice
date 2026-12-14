@@ -26,7 +26,11 @@ impl<'a> Cursor<'a> {
             return Err(RasterError::UnsupportedStroke);
         }
         let odd = !pattern.len().is_multiple_of(2);
-        let count = if odd { pattern.len() * 2 } else { pattern.len() };
+        let count = if odd {
+            pattern.len() * 2
+        } else {
+            pattern.len()
+        };
         let sum: f64 = pattern.iter().sum();
         let period = if odd { sum * 2.0 } else { sum };
         if !period.is_finite() || period <= 0.0 {
@@ -115,7 +119,11 @@ impl Splitter<'_> {
             let left = length - position;
             let boundary = self.cursor.remaining <= left;
             let amount = self.cursor.remaining.min(left);
-            let next = if amount == left { length } else { position + amount };
+            let next = if amount == left {
+                length
+            } else {
+                position + amount
+            };
             if next <= position || next > length {
                 return Err(RasterError::DashPrecision);
             }
