@@ -11,6 +11,7 @@ mod content_filter;
 mod content_instruction;
 mod content_stream;
 mod direct_value;
+mod graphics_state;
 mod lzw;
 mod model;
 mod object_header;
@@ -29,17 +30,20 @@ pub use config::{
     MAX_DIRECT_VALUE_DEPTH, MAX_DIRECT_VALUE_NODES, MAX_OBJECT_HEADER_BYTES,
     MAX_PAGE_CONTENT_BYTES, MAX_PAGE_CONTENT_STREAMS, MAX_PAGE_COORDINATE,
     MAX_PAGE_STREAM_METADATA_BYTES, MAX_PAGE_TREE_DEPTH, MAX_PAGE_USER_UNIT, MAX_PDF_INPUT_BYTES,
-    MAX_REAL_TOKEN_BYTES, MAX_TRAILER_DICTIONARY_BYTES,
+    MAX_REAL_TOKEN_BYTES, MAX_TRAILER_DICTIONARY_BYTES, MAX_GRAPHICS_STATE_DEPTH,
+    MAX_GRAPHICS_DASH_ENTRIES, MAX_GRAPHICS_NUMBER,
 };
 pub use content_filter::{ClassicDecodeError, ContentFilterError, decode_classic_page_contents};
 pub use content_instruction::{ClassicInstructionError, ContentSyntaxError, read_classic_page_instructions};
 pub use content_stream::{ClassicContentError, read_classic_page_contents};
 pub use direct_value::DirectValueError;
+pub use graphics_state::{ClassicGraphicsError, GraphicsStateError, read_classic_graphics_state};
 pub use model::{
     ClassicCatalog, ClassicContentInstruction, ClassicContentStream, ClassicDecodedPage, ClassicDecodedStream,
     ClassicObjectHeader, ClassicPageContents, ClassicPageGeometry, ClassicPageInstructions, ClassicPageLayout,
     ClassicPageTree, ClassicTrailer, ClassicXrefEntry, ClassicXrefEntryKind, ClassicXrefTable,
     PdfDictionary, PdfEnvelope, PdfHeaderVersion, PdfObjectReference, PdfRectangle, PdfValue,
+    ClassicGraphicsState, ClassicPageGraphicsState, PdfAffineMatrix, PdfDeviceColor,
 };
 pub use object_header::{ClassicObjectHeaderError, read_classic_object_headers};
 pub use page_geometry::PageGeometryError;

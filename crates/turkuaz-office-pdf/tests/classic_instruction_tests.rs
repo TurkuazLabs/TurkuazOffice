@@ -6,6 +6,8 @@
 // Bagimli Oldugu Katman: Service -> Model
 
 use turkuaz_office_pdf::{
+    ClassicGraphicsError, ClassicGraphicsState, GraphicsStateError, PdfDeviceColor,
+    PdfAffineMatrix, MAX_GRAPHICS_STATE_DEPTH, read_classic_graphics_state,
     ClassicInstructionError, ContentSyntaxError, MAX_CONTENT_INSTRUCTIONS,
     MAX_CONTENT_OPERANDS, PdfEnvelope, PdfObjectReference, PdfValue,
     read_classic_page_instructions, read_pdf_envelope,
@@ -140,4 +142,97 @@ fn bounds_operand_and_instruction_counts() {
 fn accepts_empty_page_without_instructions() {
     let pdf = fixture(&[]);
     assert!(read_classic_page_instructions(&pdf, 0).unwrap().instructions.is_empty());
+}
+
+#[test]
+fn graphics_state_defaults_and_empty_page() {
+    let pdf = fixture(&[]);
+    let state = read_classic_graphics_state(&pdf, 0).unwrap();
+    assert_eq!(state.state, ClassicGraphicsState::default());
+    assert_eq!(state.maximum_stack_depth, 0);
+}
+
+#[test]
+fn graphics_state_composes_noncommuting_matrices() {
+    let pdf = fixture(&[b"1 0 0 1 10 20 cm 2 0 0 3 4 5 cm"]);
+    let result = read_classic_graphics_state(&pdf, 0).unwrap();
+    assert_eq!(result.state.matrix, PdfAffineMatrix([2.0, 0.0, 0.0, 3.0, 14.0, 25.0]));
+}
+
+#[test]
+fn graphics_state_saves_and_restores_all_parameters_across_streams() {
+    let pdf = fixture(&[
+        b"2 w 1 J 2 j 5 M [3 4] 1 d 1 0 0 rg .5 G q",
+        b"3 w 2 J 1 j 8 M [] 0 d 0 0 1 rg 1 0 0 0 K 2 0 0 2 0 0 cm q",
+        b"4 w Q Q",
+    ]);
+    let result = read_classic_graphics_state(&pdf, 0).unwrap();
+    let expected = ClassicGraphicsState {
+        line_width: 2.0,
+        line_cap: 1,
+        line_join: 2,
+        miter_limit: 5.0,
+        dash_pattern: vec![3.0, 4.0],
+        dash_phase: 1.0,
+        fill: PdfDeviceColor::Rgb([1.0, 0.0, 0.0]),
+        stroke: PdfDeviceColor::Gray(0.5),
+        ..ClassicGraphicsState::default()
+    };
+    assert_eq!(result.state, expected);
+    assert_eq!(result.maximum_stack_depth, 2);
+}
+
+#[test]
+fn graphics_state_clips_device_colors_without_conversion() {
+    let pdf = fixture(&[b"-1 .5 2 rg 0 .25 .75 1 K"]);
+    let state = read_classic_graphics_state(&pdf, 0).unwrap().state;
+    assert_eq!(state.fill, PdfDeviceColor::Rgb([0.0, 0.5, 1.0]));
+    assert_eq!(state.stroke, PdfDeviceColor::Cmyk([0.0, 0.25, 0.75, 1.0]));
+}
+
+#[test]
+fn graphics_state_rejects_invalid_values_and_matrix_amplification() {
+    for (bytes, expected) in [
+        (b"-1 w".as_slice(), GraphicsStateError::InvalidOperand),
+        (b"0 M".as_slice(), GraphicsStateError::InvalidOperand),
+        (b"[0 0] 0 d".as_slice(), GraphicsStateError::InvalidOperand),
+        (b"[1 -1] 0 d".as_slice(), GraphicsStateError::InvalidOperand),
+        (b"[1] -1 d".as_slice(), GraphicsStateError::InvalidOperand),
+        (b"1000000001 w".as_slice(), GraphicsStateError::NumericLimit),
+        (b"1000000000 0 0 1 0 0 cm 2 0 0 1 0 0 cm".as_slice(), GraphicsStateError::NumericLimit),
+    ] {
+        let pdf = fixture(&[bytes]);
+        assert!(matches!(
+            read_classic_graphics_state(&pdf, 0),
+            Err(ClassicGraphicsError::State { error, .. }) if error == expected
+        ));
+    }
+}
+
+#[test]
+fn graphics_state_rejects_unbalanced_and_excessive_stack() {
+    let pdf = fixture(&[b"Q"]);
+    assert!(matches!(
+        read_classic_graphics_state(&pdf, 0),
+        Err(ClassicGraphicsError::State { error: GraphicsStateError::StackUnderflow, .. })
+    ));
+    let pdf = fixture(&[b"q"]);
+    assert_eq!(read_classic_graphics_state(&pdf, 0), Err(ClassicGraphicsError::UnbalancedStack));
+    let bytes = b"q ".repeat(MAX_GRAPHICS_STATE_DEPTH + 1);
+    let pdf = fixture(&[&bytes]);
+    assert!(matches!(
+        read_classic_graphics_state(&pdf, 0),
+        Err(ClassicGraphicsError::State { error: GraphicsStateError::StackLimit, .. })
+    ));
+}
+
+#[test]
+fn graphics_state_rejects_unimplemented_commands_instead_of_ignoring_them() {
+    for bytes in [b"/X Do".as_slice(), b"/G gs", b"0 0 5 5 re", b"BT", b"W"] {
+        let pdf = fixture(&[bytes]);
+        assert!(matches!(
+            read_classic_graphics_state(&pdf, 0),
+            Err(ClassicGraphicsError::State { error: GraphicsStateError::UnsupportedInstruction, .. })
+        ));
+    }
 }

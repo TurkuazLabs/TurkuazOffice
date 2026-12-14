@@ -220,3 +220,54 @@ pub struct ClassicPageInstructions {
     pub page: PdfObjectReference,
     pub instructions: Vec<ClassicContentInstruction>,
 }
+
+/// PDF affine matrix [a b c d e f], in default user space.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PdfAffineMatrix(pub [f64; 6]);
+
+/// Device color components, not color-managed display values.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PdfDeviceColor {
+    Gray(f64),
+    Rgb([f64; 3]),
+    Cmyk([f64; 4]),
+}
+
+/// Restricted graphics-state parameters; no clip, font or resource state.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ClassicGraphicsState {
+    pub matrix: PdfAffineMatrix,
+    pub line_width: f64,
+    pub line_cap: u8,
+    pub line_join: u8,
+    pub miter_limit: f64,
+    pub dash_pattern: Vec<f64>,
+    pub dash_phase: f64,
+    pub fill: PdfDeviceColor,
+    pub stroke: PdfDeviceColor,
+}
+
+impl Default for ClassicGraphicsState {
+    fn default() -> Self {
+        Self {
+            matrix: PdfAffineMatrix([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]),
+            line_width: 1.0,
+            line_cap: 0,
+            line_join: 0,
+            miter_limit: 10.0,
+            dash_pattern: Vec::new(),
+            dash_phase: 0.0,
+            fill: PdfDeviceColor::Gray(0.0),
+            stroke: PdfDeviceColor::Gray(0.0),
+        }
+    }
+}
+
+/// Final state of a restricted state-only program, with stack diagnostics.
+/// Does not imply that a page is renderable.
+#[derive(Debug, PartialEq)]
+pub struct ClassicPageGraphicsState {
+    pub page: PdfObjectReference,
+    pub state: ClassicGraphicsState,
+    pub maximum_stack_depth: usize,
+}

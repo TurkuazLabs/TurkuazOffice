@@ -423,3 +423,27 @@ ACCEPTANCE: seven synthetic tests for offsets, ordered streams,
 strings and arrays, bad operators/shapes, malformed/cross-stream
 operands, count limits and empty pages. Local compile/fmt/clippy/tests
 NOT RUN; previous LZW CI still in progress. No merge/release.
+
+## P-PDF.19 - Restricted graphics-state engine
+
+GOAL: evaluate q/Q, cm, w/J/j/M/d and device gray/RGB/CMYK
+color state commands. Explicit default state, affine composition,
+64 saved states, 64 dash entries, finite numeric and matrix
+coefficient bounds of 1e9. Save/restore all implemented fields
+across ordered content streams. Reject invalid line/dash values,
+underflow, overflow and unbalanced stack. Clip device color
+components to [0,1], without color space conversion.
+
+The first API is deliberately state-only: identity initial matrix
+in default user space, no device/page transform, clipping, text,
+path construction, rendering or resource execution. Other commands
+fail closed rather than silently producing incomplete state.
+The internal StateMachine is separated for subsequent vector
+path integration. No dependency changes.
+
+ACCEPTANCE: seven new synthetic tests of defaults, noncommuting
+matrix order, cross-stream full-state restore, color clipping,
+invalid numbers/dashes, stack limits and unsupported instructions.
+Previous exact SHA 5708cb4 Windows/Linux 90 PDF tests each PASS.
+P-PDF.18 CI is in progress. Local compile/fmt/clippy/new tests
+NOT RUN. No merge/release.

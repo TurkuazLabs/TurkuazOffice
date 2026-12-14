@@ -58,3 +58,8 @@ pub const MAX_CONTENT_INSTRUCTIONS: usize = 100_000;
 pub const MAX_CONTENT_OPERAND_NODES: usize = 200_000;
 pub const MAX_CONTENT_OPERANDS: usize = 64;
 pub const MAX_CONTENT_OPERAND_BYTES: usize = 64 * 1024;
+
+/// Strict numeric and stack bounds for the initial graphics-state profile.
+pub const MAX_GRAPHICS_STATE_DEPTH: usize = 64;
+pub const MAX_GRAPHICS_DASH_ENTRIES: usize = 64;
+pub const MAX_GRAPHICS_NUMBER: f64 = 1_000_000_000.0;
