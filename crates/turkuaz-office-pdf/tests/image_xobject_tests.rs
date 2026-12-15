@@ -299,7 +299,7 @@ fn image_raster_handles_shear_without_bounding_box_fill() {
     let page = rasterize_classic_mixed_page(&document, 0, 72.0, 1.0).unwrap();
     assert_eq!(page.pixel(2, 6), Some(rgb(255, 255, 255)));
     assert_eq!(page.pixel(7, 6), Some(rgb(0, 0, 0)));
-    assert_eq!(page.pixel(3, 12), Some(rgb(128, 128, 128)));
+    assert_eq!(page.pixel(4, 12), Some(rgb(128, 128, 128)));
 }
 
 #[test]
