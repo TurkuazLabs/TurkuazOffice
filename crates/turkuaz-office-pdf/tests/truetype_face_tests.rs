@@ -46,7 +46,7 @@ fn fixture(format: i16, offsets: &[u32]) -> Vec<u8> {
     bytes[..4].copy_from_slice(&0x0001_0000u32.to_be_bytes());
     bytes[4..6].copy_from_slice(&u16::try_from(tables.len()).unwrap().to_be_bytes());
     for (index, (tag, table)) in tables.into_iter().enumerate() {
-        while bytes.len() % 4 != 0 {
+        while !bytes.len().is_multiple_of(4) {
             bytes.push(0);
         }
         let offset = u32::try_from(bytes.len()).unwrap();
