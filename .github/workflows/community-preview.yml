@@ -1,7 +1,7 @@
 # 📄 Dosya Yolu: REPO_ROOT/.github/workflows/community-preview.yml
 # 📌 Amac: Community Writer Preview icin Windows raw EXE ve Linux DEB/AppImage paketlerini gercek CI runner'larinda uretir
 # 📌 Modul - FileType: Config - YAML
-# Version: 0.3.8
+# Version: 0.3.9
 # Aciklama: Pull request ve manuel calistirmalarda TurkuazInstaller icin ham EXE, SHA-256 checksum ve GitHub Actions artifactlari uretir
 # Bagimli Oldugu Katman: CI | Distribution
 
@@ -189,11 +189,30 @@ jobs:
           python tools/collect-distribution-inventory.py --package $setup --scan-root $setupScan --sbom $setupBom --output (Join-Path $evidence 'windows-setup.json') --lock Cargo.lock --lock apps/desktop/package-lock.json --lock turkuaz-installer-source/rust/Cargo.lock --native-package $package --native-payload $payload
           if ($LASTEXITCODE -ne 0) { throw 'Setup inventory failed' }
 
+      - name: Collect pinned installer registry license and notice evidence
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $evidence = Join-Path $env:RUNNER_TEMP 'office-windows-inventory'
+          $env:EXPECTED_HEAD = (git -C turkuaz-installer-source rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or $env:EXPECTED_HEAD -cne '10101dee8b6efe4775f5cf72aa05f3a3da934bfa') { throw 'Installer source pin mismatch' }
+          $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME '.cargo' }
+          cargo fetch --locked --manifest-path turkuaz-installer-source/rust/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { throw 'Installer locked dependency fetch failed' }
+          git -C turkuaz-installer-source diff --exit-code -- rust/Cargo.lock
+          if ($LASTEXITCODE -ne 0) { throw 'Installer lock changed' }
+          python tools/test-rust-license-inventory.py
+          if ($LASTEXITCODE -ne 0) { throw 'License tool tests failed' }
+          python tools/collect-rust-license-inventory.py --lock turkuaz-installer-source/rust/Cargo.lock --cargo-home $cargoHome --output (Join-Path $evidence 'installer-registry-licenses.json') --notice-archive (Join-Path $evidence 'installer-notice-candidates.zip')
+          if ($LASTEXITCODE -ne 0) { throw 'Installer license inventory failed' }
+
       - name: Upload Windows distribution evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: office-windows-distribution-inventory
-          path: ${{ runner.temp }}/office-windows-inventory/*.json
+          path: |
+            ${{ runner.temp }}/office-windows-inventory/*.json
+            ${{ runner.temp }}/office-windows-inventory/installer-notice-candidates.zip
           if-no-files-found: error
           retention-days: 14
 

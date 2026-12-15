@@ -1,7 +1,7 @@
 # Dosya Yolu: REPO_ROOT/tools/collect-rust-license-inventory.py
 # Amac: Cargo.lock paketlerinin dogrulanmis arsivlerinden lisans bildirimlerini toplar
 # Modul - FileType: Tool - Python
-# Version: 0.1.0
+# Version: 0.2.0
 # Aciklama: Paket checksum ve kimlik dogrulama; lisans kabul karari vermez
 # Bagimli Oldugu Katman: CI -> Tool
 
@@ -13,9 +13,14 @@ from pathlib import Path, PurePosixPath
 import re
 import tarfile
 import tomllib
+import zipfile
 
 REGISTRY = "registry+https://github.com/rust-lang/crates.io-index"
 MAX_MANIFEST_BYTES = 1024 * 1024
+MAX_NOTICE_BYTES = 2 * 1024 * 1024
+MAX_NOTICE_FILES_PER_PACKAGE = 128
+MAX_NOTICE_TOTAL_BYTES = 128 * 1024 * 1024
+NOTICE_NAME = re.compile(r"^(licen[cs]e|copying|copyright|notice|authors|unlicense)(?:$|[-_.])", re.IGNORECASE)
 SAFE_ID = re.compile(r"[A-Za-z0-9_.+-]+")
 
 
@@ -24,10 +29,63 @@ def sha256(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def collect(lock_path, cargo_home):
+def notice_candidates(tar, identity, declared_file):
+    # Preserve the original archive path as metadata, never as an output path.
+    declared = PurePosixPath(declared_file) if declared_file else None
+    candidates = []
+    for member in tar.getmembers():
+        if member.isdir():
+            continue
+        path = PurePosixPath(member.name)
+        if path.is_absolute() or ".." in path.parts or len(path.parts) < 2 or path.parts[0] != identity:
+            continue
+        relative = PurePosixPath(*path.parts[1:])
+        is_notice = (
+            (len(relative.parts) == 1 and NOTICE_NAME.match(relative.name))
+            or (len(relative.parts) == 2 and relative.parts[0].casefold() == "licenses")
+            or relative == declared
+        )
+        if is_notice:
+            candidates.append((relative.as_posix(), member))
+    return sorted(candidates, key=lambda item: item[0])
+
+
+def collect_notices(tar, identity, name, version, declared_file, output, budget):
+    candidates = notice_candidates(tar, identity, declared_file)
+    seen = set()
+    records = []
+    for index, (relative, member) in enumerate(candidates, 1):
+        if relative in seen:
+            raise ValueError(f"Duplicate notice archive member: {identity}")
+        seen.add(relative)
+        record = {"source_path": relative}
+        if index > MAX_NOTICE_FILES_PER_PACKAGE:
+            record["status"] = "COUNT_LIMIT"
+        elif not member.isfile():
+            record["status"] = "NOT_REGULAR_FILE"
+        elif not 0 < member.size <= MAX_NOTICE_BYTES:
+            record["status"] = "SIZE_LIMIT_OR_EMPTY"
+        elif member.size > budget[0]:
+            record["status"] = "TOTAL_SIZE_LIMIT"
+        else:
+            with tar.extractfile(member) as stream:
+                data = stream.read(MAX_NOTICE_BYTES + 1)
+            if len(data) != member.size:
+                raise ValueError(f"Notice archive member size mismatch: {identity}")
+            entry = f"{name}@{version}/file-{index:04d}"
+            output.writestr(entry, data)
+            budget[0] -= len(data)
+            record.update(status="COLLECTED", archive_path=entry, size_bytes=len(data),
+                          sha256=hashlib.sha256(data).hexdigest())
+        records.append(record)
+    return records
+
+
+def collect(lock_path, cargo_home, notice_archive=None):
     lock = tomllib.loads(lock_path.read_text(encoding="utf-8"))
     cache = cargo_home / "registry" / "cache"
     records = []
+    budget = [MAX_NOTICE_TOTAL_BYTES]
     for package in lock["package"]:
         if "source" not in package:
             continue
@@ -65,7 +123,10 @@ def collect(lock_path, cargo_home):
                         file_present = tar.getmember(f"{identity}/{relative}").isfile()
                     except KeyError:
                         pass
+            notices = (collect_notices(tar, identity, name, version, license_file, notice_archive, budget)
+                       if notice_archive is not None else None)
             records.append({
+                "notice_files": notices,
                 "name": name,
                 "version": version,
                 "archive_sha256": checksum,
@@ -84,6 +145,13 @@ def collect(lock_path, cargo_home):
         "without_declared_license": sum(not p["declared_license"] for p in records),
         "without_license_evidence": sum(not p["declared_license"] and not p["license_file_present"] for p in records),
         "license_review": "NOT_RUN",
+        "notice_collection": "CANDIDATE_TEXTS_ONLY" if notice_archive is not None else "NOT_RUN",
+        "packages_without_collected_notice": (sum(not any(n["status"] == "COLLECTED" for n in p["notice_files"]) for p in records)
+                                              if notice_archive is not None else None),
+        "notice_files_collected": (sum(n["status"] == "COLLECTED" for p in records for n in p["notice_files"])
+                                   if notice_archive is not None else None),
+        "notice_files_skipped": (sum(n["status"] != "COLLECTED" for p in records for n in p["notice_files"])
+                                 if notice_archive is not None else None),
         "packages": records,
     }
 
@@ -93,8 +161,25 @@ def main():
     parser.add_argument("--lock", type=Path, required=True)
     parser.add_argument("--cargo-home", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--notice-archive", type=Path)
     args = parser.parse_args()
-    report = collect(args.lock, args.cargo_home)
+    if args.notice_archive is None:
+        report = collect(args.lock, args.cargo_home)
+    else:
+        # Exclusive creation; a failed collection must not leave a valid-looking archive.
+        with args.notice_archive.open("xb") as output:
+            try:
+                with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+                    report = collect(args.lock, args.cargo_home, archive)
+            except BaseException:
+                output.close()
+                args.notice_archive.unlink()
+                raise
+        report["notice_archive_sha256"] = sha256(args.notice_archive)
+        report["notice_archive_name"] = args.notice_archive.name
+        print(f"Notice candidates collected: {report['notice_files_collected']}; "
+              f"packages without collected notice: {report['packages_without_collected_notice']}; "
+              f"skipped candidates: {report['notice_files_skipped']}")
     report["source_sha"] = os.environ.get("EXPECTED_HEAD")
     report["run_id"] = os.environ.get("GITHUB_RUN_ID")
     report["run_attempt"] = os.environ.get("GITHUB_RUN_ATTEMPT")
