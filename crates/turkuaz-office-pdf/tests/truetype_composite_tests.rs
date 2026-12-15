@@ -20,7 +20,8 @@ use turkuaz_office_pdf::{
 };
 
 use turkuaz_office_pdf::{
-    ClassicTextRasterError, TextGlyphRasterError, rasterize_classic_text_page,
+    ClassicTextRasterError, TextGlyphRasterError, rasterize_classic_antialiased_page,
+    rasterize_classic_mixed_page, rasterize_classic_text_page,
 };
 
 fn header(count: i16) -> Vec<u8> {
@@ -609,7 +610,14 @@ fn embedded_pdf(
     payload: &[u8],
     stream_entries: &str,
 ) -> PdfEnvelope {
-    embedded_pdf_with_content(subtype, descriptor, descriptor_object, payload, stream_entries, b"")
+    embedded_pdf_with_content(
+        subtype,
+        descriptor,
+        descriptor_object,
+        payload,
+        stream_entries,
+        b"",
+    )
 }
 
 fn embedded_pdf_with_content(
@@ -1024,15 +1032,25 @@ fn text_raster_paints_multiple_glyphs_using_pdf_widths() {
 
 #[test]
 fn text_raster_preserves_fill_colors_and_source_order() {
-    let pdf = text_pdf(b"1 0 0 rg BT /F1 1000 Tf 4 4 Td (A) Tj ET 0 0 1 rg BT /F1 1000 Tf 14 4 Td (A) Tj ET");
+    let pdf = text_pdf(
+        b"1 0 0 rg BT /F1 1000 Tf 4 4 Td (A) Tj ET 0 0 1 rg BT /F1 1000 Tf 14 4 Td (A) Tj ET",
+    );
     let raster = rasterize_classic_text_page(&pdf, 0, 72.0, 1.0).unwrap();
     assert_eq!(
         raster.pixel(4, 34),
-        Some(PdfRgb8 { red: 255, green: 0, blue: 0 })
+        Some(PdfRgb8 {
+            red: 255,
+            green: 0,
+            blue: 0
+        })
     );
     assert_eq!(
         raster.pixel(14, 34),
-        Some(PdfRgb8 { red: 0, green: 0, blue: 255 })
+        Some(PdfRgb8 {
+            red: 0,
+            green: 0,
+            blue: 255
+        })
     );
 }
 
@@ -1093,4 +1111,118 @@ fn text_raster_empty_page_and_fractional_antialias() {
     let raster = rasterize_classic_text_page(&pdf, 0, 72.0, 1.0).unwrap();
     assert_eq!(raster.pixel(4, 34), Some(gray(128)));
     assert_eq!(raster.pixel(5, 34), Some(gray(0)));
+}
+
+#[test]
+fn mixed_raster_preserves_vector_text_vector_source_order() {
+    let pdf = text_pdf(
+        b"1 0 0 rg 0 0 64 48 re f 0 0 1 rg BT /F1 1000 Tf 4 4 Td (A) Tj ET 0 1 0 rg 14 4 5 10 re f",
+    );
+    let raster = rasterize_classic_mixed_page(&pdf, 0, 72.0, 1.0).unwrap();
+    assert_eq!(
+        raster.pixel(0, 0),
+        Some(PdfRgb8 {
+            red: 255,
+            green: 0,
+            blue: 0,
+        })
+    );
+    assert_eq!(
+        raster.pixel(4, 34),
+        Some(PdfRgb8 {
+            red: 0,
+            green: 0,
+            blue: 255,
+        })
+    );
+    assert_eq!(
+        raster.pixel(14, 34),
+        Some(PdfRgb8 {
+            red: 0,
+            green: 255,
+            blue: 0,
+        })
+    );
+}
+
+#[test]
+fn mixed_raster_shares_transform_color_and_stack_restoration() {
+    let pdf = text_pdf(
+        b"q 1 0 0 1 10 0 cm 1 0 0 rg 0 0 4 4 re f BT /F1 1000 Tf 4 4 Td (A) Tj ET Q 0 0 4 4 re f BT /F1 1000 Tf 4 4 Td (A) Tj ET",
+    );
+    let raster = rasterize_classic_mixed_page(&pdf, 0, 72.0, 1.0).unwrap();
+    assert_eq!(raster.pixel(0, 47), Some(gray(0)));
+    assert_eq!(
+        raster.pixel(10, 47),
+        Some(PdfRgb8 {
+            red: 255,
+            green: 0,
+            blue: 0,
+        })
+    );
+    assert_eq!(raster.pixel(4, 34), Some(gray(0)));
+    assert_eq!(
+        raster.pixel(30, 34),
+        Some(PdfRgb8 {
+            red: 255,
+            green: 0,
+            blue: 0,
+        })
+    );
+}
+
+#[test]
+fn mixed_raster_matches_existing_vector_and_text_profiles() {
+    let pdf = text_pdf(b"1 0 0 rg 0 0 12 12 re f 0 G 2 w 4 20 m 20 20 l S");
+    assert_eq!(
+        rasterize_classic_mixed_page(&pdf, 0, 72.0, 1.0).unwrap(),
+        rasterize_classic_antialiased_page(&pdf, 0, 72.0, 1.0).unwrap()
+    );
+    let pdf = text_pdf(b"BT /F1 1000 Tf 4.5 4 Td (AA) Tj ET");
+    assert_eq!(
+        rasterize_classic_mixed_page(&pdf, 0, 72.0, 1.0).unwrap(),
+        rasterize_classic_text_page(&pdf, 0, 72.0, 1.0).unwrap()
+    );
+}
+
+#[test]
+fn mixed_raster_rejects_interleaved_construction_objects() {
+    let pdf = text_pdf(b"0 0 m BT /F1 1000 Tf (A) Tj ET");
+    assert!(matches!(
+        rasterize_classic_mixed_page(&pdf, 0, 72.0, 1.0),
+        Err(ClassicTextRasterError::Vector(_))
+    ));
+    let pdf = text_pdf(b"BT /F1 1000 Tf 0 0 10 10 re f ET");
+    assert!(matches!(
+        rasterize_classic_mixed_page(&pdf, 0, 72.0, 1.0),
+        Err(ClassicTextRasterError::Layout(_))
+    ));
+}
+
+#[test]
+fn mixed_raster_rejects_unsupported_late_paints_and_unbalanced_stack() {
+    for content in [
+        b"0 0 4 4 re f BT /F1 1000 Tf (B) Tj ET".as_slice(),
+        b"BT /F1 1000 Tf (A) Tj ET 0 0 10 10 re W n".as_slice(),
+        b"q 0 0 4 4 re f BT /F1 1000 Tf (A) Tj ET".as_slice(),
+    ] {
+        let pdf = text_pdf(content);
+        assert!(rasterize_classic_mixed_page(&pdf, 0, 72.0, 1.0).is_err());
+    }
+}
+
+#[test]
+fn mixed_raster_composites_fractional_text_before_resolving_samples() {
+    let pdf = text_pdf(
+        b"1 0 0 rg 0 0 64 48 re f 0 0 1 rg BT /F1 1000 Tf 4.5 4 Td (A) Tj ET",
+    );
+    let raster = rasterize_classic_mixed_page(&pdf, 0, 72.0, 1.0).unwrap();
+    assert_eq!(
+        raster.pixel(4, 34),
+        Some(PdfRgb8 {
+            red: 128,
+            green: 0,
+            blue: 128,
+        })
+    );
 }

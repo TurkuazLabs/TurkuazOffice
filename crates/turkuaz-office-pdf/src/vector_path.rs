@@ -54,7 +54,7 @@ struct Path {
 }
 
 #[derive(Default)]
-struct VectorMachine {
+pub(crate) struct VectorMachine {
     graphics: StateMachine,
     path: Path,
     paints: Vec<ClassicPathPaint>,
@@ -62,6 +62,24 @@ struct VectorMachine {
 }
 
 impl VectorMachine {
+    pub(crate) fn has_path(&self) -> bool {
+        !self.path.segments.is_empty()
+    }
+
+    pub(crate) fn paint_count(&self) -> usize {
+        self.paints.len()
+    }
+
+    pub(crate) fn finish(self) -> Result<Vec<ClassicPathPaint>, ClassicVectorError> {
+        if self.has_path() {
+            return Err(ClassicVectorError::IncompletePath);
+        }
+        if !self.graphics.is_balanced() {
+            return Err(ClassicVectorError::UnbalancedStack);
+        }
+        Ok(self.paints)
+    }
+
     // @dev-id TO-PDF-VECTOR-001
     // Charge all constructed segments, even paths later discarded with n.
     fn push(&mut self, segment: PdfPathSegment) -> Result<(), VectorPathError> {
@@ -158,7 +176,10 @@ impl VectorMachine {
         Ok(())
     }
 
-    fn apply(&mut self, instruction: &ClassicContentInstruction) -> Result<(), VectorPathError> {
+    pub(crate) fn apply(
+        &mut self,
+        instruction: &ClassicContentInstruction,
+    ) -> Result<(), VectorPathError> {
         use PdfFillRule::{EvenOdd, NonZero};
         use PdfPaintMode::{Fill, FillStroke, Stroke};
 
@@ -242,14 +263,8 @@ pub fn read_classic_vector_page(
                 error,
             })?;
     }
-    if !machine.path.segments.is_empty() {
-        return Err(ClassicVectorError::IncompletePath);
-    }
-    if !machine.graphics.is_balanced() {
-        return Err(ClassicVectorError::UnbalancedStack);
-    }
     Ok(ClassicVectorPage {
         page: page.page,
-        paints: machine.paints,
+        paints: machine.finish()?,
     })
 }

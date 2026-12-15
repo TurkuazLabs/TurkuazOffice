@@ -19,7 +19,9 @@ use crate::model::{
     PdfPathSegment, PdfPoint,
 };
 use crate::stroke::stroke_polygons;
-use crate::text_layout::{ClassicTextError, read_text_page_with_fonts};
+use crate::text_layout::{
+    ClassicTextError, MixedPageError, PagePaint, read_mixed_page, read_text_page_with_fonts,
+};
 use crate::truetype_composite::{
     TrueTypeCompositeError, read_bounded_truetype_outline, read_truetype_outline,
 };
@@ -786,6 +788,12 @@ pub enum TextGlyphRasterError {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ClassicTextRasterError {
     Layout(ClassicTextError),
+    Vector(ClassicVectorError),
+    Paint {
+        stream: PdfObjectReference,
+        byte_offset: usize,
+        error: RasterError,
+    },
     Face(TrueTypeFaceError),
     Viewport(ClassicViewportError),
     Raster(RasterError),
@@ -818,18 +826,55 @@ pub fn rasterize_classic_text_page(
     dpi: f64,
     zoom: f64,
 ) -> Result<PdfRasterPage, ClassicTextRasterError> {
+    rasterize_text_profile(envelope, page_index, dpi, zoom, false)
+}
+
+/// Render interleaved supported vector paths and embedded TrueType fill
+/// text in original instruction order using one antialiased sample canvas.
+/// The strict path and text profiles still apply. Invisible text advances
+/// without painting; stroke text, arbitrary clipping, images and other
+/// unsupported operators are rejected, not ignored.
+///
+/// # Errors
+/// Returns text, vector, viewport, font, paint or shared resource errors.
+/// No partial raster is returned.
+pub fn rasterize_classic_mixed_page(
+    envelope: &PdfEnvelope,
+    page_index: usize,
+    dpi: f64,
+    zoom: f64,
+) -> Result<PdfRasterPage, ClassicTextRasterError> {
+    rasterize_text_profile(envelope, page_index, dpi, zoom, true)
+}
+
+fn rasterize_text_profile(
+    envelope: &PdfEnvelope,
+    page_index: usize,
+    dpi: f64,
+    zoom: f64,
+    mixed: bool,
+) -> Result<PdfRasterPage, ClassicTextRasterError> {
     let viewport = read_classic_page_viewport(envelope, page_index, dpi, zoom)
         .map_err(ClassicTextRasterError::Viewport)?;
     let (width, height) = viewport.pixel_dimensions();
-    let sampled = viewport.supersampled(ANTIALIAS_GRID).map_err(|error| {
-        ClassicTextRasterError::Viewport(ClassicViewportError::Viewport(error))
-    })?;
+    let sampled = viewport
+        .supersampled(ANTIALIAS_GRID)
+        .map_err(|error| ClassicTextRasterError::Viewport(ClassicViewportError::Viewport(error)))?;
     let (sw, sh) = sampled.pixel_dimensions();
     if u64::from(sw) * u64::from(sh) > MAX_RASTER_PIXELS {
         return Err(ClassicTextRasterError::Raster(RasterError::AllocationLimit));
     }
-    let (layout, fonts, index) =
-        read_text_page_with_fonts(envelope, page_index).map_err(ClassicTextRasterError::Layout)?;
+    let (layout, fonts, index, paths, order) = if mixed {
+        let page = read_mixed_page(envelope, page_index).map_err(|error| match error {
+            MixedPageError::Text(error) => ClassicTextRasterError::Layout(error),
+            MixedPageError::Vector(error) => ClassicTextRasterError::Vector(error),
+        })?;
+        (page.layout, page.fonts, page.index, page.paths, page.order)
+    } else {
+        let (layout, fonts, index) = read_text_page_with_fonts(envelope, page_index)
+            .map_err(ClassicTextRasterError::Layout)?;
+        (layout, fonts, index, Vec::new(), Vec::new())
+    };
     let mut programs: Vec<Option<MappedTrueTypeFont<'_>>> =
         (0..fonts.fonts.len()).map(|_| None).collect();
     let mut budget = Budget::new();
@@ -850,16 +895,13 @@ pub fn rasterize_classic_text_page(
         }
         let slot = &mut programs[glyph.font_index];
         if slot.is_none() {
-            let font = read_indexed_mapped_truetype(
-                &fonts.fonts[glyph.font_index],
-                &index,
-                &mut budget,
-            )
-            .map_err(|error| wrap(TextGlyphRasterError::Font(error)))?;
+            let font =
+                read_indexed_mapped_truetype(&fonts.fonts[glyph.font_index], &index, &mut budget)
+                    .map_err(|error| wrap(TextGlyphRasterError::Font(error)))?;
             let size = font.program.bytes().len();
-            remaining = remaining.checked_sub(size).ok_or_else(|| {
-                wrap(TextGlyphRasterError::Raster(RasterError::AllocationLimit))
-            })?;
+            remaining = remaining
+                .checked_sub(size)
+                .ok_or_else(|| wrap(TextGlyphRasterError::Raster(RasterError::AllocationLimit)))?;
             *slot = Some(font);
         }
     }
@@ -870,7 +912,29 @@ pub fn rasterize_classic_text_page(
         .map_err(ClassicTextRasterError::Face)?;
     let mut page =
         white_page(layout.page, &sampled, &mut work).map_err(ClassicTextRasterError::Raster)?;
-    for (glyph_index, glyph) in layout.glyphs.iter().enumerate() {
+    let text_only_count = if mixed { 0 } else { layout.glyphs.len() };
+    for event in order.into_iter().chain((0..text_only_count).map(PagePaint::Glyph)) {
+        let glyph_index = match event {
+            PagePaint::Path(index) => {
+                let paint = &paths[index];
+                render_paint(
+                    &mut page,
+                    &sampled,
+                    paint,
+                    true,
+                    ANTIALIAS_GRID,
+                    &mut work,
+                )
+                .map_err(|error| ClassicTextRasterError::Paint {
+                    stream: paint.stream,
+                    byte_offset: paint.byte_offset,
+                    error,
+                })?;
+                continue;
+            }
+            PagePaint::Glyph(index) => index,
+        };
+        let glyph = &layout.glyphs[glyph_index];
         if glyph.render_mode == 3 {
             continue;
         }
@@ -896,12 +960,9 @@ pub fn rasterize_classic_text_page(
         sampled
             .project_user_point(matrix, PdfPoint { x: 0.0, y: 0.0 })
             .map_err(|error| raster_error(RasterError::Projection(error)))?;
-        let (segments, cost) = read_bounded_truetype_outline(
-            face,
-            id,
-            usize::try_from(work.0).unwrap_or(usize::MAX),
-        )
-        .map_err(|error| wrap(TextGlyphRasterError::Outline(error)))?;
+        let (segments, cost) =
+            read_bounded_truetype_outline(face, id, usize::try_from(work.0).unwrap_or(usize::MAX))
+                .map_err(|error| wrap(TextGlyphRasterError::Outline(error)))?;
         work.charge(u64::try_from(cost).map_err(|_| raster_error(RasterError::WorkLimit))?)
             .map_err(raster_error)?;
         let edges = polygon_edges(&segments, matrix, &sampled, &mut work).map_err(raster_error)?;

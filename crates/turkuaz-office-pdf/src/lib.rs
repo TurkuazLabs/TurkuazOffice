@@ -98,7 +98,8 @@ pub use png::{PngEncodeError, encode_raster_png};
 pub use raster::{
     ClassicRasterError, ClassicTextRasterError, PdfRasterPage, RasterError, TextGlyphRasterError,
     TrueTypeRasterError, rasterize_classic_antialiased_page, rasterize_classic_fill_page,
-    rasterize_classic_path_page, rasterize_classic_text_page, rasterize_truetype_glyph,
+    rasterize_classic_mixed_page, rasterize_classic_path_page, rasterize_classic_text_page,
+    rasterize_truetype_glyph,
 };
 pub use service::{PdfInputError, read_pdf_envelope};
 pub use text_layout::{

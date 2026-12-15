@@ -1325,3 +1325,27 @@ ACCEPTANCE: seven synthetic PDF tests for widths, paint order, colors,
 horizontal scale/rise, invisible text, missing glyph, stroke and mixed
 path rejection, empty page and fractional samples. Candidate local
 build/fmt/clippy/tests NOT RUN (no Rust toolchain). No merge/release.
+
+P-PDF.30F.11 review: 82fa446 workspace-ci 49510493253.
+Windows and Ubuntu runtime PASS, 48 composite/raster tests on
+Windows including seven text raster tests. Rust quality Format failed;
+7 exact hunks applied from job 152423668711. Clippy NOT RUN.
+Community preview and reachability PASS.
+
+## P-PDF.30F.12 - Mixed classic page raster bridge
+
+GOAL: one instruction traversal dispatches to existing vector and
+text state machines, with common graphics-state commands applied
+to both. Preserve construction-object boundaries, q/Q restoration,
+and exact instruction order, including repeated stream references.
+Record bounded path/glyph indices, not sorted byte offsets. Render
+into one existing 2x2 sample buffer using common work limits and
+font cache, then resolve once. Preserve existing path/text-only APIs.
+Unsupported clipping, images, stroke text, and invalid overlapping
+construction objects fail without a partial bitmap. No new dependencies.
+
+ACCEPTANCE: six synthetic PDF tests for vector/text/vector overlap,
+shared transform/color/stack, parity with existing raster APIs,
+invalid interleaving, late unsupported operations and fractional
+sample compositing. Candidate local build/fmt/clippy/tests NOT RUN.
+No merge/release.

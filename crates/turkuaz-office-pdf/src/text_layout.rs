@@ -16,10 +16,11 @@ use crate::graphics_state::{
     GraphicsStateError, StateMachine, checked, concatenate, number, numbers,
 };
 use crate::model::{
-    ClassicContentInstruction, PdfAffineMatrix, PdfDeviceColor, PdfEnvelope, PdfObjectReference,
-    PdfValue,
+    ClassicContentInstruction, ClassicPathPaint, PdfAffineMatrix, PdfDeviceColor, PdfEnvelope,
+    PdfObjectReference, PdfValue,
 };
 use crate::page_tree::read_tree_indexed;
+use crate::vector_path::{ClassicVectorError, VectorMachine, VectorPathError};
 
 const IDENTITY: PdfAffineMatrix = PdfAffineMatrix([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
 
@@ -418,4 +419,111 @@ pub(crate) fn read_text_page_with_fonts(
         glyphs,
     };
     Ok((page, fonts, index))
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum PagePaint {
+    Path(usize),
+    Glyph(usize),
+}
+
+pub(crate) struct MixedPage<'a> {
+    pub layout: ClassicTextPage,
+    pub fonts: ClassicPageFonts,
+    pub index: DictionaryIndex<'a>,
+    pub paths: Vec<ClassicPathPaint>,
+    pub order: Vec<PagePaint>,
+}
+
+pub(crate) enum MixedPageError {
+    Text(ClassicTextError),
+    Vector(ClassicVectorError),
+}
+
+// @dev-id TO-PDF-MIXED-001
+// @purpose Dispatch one instruction sequence to the existing state machines.
+// @reason Source order cannot be reconstructed by independently sorting
+// glyph and path offsets, especially across repeated content streams.
+// @contract State commands reach both machines; construction objects never overlap.
+pub(crate) fn read_mixed_page(
+    envelope: &PdfEnvelope,
+    page_index: usize,
+) -> Result<MixedPage<'_>, MixedPageError> {
+    let page = read_classic_page_instructions(envelope, page_index)
+        .map_err(|error| MixedPageError::Text(ClassicTextError::Instruction(error)))?;
+    let (tree, index) = read_tree_indexed(envelope).map_err(|error| {
+        MixedPageError::Text(ClassicTextError::Resources(FontResourceError::Tree(error)))
+    })?;
+    let fonts = read_fonts_indexed(&tree, &index, page_index)
+        .map_err(|error| MixedPageError::Text(ClassicTextError::Resources(error)))?;
+    let mut text = Machine::new(&index, &fonts.fonts);
+    let mut vector = VectorMachine::default();
+    let mut order = Vec::new();
+    for instruction in &page.instructions {
+        let text_error = |error| {
+            MixedPageError::Text(ClassicTextError::State {
+                stream: instruction.stream,
+                byte_offset: instruction.byte_offset,
+                error,
+            })
+        };
+        let vector_error = |error| {
+            MixedPageError::Vector(ClassicVectorError::Path {
+                stream: instruction.stream,
+                byte_offset: instruction.byte_offset,
+                error,
+            })
+        };
+        let glyph_start = text.glyphs.len();
+        let path_start = vector.paint_count();
+        match instruction.operator {
+            "m" | "l" | "c" | "v" | "y" | "re" | "h" | "S" | "s" | "f" | "F"
+            | "f*" | "B" | "B*" | "b" | "b*" | "n" | "W" | "W*" => {
+                if text.object.is_some() {
+                    return Err(text_error(TextLayoutError::UnsupportedInstruction));
+                }
+                vector.apply(instruction).map_err(vector_error)?;
+            }
+            "BT" | "ET" | "Tf" | "Tc" | "Tw" | "Tz" | "TL" | "Ts" | "Tr" | "Tm"
+            | "Td" | "TD" | "T*" | "Tj" | "'" | "\"" | "TJ" => {
+                if vector.has_path() {
+                    return Err(vector_error(VectorPathError::StateInsidePath));
+                }
+                text.apply(instruction).map_err(text_error)?;
+            }
+            _ => {
+                // The text machine rejects unknown operators and q/Q/cm
+                // inside BT/ET. The vector machine rejects state changes
+                // inside a path. Both retain identical graphics state.
+                vector.apply(instruction).map_err(vector_error)?;
+                text.apply(instruction).map_err(text_error)?;
+            }
+        }
+        let glyph_end = text.glyphs.len();
+        let path_end = vector.paint_count();
+        order
+            .try_reserve(glyph_end - glyph_start + path_end - path_start)
+            .map_err(|_| text_error(TextLayoutError::AllocationFailed))?;
+        order.extend((glyph_start..glyph_end).map(PagePaint::Glyph));
+        order.extend((path_start..path_end).map(PagePaint::Path));
+    }
+    if text.object.is_some() {
+        return Err(MixedPageError::Text(ClassicTextError::UnclosedText));
+    }
+    if !text.graphics.is_balanced() || !text.stack.is_empty() {
+        return Err(MixedPageError::Text(ClassicTextError::UnbalancedStack));
+    }
+    let paths = vector.finish().map_err(MixedPageError::Vector)?;
+    let layout = ClassicTextPage {
+        page: page.page,
+        font_names: fonts.fonts.iter().map(|font| font.name.clone()).collect(),
+        glyphs: text.glyphs,
+    };
+    Ok(MixedPage {
+        layout,
+        fonts,
+        index,
+        paths,
+        order,
+    })
 }
