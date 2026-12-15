@@ -9,9 +9,7 @@ use std::sync::{Mutex, TryLockError};
 
 use tauri::{AppHandle, Manager, State, ipc::Response};
 
-use crate::config::constants::{
-    ERROR_PDF_VIEWER_BUSY, ERROR_PDF_VIEWER_WORKER, ERROR_STATE_LOCK,
-};
+use crate::config::constants::{ERROR_PDF_VIEWER_BUSY, ERROR_PDF_VIEWER_WORKER, ERROR_STATE_LOCK};
 use crate::services::pdf_desktop_service::PdfDesktopService;
 use crate::tools::pdf_open_dialog_tool::pick_pdf_reader;
 use crate::views::error_dto::DesktopErrorDto;
@@ -55,7 +53,9 @@ pub async fn pdf_open_document(app: AppHandle) -> Result<Option<PdfDocumentDto>,
 pub fn pdf_get_document(
     state: State<'_, PdfDesktopState>,
 ) -> Result<Option<PdfDocumentDto>, DesktopErrorDto> {
-    with_service(state.inner(), |service| Ok(service.document().map(Into::into)))
+    with_service(state.inner(), |service| {
+        Ok(service.document().map(Into::into))
+    })
 }
 
 #[tauri::command]

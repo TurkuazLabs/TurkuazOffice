@@ -815,3 +815,11 @@ PDF service integration tests. Frontend/web/WASM PASS. Rust quality
 failed Format only; applied four exact hunks from job 152278050044.
 Native IPC and frontend candidate require exact SHA build, fmt,
 clippy, tests and real desktop smoke. No merge/release.
+
+P-PDF.29 verification: exact SHA 1febdc1 workspace-ci 49467945310
+Windows/Ubuntu Rust tests, frontend (162 tests), web and WASM PASS.
+Rust quality failed Format only; applied six exact hunks from job
+152280886239. Linux preview build PASS; Windows packaging pending
+at review. Per owner request, manual desktop acceptance and package
+installation are deferred to a consolidated milestone. Retain CI
+and source-level regressions; no release.

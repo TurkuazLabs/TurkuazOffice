@@ -34,9 +34,9 @@ impl From<PdfDesktopError> for DesktopErrorDto {
         let code = match error {
             PdfDesktopError::NoDocument => ERROR_PDF_VIEWER_NO_DOCUMENT,
             PdfDesktopError::PageOutOfRange => ERROR_PDF_VIEWER_PAGE_RANGE,
-            PdfDesktopError::Input(_) | PdfDesktopError::Layout(_) | PdfDesktopError::EmptyDocument => {
-                ERROR_PDF_VIEWER_INVALID
-            }
+            PdfDesktopError::Input(_)
+            | PdfDesktopError::Layout(_)
+            | PdfDesktopError::EmptyDocument => ERROR_PDF_VIEWER_INVALID,
             PdfDesktopError::Raster(_) => ERROR_PDF_VIEWER_RENDER,
             PdfDesktopError::Png(_) => ERROR_PDF_VIEWER_PNG,
         };

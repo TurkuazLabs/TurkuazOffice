@@ -9,7 +9,9 @@ use turkuaz_office_desktop_lib::services::pdf_desktop_service::{
     PdfDesktopDocument, PdfDesktopError,
 };
 use turkuaz_office_desktop_lib::tools::pdf_open_dialog_tool::PdfOpenError;
-use turkuaz_office_desktop_lib::views::{error_dto::DesktopErrorDto, pdf_viewer_dto::PdfDocumentDto};
+use turkuaz_office_desktop_lib::views::{
+    error_dto::DesktopErrorDto, pdf_viewer_dto::PdfDocumentDto,
+};
 use turkuaz_office_pdf::{ClassicRasterError, PdfInputError, PngEncodeError, RasterError};
 
 #[test]

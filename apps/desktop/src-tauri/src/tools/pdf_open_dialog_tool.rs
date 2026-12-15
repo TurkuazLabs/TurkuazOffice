@@ -31,12 +31,18 @@ pub fn pick_pdf_reader(app: &AppHandle) -> Result<Option<File>, PdfOpenError> {
     else {
         return Ok(None);
     };
-    let path = selected.into_path().map_err(|_| PdfOpenError::InvalidPath)?;
+    let path = selected
+        .into_path()
+        .map_err(|_| PdfOpenError::InvalidPath)?;
     if !path.is_file() {
         return Err(PdfOpenError::InvalidPath);
     }
     let file = File::open(path).map_err(|_| PdfOpenError::ReadFailed)?;
-    if !file.metadata().map_err(|_| PdfOpenError::ReadFailed)?.is_file() {
+    if !file
+        .metadata()
+        .map_err(|_| PdfOpenError::ReadFailed)?
+        .is_file()
+    {
         return Err(PdfOpenError::InvalidPath);
     }
     Ok(Some(file))
