@@ -76,9 +76,18 @@ impl BoundedOutput {
         if bytes.len() > self.limit - self.bytes.len() {
             return Err(PngEncodeError::OutputLimit);
         }
-        self.bytes
-            .try_reserve(bytes.len())
-            .map_err(|_| PngEncodeError::AllocationFailed)?;
+        let required = self.bytes.len() + bytes.len();
+        if required > self.bytes.capacity() {
+            let target = self
+                .bytes
+                .capacity()
+                .saturating_mul(2)
+                .max(required)
+                .min(self.limit);
+            self.bytes
+                .try_reserve_exact(target - self.bytes.len())
+                .map_err(|_| PngEncodeError::AllocationFailed)?;
+        }
         self.bytes.extend_from_slice(bytes);
         Ok(())
     }
@@ -213,6 +222,6 @@ mod tests {
         assert!(output.write_all(b"e").is_err());
         assert_eq!(output.bytes, b"abcd");
         assert_eq!(output.failure, Some(PngEncodeError::OutputLimit));
-        assert!(output.write_all(b"").is_err());
+        assert!(output.write(b"").is_err());
     }
 }
