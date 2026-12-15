@@ -1,7 +1,7 @@
 # 📄 Dosya Yolu: REPO_ROOT/.github/workflows/community-preview.yml
 # 📌 Amac: Community Writer Preview icin Windows raw EXE ve Linux DEB/AppImage paketlerini gercek CI runner'larinda uretir
 # 📌 Modul - FileType: Config - YAML
-# Version: 0.3.10
+# Version: 0.3.11
 # Aciklama: Pull request ve manuel calistirmalarda TurkuazInstaller icin ham EXE, SHA-256 checksum ve GitHub Actions artifactlari uretir
 # Bagimli Oldugu Katman: CI | Distribution
 
@@ -208,7 +208,7 @@ jobs:
           python tools/collect-rust-license-inventory.py --lock turkuaz-installer-source/rust/Cargo.lock --cargo-home $cargoHome --output (Join-Path $evidence 'installer-registry-licenses.json') --notice-archive (Join-Path $evidence 'installer-notice-candidates.zip')
           if ($LASTEXITCODE -ne 0) { throw 'Installer license inventory failed' }
 
-      - name: Smoke test actual Office unsigned local installation
+      - name: Smoke test actual Office installation and native window
         shell: pwsh
         env:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
