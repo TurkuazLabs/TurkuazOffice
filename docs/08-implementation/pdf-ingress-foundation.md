@@ -950,3 +950,21 @@ mapping; 95 ASCII and 96 Latin-1 table slots verified. Corrected
 unknown-glyph negative fixture to avoid the reserved u prefix.
 This is static coverage, not a Rust test result. Baseline Rust
 quality PASS; Windows/Ubuntu runtime tests pending.
+
+## P-PDF.30E.2 - Bounded simple ToUnicode CMap grammar
+
+GOAL: parse decoded single-byte ToUnicode data without executing
+PostScript. Recognize the conventional resource wrapper or a bare
+begincmap/endcmap body, inert supported metadata, codespace ranges,
+bfchar, scalar bfrange and array bfrange. Decode UTF-16BE including
+surrogate pairs and multiple scalars. Reject overlapping codespaces,
+duplicate mappings, invalid code widths/UTF-16, range overflow,
+trailing instructions and unsupported resource operators. Bound input
+to 256 KiB, block count to 100, destination to 64 bytes and mapped
+codes to 256. No external resources or dependencies. Stream lookup
+and page extraction integration are the next separate step.
+
+ACCEPTANCE: eight integration tests. Prior exact SHA 445c240
+workspace-ci 49470848974 Rust quality and Ubuntu Rust tests PASS;
+Windows pending during development. Text layout, glyph fallback
+and CMap candidate tests/build/fmt/clippy NOT RUN. No merge/release.

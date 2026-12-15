@@ -122,3 +122,8 @@ pub(crate) const MAX_PAGE_TEXT_GLYPHS: usize = 100_000;
 
 /// Maximum UTF-8 text output per selected page, independent of glyph count.
 pub(crate) const MAX_PAGE_UNICODE_BYTES: usize = 4 * 1024 * 1024;
+
+/// Strict simple-font ToUnicode CMap parser limits, not PDF format maxima.
+pub(crate) const MAX_SIMPLE_CMAP_BYTES: usize = 256 * 1024;
+pub(crate) const MAX_CMAP_BLOCK_ENTRIES: usize = 100;
+pub(crate) const MAX_CMAP_DESTINATION_BYTES: usize = 64;
