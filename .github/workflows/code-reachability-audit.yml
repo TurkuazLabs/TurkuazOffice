@@ -1,7 +1,7 @@
-# 📄 Dosya Yolu: E:/Projects/TurkuazOffice/.github/workflows/code-reachability-audit.yml
+# 📄 Dosya Yolu: REPO_ROOT/.github/workflows/code-reachability-audit.yml
 # 📌 Amac: Desktop/Web unreachable code ve Rust dependency adaylarini silmeden CI artifact olarak raporlar
 # 📌 Modul - FileType: Config - YAML
-# Version: 0.1.0
+# Version: 0.1.1
 # Aciklama: Knip full/production ve cargo-machete text audit'lerini typed build CI'dan ayri advisory kalite hattinda calistirir
 # Bagimli Oldugu Katman: CI -> Tool -> Config
 
@@ -41,10 +41,12 @@ jobs:
         working-directory: apps/${{ matrix.module }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
 
@@ -91,7 +93,7 @@ jobs:
           NODE
 
       - name: Upload Knip Candidate Reports
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: knip-${{ matrix.module }}
           path: |
@@ -106,10 +108,12 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: 1.98.1
 
@@ -139,7 +143,7 @@ jobs:
           fi
 
       - name: Upload Rust Candidate Report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: cargo-machete
           path: cargo-machete.txt
