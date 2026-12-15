@@ -66,8 +66,8 @@ pub use font_resources::{
     ClassicFontResource, ClassicPageFonts, FontResourceError, read_classic_page_fonts,
 };
 pub use font_unicode::{
-    ClassicUnicodePage, FontUnicodeError, GlyphUnicodeError, SimpleFontUnicode,
-    UnicodePageError, glyph_name_to_unicode, read_classic_unicode_page, read_simple_font_unicode,
+    ClassicUnicodePage, FontUnicodeError, GlyphUnicodeError, SimpleFontUnicode, UnicodePageError,
+    glyph_name_to_unicode, read_classic_unicode_page, read_simple_font_unicode,
 };
 pub use graphics_state::{ClassicGraphicsError, GraphicsStateError, read_classic_graphics_state};
 pub use model::{

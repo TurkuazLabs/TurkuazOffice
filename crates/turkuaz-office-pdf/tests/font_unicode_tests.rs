@@ -26,10 +26,21 @@ fn font(encoding: &str) -> ClassicFontResource {
 #[test]
 fn unicode_maps_turkish_names_and_common_symbols() {
     for (name, expected) in [
-        ("Gbreve", "Ğ"), ("gbreve", "ğ"), ("Idotaccent", "İ"), ("dotlessi", "ı"),
-        ("Scedilla", "Ş"), ("scedilla", "ş"), ("Ccedilla", "Ç"), ("ccedilla", "ç"),
-        ("Odieresis", "Ö"), ("odieresis", "ö"), ("Udieresis", "Ü"), ("udieresis", "ü"),
-        ("Euro", "€"), ("fi", "\u{fb01}"), ("bullet", "•"),
+        ("Gbreve", "Ğ"),
+        ("gbreve", "ğ"),
+        ("Idotaccent", "İ"),
+        ("dotlessi", "ı"),
+        ("Scedilla", "Ş"),
+        ("scedilla", "ş"),
+        ("Ccedilla", "Ç"),
+        ("ccedilla", "ç"),
+        ("Odieresis", "Ö"),
+        ("odieresis", "ö"),
+        ("Udieresis", "Ü"),
+        ("udieresis", "ü"),
+        ("Euro", "€"),
+        ("fi", "\u{fb01}"),
+        ("bullet", "•"),
     ] {
         assert_eq!(glyph_name_to_unicode(name.as_bytes()).unwrap(), expected);
     }
@@ -50,12 +61,30 @@ fn unicode_supports_explicit_scalars_suffixes_and_sequences() {
 
 #[test]
 fn unicode_rejects_invalid_names_surrogates_and_out_of_range_scalars() {
-    for name in ["", ".notdef", "A__B", "uni123", "uni00ff", "u110000", "uniD800", "uniD83DDE00"] {
+    for name in [
+        "",
+        ".notdef",
+        "A__B",
+        "uni123",
+        "uni00ff",
+        "u110000",
+        "uniD800",
+        "uniD83DDE00",
+    ] {
         assert!(glyph_name_to_unicode(name.as_bytes()).is_err(), "{name}");
     }
-    assert_eq!(glyph_name_to_unicode(b"customglyph"), Err(GlyphUnicodeError::UnknownGlyph));
-    assert_eq!(glyph_name_to_unicode(&[0xff]), Err(GlyphUnicodeError::InvalidName));
-    assert_eq!(glyph_name_to_unicode(&[b'A'; 128]), Err(GlyphUnicodeError::NameLimit));
+    assert_eq!(
+        glyph_name_to_unicode(b"customglyph"),
+        Err(GlyphUnicodeError::UnknownGlyph)
+    );
+    assert_eq!(
+        glyph_name_to_unicode(&[0xff]),
+        Err(GlyphUnicodeError::InvalidName)
+    );
+    assert_eq!(
+        glyph_name_to_unicode(&[b'A'; 128]),
+        Err(GlyphUnicodeError::NameLimit)
+    );
 }
 
 #[test]
@@ -65,7 +94,11 @@ fn unicode_covers_every_defined_predefined_encoding_slot() {
         let encoding = read_simple_font_encoding(&font).unwrap();
         let map = read_simple_font_unicode(&font).unwrap();
         for code in 0..=u8::MAX {
-            assert_eq!(map.unicode(code).is_some(), encoding.glyph_name(code).is_some(), "{base}: {code}");
+            assert_eq!(
+                map.unicode(code).is_some(),
+                encoding.glyph_name(code).is_some(),
+                "{base}: {code}"
+            );
         }
     }
     let map = read_simple_font_unicode(&font("WinAnsiEncoding")).unwrap();
@@ -79,7 +112,13 @@ fn unicode_never_silently_ignores_explicit_to_unicode() {
     let mut font = font("WinAnsiEncoding");
     font.dictionary.insert(
         b"ToUnicode".to_vec(),
-        PdfValue::Reference(PdfObjectReference { object_number: 5, generation: 0 }),
+        PdfValue::Reference(PdfObjectReference {
+            object_number: 5,
+            generation: 0,
+        }),
     );
-    assert_eq!(read_simple_font_unicode(&font), Err(FontUnicodeError::ToUnicodeUnsupported));
+    assert_eq!(
+        read_simple_font_unicode(&font),
+        Err(FontUnicodeError::ToUnicodeUnsupported)
+    );
 }

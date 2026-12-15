@@ -56,7 +56,9 @@ fn destination(bytes: &[u8]) -> Result<String, ToUnicodeError> {
     if bytes.is_empty() || !bytes.len().is_multiple_of(2) {
         return Err(ToUnicodeError::InvalidUtf16);
     }
-    let units = bytes.chunks_exact(2).map(|pair| u16::from_be_bytes([pair[0], pair[1]]));
+    let units = bytes
+        .chunks_exact(2)
+        .map(|pair| u16::from_be_bytes([pair[0], pair[1]]));
     char::decode_utf16(units)
         .map(|value| value.map_err(|_| ToUnicodeError::InvalidUtf16))
         .collect()
@@ -281,8 +283,8 @@ impl<'a> Parser<'a> {
         if self.metadata & flag != 0 {
             return Err(ToUnicodeError::Syntax);
         }
-        let (value, rest, _) = read_content_operand(self.input)
-            .map_err(|_| ToUnicodeError::Syntax)?;
+        let (value, rest, _) =
+            read_content_operand(self.input).map_err(|_| ToUnicodeError::Syntax)?;
         self.input = rest;
         let valid = match key {
             b"CIDSystemInfo" => matches!(value, PdfValue::Dictionary(_)),

@@ -968,3 +968,7 @@ ACCEPTANCE: eight integration tests. Prior exact SHA 445c240
 workspace-ci 49470848974 Rust quality and Ubuntu Rust tests PASS;
 Windows pending during development. Text layout, glyph fallback
 and CMap candidate tests/build/fmt/clippy NOT RUN. No merge/release.
+
+P-PDF.30E.2 review: exact SHA 0ae5490 Rust quality failed Format;
+applied 38 exact rustfmt hunks from job 152293674476. Runtime
+Rust tests pending at review. No Clippy PASS claim. No merge/release.

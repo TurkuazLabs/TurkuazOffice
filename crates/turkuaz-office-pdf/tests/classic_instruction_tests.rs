@@ -1285,7 +1285,10 @@ fn text_layout_positions_codes_with_character_and_word_spacing() {
     let pdf = text_fixture(&[b"BT /F1 20 Tf 1 Tc 3 Tw 50 Tz 10 20 Td (A B) Tj ET"]);
     let page = read_classic_text_page(&pdf, 0).unwrap();
     assert_eq!(page.font_names, vec![b"F1".to_vec()]);
-    assert_eq!(page.glyphs.iter().map(|g| g.code).collect::<Vec<_>>(), b"A B");
+    assert_eq!(
+        page.glyphs.iter().map(|g| g.code).collect::<Vec<_>>(),
+        b"A B"
+    );
     let g = &page.glyphs;
     assert_eq!(g[0].matrix.0, [10.0, 0.0, 0.0, 20.0, 10.0, 20.0]);
     assert_eq!(g[0].advance, 5.5);
@@ -1312,18 +1315,32 @@ fn text_layout_tj_adjustments_are_scaled_and_signed() {
 fn text_layout_line_moves_use_line_matrix_and_quote_operators() {
     use turkuaz_office_pdf::read_classic_text_page;
 
-    let pdf = text_fixture(&[b"BT /F1 10 Tf 5 50 Td 12 TL (A) Tj (B) ' 2 1 ( A) \" 3 -8 TD (B) Tj T* (A) Tj ET"]);
+    let pdf = text_fixture(&[
+        b"BT /F1 10 Tf 5 50 Td 12 TL (A) Tj (B) ' 2 1 ( A) \" 3 -8 TD (B) Tj T* (A) Tj ET",
+    ]);
     let page = read_classic_text_page(&pdf, 0).unwrap();
     let g = &page.glyphs;
     let origins: Vec<_> = g.iter().map(|g| (g.matrix.0[4], g.matrix.0[5])).collect();
-    assert_eq!(origins, [(5.0, 50.0), (5.0, 38.0), (5.0, 26.0), (10.5, 26.0), (8.0, 18.0), (8.0, 10.0)]);
+    assert_eq!(
+        origins,
+        [
+            (5.0, 50.0),
+            (5.0, 38.0),
+            (5.0, 26.0),
+            (10.5, 26.0),
+            (8.0, 18.0),
+            (8.0, 10.0)
+        ]
+    );
 }
 
 #[test]
 fn text_layout_combines_ctm_rotation_and_rise() {
     use turkuaz_office_pdf::read_classic_text_page;
 
-    let pdf = text_fixture(&[b"q 2 0 0 3 4 5 cm 1 0 0 rg BT /F1 10 Tf 2 Ts 0 1 -1 0 10 20 Tm (AB) Tj ET Q"]);
+    let pdf = text_fixture(&[
+        b"q 2 0 0 3 4 5 cm 1 0 0 rg BT /F1 10 Tf 2 Ts 0 1 -1 0 10 20 Tm (AB) Tj ET Q",
+    ]);
     let page = read_classic_text_page(&pdf, 0).unwrap();
     let g = &page.glyphs;
     assert_eq!(g[0].matrix.0, [0.0, 30.0, -20.0, 0.0, 20.0, 65.0]);
@@ -1341,7 +1358,10 @@ fn text_layout_preserves_text_state_across_objects_and_streams_and_restores_q() 
     ]);
     let page = read_classic_text_page(&pdf, 0).unwrap();
     let g = &page.glyphs;
-    assert_eq!(g.iter().map(|g| g.advance).collect::<Vec<_>>(), [7.0, 9.0, 7.0, 7.0]);
+    assert_eq!(
+        g.iter().map(|g| g.advance).collect::<Vec<_>>(),
+        [7.0, 9.0, 7.0, 7.0]
+    );
     assert_eq!(g[2].matrix.0[4], 0.0);
     assert_eq!(g[3].matrix.0[4], 7.0);
     assert_eq!(g[0].stream, reference(4));
@@ -1353,9 +1373,18 @@ fn text_layout_retains_nonpainting_mode_and_rejects_clip_modes() {
     use turkuaz_office_pdf::{ClassicTextError, TextLayoutError, read_classic_text_page};
 
     let pdf = text_fixture(&[b"BT /F1 10 Tf 3 Tr (A) Tj ET"]);
-    assert_eq!(read_classic_text_page(&pdf, 0).unwrap().glyphs[0].render_mode, 3);
+    assert_eq!(
+        read_classic_text_page(&pdf, 0).unwrap().glyphs[0].render_mode,
+        3
+    );
     let pdf = text_fixture(&[b"BT 4 Tr ET"]);
-    assert!(matches!(read_classic_text_page(&pdf, 0), Err(ClassicTextError::State { error: TextLayoutError::UnsupportedRenderMode, .. })));
+    assert!(matches!(
+        read_classic_text_page(&pdf, 0),
+        Err(ClassicTextError::State {
+            error: TextLayoutError::UnsupportedRenderMode,
+            ..
+        })
+    ));
 }
 
 #[test]
@@ -1367,14 +1396,28 @@ fn text_layout_rejects_invalid_state_transitions_and_mixed_path_programs() {
         (b"ET".as_slice(), TextLayoutError::OutsideText),
         (b"(A) Tj".as_slice(), TextLayoutError::OutsideText),
         (b"BT (A) Tj ET".as_slice(), TextLayoutError::MissingFont),
-        (b"BT /Unknown 12 Tf ET".as_slice(), TextLayoutError::UnknownFont),
-        (b"0 0 1 1 re f".as_slice(), TextLayoutError::UnsupportedInstruction),
+        (
+            b"BT /Unknown 12 Tf ET".as_slice(),
+            TextLayoutError::UnknownFont,
+        ),
+        (
+            b"0 0 1 1 re f".as_slice(),
+            TextLayoutError::UnsupportedInstruction,
+        ),
     ] {
         let pdf = text_fixture(&[payload]);
-        assert!(matches!(read_classic_text_page(&pdf, 0), Err(ClassicTextError::State { error, .. }) if error == expected));
+        assert!(
+            matches!(read_classic_text_page(&pdf, 0), Err(ClassicTextError::State { error, .. }) if error == expected)
+        );
     }
-    assert_eq!(read_classic_text_page(&text_fixture(&[b"BT"]), 0), Err(ClassicTextError::UnclosedText));
-    assert_eq!(read_classic_text_page(&text_fixture(&[b"q"]), 0), Err(ClassicTextError::UnbalancedStack));
+    assert_eq!(
+        read_classic_text_page(&text_fixture(&[b"BT"]), 0),
+        Err(ClassicTextError::UnclosedText)
+    );
+    assert_eq!(
+        read_classic_text_page(&text_fixture(&[b"q"]), 0),
+        Err(ClassicTextError::UnbalancedStack)
+    );
 }
 
 #[test]
@@ -1389,9 +1432,21 @@ fn text_layout_enforces_aggregate_glyph_and_numeric_limits() {
     }
     payload.extend_from_slice(b"ET");
     let pdf = text_fixture(&[&payload]);
-    assert!(matches!(read_classic_text_page(&pdf, 0), Err(ClassicTextError::State { error: TextLayoutError::GlyphLimit, .. })));
+    assert!(matches!(
+        read_classic_text_page(&pdf, 0),
+        Err(ClassicTextError::State {
+            error: TextLayoutError::GlyphLimit,
+            ..
+        })
+    ));
     let pdf = text_fixture(&[b"BT /F1 1000000000 Tf 1000000000 Tz (A) Tj ET"]);
-    assert!(matches!(read_classic_text_page(&pdf, 0), Err(ClassicTextError::State { error: TextLayoutError::Graphics(GraphicsStateError::NumericLimit), .. })));
+    assert!(matches!(
+        read_classic_text_page(&pdf, 0),
+        Err(ClassicTextError::State {
+            error: TextLayoutError::Graphics(GraphicsStateError::NumericLimit),
+            ..
+        })
+    ));
 }
 
 #[test]
@@ -1405,7 +1460,10 @@ fn unicode_page_extracts_turkish_and_keeps_glyph_byte_ranges() {
     let page = read_classic_unicode_page(&pdf, 0).unwrap();
     assert_eq!(page.text, "ĞğİıŞşfi");
     assert_eq!(page.layout.glyphs.len(), 7);
-    assert_eq!(page.utf8_ranges, [0..2, 2..4, 4..6, 6..8, 8..10, 10..12, 12..14]);
+    assert_eq!(
+        page.utf8_ranges,
+        [0..2, 2..4, 4..6, 6..8, 8..10, 10..12, 12..14]
+    );
     assert_eq!(&page.text[page.utf8_ranges[6].clone()], "fi");
     assert_eq!(page.layout.glyphs[6].matrix.0[4], 36.0);
 }
@@ -1420,6 +1478,9 @@ fn unicode_page_rejects_unmapped_code_instead_of_guessing() {
     );
     assert_eq!(
         read_classic_unicode_page(&pdf, 0),
-        Err(UnicodePageError::UnmappedCode { glyph_index: 1, code: 0 })
+        Err(UnicodePageError::UnmappedCode {
+            glyph_index: 1,
+            code: 0
+        })
     );
 }

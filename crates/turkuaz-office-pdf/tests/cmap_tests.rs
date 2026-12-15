@@ -33,7 +33,14 @@ CMapName currentdict /CMap defineresource pop
 end end
 "#;
     let map = parse_simple_to_unicode(input).unwrap();
-    for (code, expected) in [(65, "Ğ"), (66, "ğ"), (67, "İ"), (68, "ı"), (69, "Ş"), (70, "ş")] {
+    for (code, expected) in [
+        (65, "Ğ"),
+        (66, "ğ"),
+        (67, "İ"),
+        (68, "ı"),
+        (69, "Ş"),
+        (70, "ş"),
+    ] {
         assert_eq!(map.unicode(code), Some(expected));
     }
     assert_eq!(map.unicode(0), None);
@@ -50,7 +57,8 @@ fn cmap_decodes_utf16_surrogates_and_multi_scalar_destinations() {
 
 #[test]
 fn cmap_reads_scalar_and_array_ranges_with_exact_endpoints() {
-    let input = body("2 beginbfrange <10> <12> <0041> <FD> <FF> [<0130> <0131> <00660069>] endbfrange");
+    let input =
+        body("2 beginbfrange <10> <12> <0041> <FD> <FF> [<0130> <0131> <00660069>] endbfrange");
     let map = parse_simple_to_unicode(input.as_bytes()).unwrap();
     assert_eq!(map.unicode(0x10), Some("A"));
     assert_eq!(map.unicode(0x12), Some("C"));
@@ -75,16 +83,32 @@ fn cmap_rejects_malformed_utf16_and_odd_hex() {
 #[test]
 fn cmap_rejects_codespace_conflicts_duplicate_mappings_and_multibyte_codes() {
     for (input, expected) in [
-        ("begincmap 2 begincodespacerange <00> <10> <10> <20> endcodespacerange endcmap", ToUnicodeError::OverlappingCodeSpace),
-        ("begincmap 1 begincodespacerange <10> <20> endcodespacerange 1 beginbfchar <01> <0041> endbfchar endcmap", ToUnicodeError::CodeOutsideSpace),
-        ("begincmap 1 begincodespacerange <0000> <FFFF> endcodespacerange endcmap", ToUnicodeError::UnsupportedCodeWidth),
-        ("begincmap 1 begincodespacerange <FF> <00> endcodespacerange endcmap", ToUnicodeError::InvalidCodeRange),
+        (
+            "begincmap 2 begincodespacerange <00> <10> <10> <20> endcodespacerange endcmap",
+            ToUnicodeError::OverlappingCodeSpace,
+        ),
+        (
+            "begincmap 1 begincodespacerange <10> <20> endcodespacerange 1 beginbfchar <01> <0041> endbfchar endcmap",
+            ToUnicodeError::CodeOutsideSpace,
+        ),
+        (
+            "begincmap 1 begincodespacerange <0000> <FFFF> endcodespacerange endcmap",
+            ToUnicodeError::UnsupportedCodeWidth,
+        ),
+        (
+            "begincmap 1 begincodespacerange <FF> <00> endcodespacerange endcmap",
+            ToUnicodeError::InvalidCodeRange,
+        ),
         ("begincmap endcmap", ToUnicodeError::MissingCodeSpace),
     ] {
         assert_eq!(parse_simple_to_unicode(input.as_bytes()), Err(expected));
     }
-    let input = body("1 beginbfchar <01> <0041> endbfchar 1 beginbfrange <01> <02> <0042> endbfrange");
-    assert_eq!(parse_simple_to_unicode(input.as_bytes()), Err(ToUnicodeError::DuplicateMapping));
+    let input =
+        body("1 beginbfchar <01> <0041> endbfchar 1 beginbfrange <01> <02> <0042> endbfrange");
+    assert_eq!(
+        parse_simple_to_unicode(input.as_bytes()),
+        Err(ToUnicodeError::DuplicateMapping)
+    );
 }
 
 #[test]
@@ -94,25 +118,49 @@ fn cmap_rejects_wrong_counts_and_range_overflow() {
         "1 beginbfrange <01> <02> [<0041>] endbfrange",
         "1 beginbfrange <01> <01> [<0041> <0042>] endbfrange",
     ] {
-        assert_eq!(parse_simple_to_unicode(body(mappings).as_bytes()), Err(ToUnicodeError::Syntax));
+        assert_eq!(
+            parse_simple_to_unicode(body(mappings).as_bytes()),
+            Err(ToUnicodeError::Syntax)
+        );
     }
     let input = body("1 beginbfrange <01> <02> <FFFF> endbfrange");
-    assert_eq!(parse_simple_to_unicode(input.as_bytes()), Err(ToUnicodeError::RangeOverflow));
+    assert_eq!(
+        parse_simple_to_unicode(input.as_bytes()),
+        Err(ToUnicodeError::RangeOverflow)
+    );
 }
 
 #[test]
 fn cmap_rejects_external_resource_operators_and_trailing_programs() {
     let input = body("/Identity-H usecmap");
-    assert_eq!(parse_simple_to_unicode(input.as_bytes()), Err(ToUnicodeError::UnsupportedOperator));
+    assert_eq!(
+        parse_simple_to_unicode(input.as_bytes()),
+        Err(ToUnicodeError::UnsupportedOperator)
+    );
     let input = format!("{} (unexpected) run", body(""));
-    assert_eq!(parse_simple_to_unicode(input.as_bytes()), Err(ToUnicodeError::Syntax));
+    assert_eq!(
+        parse_simple_to_unicode(input.as_bytes()),
+        Err(ToUnicodeError::Syntax)
+    );
 }
 
 #[test]
 fn cmap_enforces_input_block_and_destination_limits() {
-    assert_eq!(parse_simple_to_unicode(&vec![b' '; 256 * 1024 + 1]), Err(ToUnicodeError::InputLimit));
+    assert_eq!(
+        parse_simple_to_unicode(&vec![b' '; 256 * 1024 + 1]),
+        Err(ToUnicodeError::InputLimit)
+    );
     let input = body("101 beginbfchar endbfchar");
-    assert_eq!(parse_simple_to_unicode(input.as_bytes()), Err(ToUnicodeError::BlockLimit));
-    let input = body(&format!("1 beginbfchar <01> <{}> endbfchar", "0041".repeat(33)));
-    assert_eq!(parse_simple_to_unicode(input.as_bytes()), Err(ToUnicodeError::DestinationLimit));
+    assert_eq!(
+        parse_simple_to_unicode(input.as_bytes()),
+        Err(ToUnicodeError::BlockLimit)
+    );
+    let input = body(&format!(
+        "1 beginbfchar <01> <{}> endbfchar",
+        "0041".repeat(33)
+    ));
+    assert_eq!(
+        parse_simple_to_unicode(input.as_bytes()),
+        Err(ToUnicodeError::DestinationLimit)
+    );
 }

@@ -12,7 +12,9 @@ use crate::font_metrics::{FontMetricsError, SimpleFontMetrics, metrics};
 use crate::font_resources::{
     ClassicFontResource, ClassicPageFonts, FontResourceError, read_fonts_indexed,
 };
-use crate::graphics_state::{GraphicsStateError, StateMachine, checked, concatenate, number, numbers};
+use crate::graphics_state::{
+    GraphicsStateError, StateMachine, checked, concatenate, number, numbers,
+};
 use crate::model::{
     ClassicContentInstruction, PdfAffineMatrix, PdfDeviceColor, PdfEnvelope, PdfObjectReference,
     PdfValue,
@@ -196,7 +198,8 @@ impl<'a, 'b> Machine<'a, 'b> {
             return Err(TextLayoutError::MissingFont);
         }
         let adjustment = checked(
-            -number(value)? / SIMPLE_FONT_WIDTH_SCALE * parameters.size
+            -number(value)? / SIMPLE_FONT_WIDTH_SCALE
+                * parameters.size
                 * (parameters.scaling / 100.0),
         )?;
         let object = self.text_object()?;
@@ -226,7 +229,14 @@ impl<'a, 'b> Machine<'a, 'b> {
             .map_err(|_| TextLayoutError::AllocationFailed)?;
         let state = self.graphics.state();
         let horizontal_size = checked(parameters.size * (parameters.scaling / 100.0))?;
-        let em_matrix = [horizontal_size, 0.0, 0.0, parameters.size, 0.0, parameters.rise];
+        let em_matrix = [
+            horizontal_size,
+            0.0,
+            0.0,
+            parameters.size,
+            0.0,
+            parameters.rise,
+        ];
         for &code in bytes {
             let text_matrix = concatenate(object.matrix, em_matrix)?;
             let matrix = concatenate(state.matrix, text_matrix.0)?;
@@ -253,7 +263,10 @@ impl<'a, 'b> Machine<'a, 'b> {
         Ok(())
     }
 
-    fn show_array(&mut self, instruction: &ClassicContentInstruction) -> Result<(), TextLayoutError> {
+    fn show_array(
+        &mut self,
+        instruction: &ClassicContentInstruction,
+    ) -> Result<(), TextLayoutError> {
         let [PdfValue::Array(items)] = instruction.operands.as_slice() else {
             return Err(TextLayoutError::InvalidOperand);
         };
@@ -340,7 +353,10 @@ impl<'a, 'b> Machine<'a, 'b> {
                 match instruction.operator {
                     "q" => self.stack.push(self.parameters),
                     "Q" => {
-                        self.parameters = self.stack.pop().ok_or(TextLayoutError::UnsupportedInstruction)?;
+                        self.parameters = self
+                            .stack
+                            .pop()
+                            .ok_or(TextLayoutError::UnsupportedInstruction)?;
                     }
                     _ => {}
                 }
@@ -377,15 +393,17 @@ pub(crate) fn read_text_page_with_fonts(
         .map_err(ClassicTextError::Instruction)?;
     let (tree, index) = read_tree_indexed(envelope)
         .map_err(|error| ClassicTextError::Resources(FontResourceError::Tree(error)))?;
-    let fonts = read_fonts_indexed(&tree, &index, page_index)
-        .map_err(ClassicTextError::Resources)?;
+    let fonts =
+        read_fonts_indexed(&tree, &index, page_index).map_err(ClassicTextError::Resources)?;
     let mut machine = Machine::new(&index, &fonts.fonts);
     for instruction in &page.instructions {
-        machine.apply(instruction).map_err(|error| ClassicTextError::State {
-            stream: instruction.stream,
-            byte_offset: instruction.byte_offset,
-            error,
-        })?;
+        machine
+            .apply(instruction)
+            .map_err(|error| ClassicTextError::State {
+                stream: instruction.stream,
+                byte_offset: instruction.byte_offset,
+                error,
+            })?;
     }
     if machine.object.is_some() {
         return Err(ClassicTextError::UnclosedText);

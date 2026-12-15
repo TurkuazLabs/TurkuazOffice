@@ -93,13 +93,17 @@ fn named_scalar(name: &str) -> Option<char> {
         "trademark" => Some('\u{2122}'),
         "fi" => Some('\u{fb01}'),
         "fl" => Some('\u{fb02}'),
-        _ => table_scalar(name, 32, &ASCII_PUNCTUATION)
-            .or_else(|| table_scalar(name, 160, &LATIN1)),
+        _ => {
+            table_scalar(name, 32, &ASCII_PUNCTUATION).or_else(|| table_scalar(name, 160, &LATIN1))
+        }
     }
 }
 
 fn hex_scalar(hex: &str) -> Result<char, GlyphUnicodeError> {
-    if !hex.bytes().all(|byte| byte.is_ascii_digit() || (b'A'..=b'F').contains(&byte)) {
+    if !hex
+        .bytes()
+        .all(|byte| byte.is_ascii_digit() || (b'A'..=b'F').contains(&byte))
+    {
         return Err(GlyphUnicodeError::InvalidName);
     }
     let value = u32::from_str_radix(hex, 16).map_err(|_| GlyphUnicodeError::InvalidName)?;
@@ -143,7 +147,10 @@ pub fn glyph_name_to_unicode(name: &[u8]) -> Result<String, GlyphUnicodeError> {
         return Err(GlyphUnicodeError::InvalidName);
     }
     let name = std::str::from_utf8(name).map_err(|_| GlyphUnicodeError::InvalidName)?;
-    let base = name.split('.').next().ok_or(GlyphUnicodeError::InvalidName)?;
+    let base = name
+        .split('.')
+        .next()
+        .ok_or(GlyphUnicodeError::InvalidName)?;
     let mut output = String::new();
     for component in base.split('_') {
         if component.is_empty() {
@@ -182,7 +189,11 @@ impl SimpleFontUnicode {
 pub fn read_simple_font_unicode(
     font: &ClassicFontResource,
 ) -> Result<SimpleFontUnicode, FontUnicodeError> {
-    if font.dictionary.get(b"ToUnicode".as_slice()).is_some_and(|value| *value != PdfValue::Null) {
+    if font
+        .dictionary
+        .get(b"ToUnicode".as_slice())
+        .is_some_and(|value| *value != PdfValue::Null)
+    {
         return Err(FontUnicodeError::ToUnicodeUnsupported);
     }
     let encoding = read_simple_font_encoding(font).map_err(FontUnicodeError::Encoding)?;
@@ -197,8 +208,14 @@ pub fn read_simple_font_unicode(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UnicodePageError {
     Layout(ClassicTextError),
-    Font { font_index: usize, error: FontUnicodeError },
-    UnmappedCode { glyph_index: usize, code: u8 },
+    Font {
+        font_index: usize,
+        error: FontUnicodeError,
+    },
+    UnmappedCode {
+        glyph_index: usize,
+        code: u8,
+    },
     OutputLimit,
     AllocationFailed,
 }
@@ -235,19 +252,33 @@ pub fn read_classic_unicode_page(
     for (glyph_index, glyph) in layout.glyphs.iter().enumerate() {
         let map = &mut maps[glyph.font_index];
         if map.is_none() {
-            *map = Some(read_simple_font_unicode(&fonts.fonts[glyph.font_index]).map_err(|error| {
-                UnicodePageError::Font { font_index: glyph.font_index, error }
-            })?);
+            *map = Some(
+                read_simple_font_unicode(&fonts.fonts[glyph.font_index]).map_err(|error| {
+                    UnicodePageError::Font {
+                        font_index: glyph.font_index,
+                        error,
+                    }
+                })?,
+            );
         }
-        let value = map.as_ref().and_then(|map| map.unicode(glyph.code))
-            .ok_or(UnicodePageError::UnmappedCode { glyph_index, code: glyph.code })?;
+        let value = map.as_ref().and_then(|map| map.unicode(glyph.code)).ok_or(
+            UnicodePageError::UnmappedCode {
+                glyph_index,
+                code: glyph.code,
+            },
+        )?;
         let start = text.len();
         if value.len() > MAX_PAGE_UNICODE_BYTES - start {
             return Err(UnicodePageError::OutputLimit);
         }
-        text.try_reserve(value.len()).map_err(|_| UnicodePageError::AllocationFailed)?;
+        text.try_reserve(value.len())
+            .map_err(|_| UnicodePageError::AllocationFailed)?;
         text.push_str(value);
         utf8_ranges.push(start..text.len());
     }
-    Ok(ClassicUnicodePage { layout, text, utf8_ranges })
+    Ok(ClassicUnicodePage {
+        layout,
+        text,
+        utf8_ranges,
+    })
 }
