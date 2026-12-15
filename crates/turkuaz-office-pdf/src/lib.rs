@@ -103,7 +103,10 @@ pub use truetype::{TrueTypeDirectory, TrueTypeError, TrueTypeTable, parse_truety
 pub use truetype_cmap::{
     TrueTypeCmap, TrueTypeCmapError, TrueTypeCmapFormat, parse_truetype_cmap, read_truetype_cmap,
 };
-pub use truetype_composite::{TrueTypeCompositeError, read_truetype_outline};
+pub use truetype_composite::{
+    TrueTypeCompositeError, TrueTypeMeasuredOutline, read_truetype_measured_outline,
+    read_truetype_outline,
+};
 pub use truetype_face::{
     TrueTypeBounds, TrueTypeFace, TrueTypeFaceError, TrueTypeHead, TrueTypeLocationFormat,
     TrueTypeMaxProfile, read_truetype_face,

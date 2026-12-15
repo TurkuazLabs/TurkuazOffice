@@ -1193,3 +1193,29 @@ word indices and missing references). Prior active 61a6d77 runtime
 outline/composite 16/16 PASS per OS; 29 rustfmt hunks in parent.
 New candidate compile/fmt/clippy/tests NOT RUN; no local Rust toolchain.
 No merge/release. Manual acceptance consolidated.
+
+P-PDF.30F.6B review: active f788339 workspace-ci 49488265810
+Windows and Ubuntu Rust runtime jobs PASS; Rust quality Format
+failed (two hunks in job 152348277472), both applied in this candidate.
+Clippy NOT RUN. No merge/release.
+
+## P-PDF.30F.7 - Static composite horizontal metric inheritance
+
+GOAL: extend the existing bounded TrueType outline expansion to expose
+the selected horizontal metric source and hmtx advance/left bearing
+alongside unhinted geometry. Follow USE_MY_METRICS recursively; otherwise
+retain the glyph's own metrics. Preserve geometry-only API behavior.
+Positive axis scaling and offsets do not scale the inherited metric.
+Reject multiple sources and rotated, sheared, reflected or degenerate
+metric-source transforms in this conservative profile. Reuse existing
+face, recursion and work limits and validated hhea/hmtx tables.
+PDF text advances remain authoritative. Right bearings, phantom
+points, hints, variations and rasterization remain outside this stage.
+No new dependencies.
+Reference: https://learn.microsoft.com/en-us/typography/opentype/spec/glyf
+
+ACCEPTANCE: seven synthetic integration tests for own and inherited
+metrics, nested selection, point placement, ambiguous source,
+unsupported transform, missing tables and cycles. Candidate
+compile/fmt/clippy/tests NOT RUN locally (Rust toolchain unavailable).
+No merge/release. Manual acceptance consolidated.

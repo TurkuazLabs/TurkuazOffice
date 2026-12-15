@@ -2,7 +2,7 @@
 // Amac: Bilesik TrueType gliflerini sinirli vektor yollarina cozer
 // Modul - FileType: Service - Rust
 // Version: 0.1.0
-// Aciklama: XY/point attachments, affine transforms and bounded recursive expansion
+// Aciklama: Bounded outline expansion and unhinted horizontal metric inheritance
 // Bagimli Oldugu Katman: Service -> Model -> Config
 
 use crate::config::{
@@ -13,6 +13,9 @@ use crate::config::{
 use crate::model::{PdfPathSegment, PdfPoint};
 use crate::truetype_face::{TrueTypeFace, TrueTypeFaceError};
 use crate::truetype_glyph::{TrueTypeGlyphError, parse_truetype_simple_glyph};
+use crate::truetype_metrics::{
+    TrueTypeHorizontalMetric, TrueTypeMetricsError, read_truetype_horizontal_metrics,
+};
 use crate::truetype_outline::build_truetype_simple_outline;
 
 const WORD_ARGS: u16 = 0x0001;
@@ -53,6 +56,9 @@ pub enum TrueTypeCompositeError {
     InvalidParentPoint,
     InvalidChildPoint,
     PointLimit,
+    Metrics(TrueTypeMetricsError),
+    MultipleMetricSources,
+    UnsupportedMetricTransform,
     Cycle,
     DepthLimit,
     ComponentLimit,
@@ -61,6 +67,14 @@ pub enum TrueTypeCompositeError {
     CoordinateLimit,
     InstructionLimit,
     InvalidPadding,
+}
+
+/// Unhinted outline and the selected base-instance horizontal metrics.
+#[derive(Debug, PartialEq)]
+pub struct TrueTypeMeasuredOutline {
+    pub segments: Vec<PdfPathSegment>,
+    pub metric_source: u16,
+    pub metric: TrueTypeHorizontalMetric,
 }
 
 struct Cursor<'a>(&'a [u8]);
@@ -176,7 +190,11 @@ fn component_transform(
     }
     let words = flags & WORD_ARGS != 0;
     let (x, y, placement) = if flags & XY_ARGS != 0 {
-        (cursor.offset(words)?, cursor.offset(words)?, Placement::Offset)
+        (
+            cursor.offset(words)?,
+            cursor.offset(words)?,
+            Placement::Offset,
+        )
     } else {
         let parent = cursor.point_index(words)?;
         let child = cursor.point_index(words)?;
@@ -208,8 +226,8 @@ fn component_transform(
         t.y = p.y;
     }
     // Default to unscaled offsets, as recommended for unspecified flags.
-    // ROUND_GRID and USE_METRICS are inert here: this API returns only
-    // unhinted geometry, not device-rounded coordinates or font metrics.
+    // ROUND_GRID is inert for unhinted design-space geometry.
+    // USE_METRICS is resolved separately from geometric placement.
     Ok((t, placement))
 }
 
@@ -220,6 +238,7 @@ struct Expansion<'a, 'b> {
     work: usize,
     output: Vec<PdfPathSegment>,
     points: Vec<PdfPoint>,
+    resolve_metrics: bool,
 }
 
 impl Expansion<'_, '_> {
@@ -235,7 +254,7 @@ impl Expansion<'_, '_> {
     // Count every visit, including repeated glyph IDs and empty leaves.
     // Only ancestor IDs constitute a cycle. Each transformed segment is
     // charged again at every level, bounding recursive expansion work.
-    fn visit(&mut self, id: u16) -> Result<(), TrueTypeCompositeError> {
+    fn visit(&mut self, id: u16) -> Result<u16, TrueTypeCompositeError> {
         if self.stack.contains(&id) {
             return Err(TrueTypeCompositeError::Cycle);
         }
@@ -256,9 +275,9 @@ impl Expansion<'_, '_> {
         self.charge(bytes.len())?;
         self.stack.push(id);
         let result = if bytes.starts_with(&[0xff, 0xff]) {
-            self.composite(bytes)
+            self.composite(id, bytes)
         } else {
-            self.simple(bytes)
+            self.simple(bytes).map(|()| id)
         };
         self.stack.pop();
         result
@@ -275,14 +294,19 @@ impl Expansion<'_, '_> {
         }
         self.charge(path.len() + glyph.points().len())?;
         self.output.extend(path);
-        self.points.extend(glyph.points().iter().map(|point| PdfPoint {
-            x: f64::from(point.x),
-            y: f64::from(point.y),
-        }));
+        self.points
+            .extend(glyph.points().iter().map(|point| PdfPoint {
+                x: f64::from(point.x),
+                y: f64::from(point.y),
+            }));
         Ok(())
     }
 
-    fn composite(&mut self, bytes: &[u8]) -> Result<(), TrueTypeCompositeError> {
+    fn composite(
+        &mut self,
+        glyph_id: u16,
+        bytes: &[u8],
+    ) -> Result<u16, TrueTypeCompositeError> {
         let mut cursor = Cursor(bytes);
         let _ = cursor.signed()?;
         let x_min = cursor.signed()?;
@@ -295,6 +319,7 @@ impl Expansion<'_, '_> {
         let parent_start = self.points.len();
         let mut first = true;
         let mut instructions = false;
+        let mut metric_source = None;
         loop {
             let flags = cursor.unsigned()?;
             let id = cursor.unsigned()?;
@@ -318,7 +343,26 @@ impl Expansion<'_, '_> {
                     Some((point, child))
                 }
             };
-            self.visit(id)?;
+            let child_source = self.visit(id)?;
+            // @dev-id TO-PDF-TTF-COMP-002
+            // @purpose Resolve the designated horizontal metric source.
+            // @reason Prevent ambiguous or undefined metric inheritance.
+            // @contract Geometry-only callers retain their existing behavior.
+            if self.resolve_metrics && flags & USE_METRICS != 0 {
+                if metric_source.is_some() {
+                    return Err(TrueTypeCompositeError::MultipleMetricSources);
+                }
+                // Rotated/sheared and reflected components are outside
+                // this conservative static metric profile.
+                if transform.b != 0.0
+                    || transform.c != 0.0
+                    || transform.a <= 0.0
+                    || transform.d <= 0.0
+                {
+                    return Err(TrueTypeCompositeError::UnsupportedMetricTransform);
+                }
+                metric_source = Some(child_source);
+            }
             if let Some((parent, child)) = anchor {
                 let point = self.points[point_start..]
                     .get(child)
@@ -350,8 +394,26 @@ impl Expansion<'_, '_> {
         if cursor.0.len() > 3 || cursor.0.iter().any(|&byte| byte != 0) {
             return Err(TrueTypeCompositeError::InvalidPadding);
         }
-        Ok(())
+        Ok(metric_source.unwrap_or(glyph_id))
     }
+}
+
+fn expand(
+    face: &TrueTypeFace<'_>,
+    glyph_id: u16,
+    resolve_metrics: bool,
+) -> Result<(Vec<PdfPathSegment>, u16), TrueTypeCompositeError> {
+    let mut expansion = Expansion {
+        face,
+        stack: Vec::new(),
+        visits: MAX_TTF_COMPONENT_VISITS,
+        work: MAX_TTF_OUTLINE_WORK,
+        output: Vec::new(),
+        points: Vec::new(),
+        resolve_metrics,
+    };
+    let source = expansion.visit(glyph_id)?;
+    Ok((expansion.output, source))
 }
 
 /// Resolve simple or composite glyphs to closed cubic paths.
@@ -369,14 +431,30 @@ pub fn read_truetype_outline(
     face: &TrueTypeFace<'_>,
     glyph_id: u16,
 ) -> Result<Vec<PdfPathSegment>, TrueTypeCompositeError> {
-    let mut expansion = Expansion {
-        face,
-        stack: Vec::new(),
-        visits: MAX_TTF_COMPONENT_VISITS,
-        work: MAX_TTF_OUTLINE_WORK,
-        output: Vec::new(),
-        points: Vec::new(),
-    };
-    expansion.visit(glyph_id)?;
-    Ok(expansion.output)
+    expand(face, glyph_id, false).map(|(segments, _)| segments)
+}
+
+/// Resolve geometry and effective unhinted horizontal metrics together.
+/// Follow USE_MY_METRICS through nested components; otherwise use the
+/// requested glyph's own hmtx entry. Offsets and positive axis scales
+/// affect geometry only, not the inherited advance or left bearing.
+/// PDF text advances remain authoritative for PDF positioning.
+/// Phantom points, right bearings, hinting and variations are not resolved.
+///
+/// # Errors
+/// Rejects invalid outlines or horizontal metric tables, multiple metric
+/// sources in a composite and unsupported metric-source transforms.
+pub fn read_truetype_measured_outline(
+    face: &TrueTypeFace<'_>,
+    glyph_id: u16,
+) -> Result<TrueTypeMeasuredOutline, TrueTypeCompositeError> {
+    let (segments, metric_source) = expand(face, glyph_id, true)?;
+    let metric = read_truetype_horizontal_metrics(face)
+        .and_then(|metrics| metrics.glyph_metric(metric_source))
+        .map_err(TrueTypeCompositeError::Metrics)?;
+    Ok(TrueTypeMeasuredOutline {
+        segments,
+        metric_source,
+        metric,
+    })
 }

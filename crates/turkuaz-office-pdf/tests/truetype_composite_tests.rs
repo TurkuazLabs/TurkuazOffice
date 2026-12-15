@@ -6,8 +6,8 @@
 // Bagimli Oldugu Katman: Test -> Service
 
 use turkuaz_office_pdf::{
-    PdfPathSegment, PdfPoint, TrueTypeCompositeError, TrueTypeFaceError, read_truetype_face,
-    read_truetype_outline,
+    PdfPathSegment, PdfPoint, TrueTypeCompositeError, TrueTypeFaceError, TrueTypeHorizontalMetric,
+    TrueTypeMetricsError, read_truetype_face, read_truetype_measured_outline, read_truetype_outline,
 };
 
 fn header(count: i16) -> Vec<u8> {
@@ -40,6 +40,10 @@ fn translated(id: u16, x: u8, y: u8) -> Vec<u8> {
 }
 
 fn fixture(glyphs: &[Vec<u8>]) -> Vec<u8> {
+    fixture_with_metrics(glyphs, false)
+}
+
+fn fixture_with_metrics(glyphs: &[Vec<u8>], include_metrics: bool) -> Vec<u8> {
     let mut glyf = Vec::new();
     let mut loca = vec![0; 4];
     for glyph in glyphs {
@@ -54,15 +58,30 @@ fn fixture(glyphs: &[Vec<u8>]) -> Vec<u8> {
     let mut maxp = vec![0; 32];
     maxp[..4].copy_from_slice(&0x0001_0000u32.to_be_bytes());
     maxp[4..6].copy_from_slice(&u16::try_from(glyphs.len()).unwrap().to_be_bytes());
-    let tables = [
+    let mut tables = vec![
         (*b"glyf", glyf),
         (*b"head", head),
         (*b"loca", loca),
         (*b"maxp", maxp),
     ];
-    let mut bytes = vec![0; 76];
+    if include_metrics {
+        let count = u16::try_from(glyphs.len()).unwrap();
+        let mut hhea = vec![0; 36];
+        hhea[..2].copy_from_slice(&1u16.to_be_bytes());
+        hhea[10..12].copy_from_slice(&(400 + count * 100).to_be_bytes());
+        hhea[34..36].copy_from_slice(&count.to_be_bytes());
+        let mut hmtx = Vec::new();
+        for id in 0..count {
+            hmtx.extend_from_slice(&(500 + id * 100).to_be_bytes());
+            hmtx.extend_from_slice(&(-10 - i16::try_from(id).unwrap()).to_be_bytes());
+        }
+        tables.push((*b"hhea", hhea));
+        tables.push((*b"hmtx", hmtx));
+        tables.sort_by_key(|(tag, _)| *tag);
+    }
+    let mut bytes = vec![0; 12 + 16 * tables.len()];
     bytes[..4].copy_from_slice(&0x0001_0000u32.to_be_bytes());
-    bytes[4..6].copy_from_slice(&4u16.to_be_bytes());
+    bytes[4..6].copy_from_slice(&u16::try_from(tables.len()).unwrap().to_be_bytes());
     for (index, (tag, data)) in tables.into_iter().enumerate() {
         while !bytes.len().is_multiple_of(4) {
             bytes.push(0);
@@ -301,4 +320,109 @@ fn composite_attachment_uses_off_curve_point_not_generated_cubic_control() {
     component(&mut glyph, 0, 1, &[1, 0], &[]);
     let segments = outline(&[curve, simple(), glyph], 2).unwrap();
     assert_eq!(&segments[3..], &path(15.0, 30.0, 35.0, 40.0));
+}
+
+#[test]
+fn measured_outline_uses_own_metrics_without_inheritance() {
+    let bytes = fixture_with_metrics(&[simple(), translated(0, 10, 20)], true);
+    let face = read_truetype_face(&bytes).unwrap();
+    for (id, advance, bearing) in [(0, 500, -10), (1, 600, -11)] {
+        let measured = read_truetype_measured_outline(&face, id).unwrap();
+        assert_eq!(measured.metric_source, id);
+        assert_eq!(
+            measured.metric,
+            TrueTypeHorizontalMetric {
+                advance_width: advance,
+                left_side_bearing: bearing,
+            }
+        );
+        assert_eq!(measured.segments, read_truetype_outline(&face, id).unwrap());
+    }
+}
+
+#[test]
+fn measured_outline_inherits_design_metrics_without_scaling_or_offset() {
+    let mut glyph = header(-1);
+    component(&mut glyph, 0x020a, 0, &[10, 20], &[8192]);
+    let bytes = fixture_with_metrics(&[simple(), glyph], true);
+    let face = read_truetype_face(&bytes).unwrap();
+    let measured = read_truetype_measured_outline(&face, 1).unwrap();
+    assert_eq!(measured.metric_source, 0);
+    assert_eq!(measured.metric.advance_width, 500);
+    assert_eq!(measured.metric.left_side_bearing, -10);
+    assert_eq!(measured.segments, path(10.0, 20.0, 20.0, 25.0));
+}
+
+#[test]
+fn measured_outline_follows_nested_inheritance_only_when_designated() {
+    let mut inner = header(-1);
+    component(&mut inner, 0x0202, 0, &[0, 0], &[]);
+    let mut outer = header(-1);
+    component(&mut outer, 0x0202, 1, &[0, 0], &[]);
+    let bytes = fixture_with_metrics(&[simple(), inner, outer, translated(1, 0, 0)], true);
+    let face = read_truetype_face(&bytes).unwrap();
+    let inherited = read_truetype_measured_outline(&face, 2).unwrap();
+    assert_eq!(inherited.metric_source, 0);
+    assert_eq!(inherited.metric.advance_width, 500);
+    let own = read_truetype_measured_outline(&face, 3).unwrap();
+    assert_eq!(own.metric_source, 3);
+    assert_eq!(own.metric.advance_width, 800);
+}
+
+#[test]
+fn measured_outline_can_inherit_from_point_attached_component() {
+    let mut glyph = header(-1);
+    component(&mut glyph, 0x22, 0, &[10, 20], &[]);
+    component(&mut glyph, 0x0200, 1, &[1, 0], &[]);
+    let bytes = fixture_with_metrics(&[simple(), simple(), glyph], true);
+    let face = read_truetype_face(&bytes).unwrap();
+    let measured = read_truetype_measured_outline(&face, 2).unwrap();
+    assert_eq!(measured.metric_source, 1);
+    assert_eq!(measured.metric.advance_width, 600);
+    assert_eq!(&measured.segments[3..], &path(30.0, 30.0, 50.0, 40.0));
+}
+
+#[test]
+fn measured_outline_rejects_multiple_metric_sources_without_breaking_geometry() {
+    let mut glyph = header(-1);
+    component(&mut glyph, 0x0222, 0, &[0, 0], &[]);
+    component(&mut glyph, 0x0202, 0, &[10, 0], &[]);
+    let bytes = fixture_with_metrics(&[simple(), glyph], true);
+    let face = read_truetype_face(&bytes).unwrap();
+    assert_eq!(
+        read_truetype_measured_outline(&face, 1),
+        Err(TrueTypeCompositeError::MultipleMetricSources)
+    );
+    assert!(read_truetype_outline(&face, 1).is_ok());
+}
+
+#[test]
+fn measured_outline_rejects_undefined_metric_transform_without_breaking_geometry() {
+    let mut glyph = header(-1);
+    component(&mut glyph, 0x0282, 0, &[0, 0], &[0, 16384, -16384, 0]);
+    let bytes = fixture_with_metrics(&[simple(), glyph], true);
+    let face = read_truetype_face(&bytes).unwrap();
+    assert_eq!(
+        read_truetype_measured_outline(&face, 1),
+        Err(TrueTypeCompositeError::UnsupportedMetricTransform)
+    );
+    assert!(read_truetype_outline(&face, 1).is_ok());
+}
+
+#[test]
+fn measured_outline_requires_metrics_and_preserves_cycle_checks() {
+    let bytes = fixture(&[simple()]);
+    let face = read_truetype_face(&bytes).unwrap();
+    assert_eq!(
+        read_truetype_measured_outline(&face, 0),
+        Err(TrueTypeCompositeError::Metrics(
+            TrueTypeMetricsError::MissingTable(*b"hhea")
+        ))
+    );
+    let bytes = fixture_with_metrics(&[translated(0, 0, 0)], true);
+    let face = read_truetype_face(&bytes).unwrap();
+    assert_eq!(
+        read_truetype_measured_outline(&face, 0),
+        Err(TrueTypeCompositeError::Cycle)
+    );
 }
