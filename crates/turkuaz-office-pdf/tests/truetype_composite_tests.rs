@@ -634,7 +634,7 @@ fn embedded_pdf(
         format!("xref\n{records}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{offset}\n%%EOF\n")
             .as_bytes(),
     );
-    read_pdf_envelope(&body).unwrap()
+    read_pdf_envelope(body.as_slice()).unwrap()
 }
 
 const DESCRIPTOR: &str = "<< /Type /FontDescriptor /FontFile2 5 0 R >>";

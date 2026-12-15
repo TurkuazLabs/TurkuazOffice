@@ -1294,3 +1294,11 @@ missing encoding and unsupported/malformed cmap. Prior d41cf8c CI
 49503630798 runtime/quality pending at initial review; no PASS claim
 for the previous embedded font tests yet. Candidate local
 build/fmt/clippy/tests NOT RUN. No merge/release.
+
+P-PDF.30F.9 review: CI 49503630798 Ubuntu workspace tests and
+Rust quality failed at compilation E0277 in the synthetic PDF
+fixture: read_pdf_envelope requires Read; &Vec<u8> is not Read.
+Corrected the fixture to body.as_slice() in the follow-up.
+Windows was pending at review. Neither embedded nor mapped-font
+tests are verified until a new candidate passes. No runtime
+parser behavior or CI gate was changed.
