@@ -842,3 +842,22 @@ exact-generation references, index bounds and font-binding limits.
 Manual desktop smoke and installation remain consolidated per
 owner request. New candidate Rust compile/fmt/clippy/tests NOT RUN.
 No merge/release.
+
+## P-PDF.30B - Explicit simple-font encoding
+
+GOAL: resolve one-byte glyph names for Type1/TrueType fonts with
+explicit WinAnsiEncoding or MacRomanEncoding. Use PDF encoding
+table semantics rather than operating-system byte decoding. Apply
+direct Encoding dictionary Differences with a bounded sequential
+code cursor, explicit .notdef, and strict duplicate/range checks.
+No built-in font default guessing, indirect encoding resolution,
+MacExpert, composite fonts, Unicode extraction or rendering.
+Predefined table values cross-checked against installed ReportLab
+PDF encoding data (no runtime dependency). No new dependency.
+
+ACCEPTANCE: six integration tests and one table shape unit test.
+Turkish glyph name overrides include Gbreve, Idotaccent, Scedilla,
+gbreve, dotlessi and scedilla; actual glyph/Unicode support follows.
+Prior active eb5bbf2 CI 49469307927 pending during development.
+Candidate compile/fmt/clippy/tests NOT RUN. Consolidated desktop
+acceptance remains deferred per owner request. No merge/release.

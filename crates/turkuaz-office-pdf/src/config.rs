@@ -106,3 +106,8 @@ pub const MAX_PNG_OUTPUT_BYTES: usize = 64 * 1024 * 1024;
 
 /// Strict number of font bindings in one selected page resource dictionary.
 pub const MAX_PAGE_FONT_RESOURCES: usize = 64;
+
+/// Strict byte length of a glyph name in a simple-font encoding.
+pub(crate) const MAX_GLYPH_NAME_BYTES: usize = 127;
+/// Maximum Difference entries: one reset and one name for each byte code.
+pub(crate) const MAX_FONT_DIFFERENCE_ITEMS: usize = 512;
