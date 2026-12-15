@@ -1146,3 +1146,23 @@ P-PDF.30F.5B review: active 85c20de workspace-ci 49476855944
 Windows/Ubuntu simple glyph tests 9/9 PASS per OS. Format failed;
 applied 13 rustfmt hunks from job 152310444169. Clippy not run.
 New outline candidate tests NOT RUN. No merge/release.
+
+## P-PDF.30F.6A - Bounded XY-positioned composite glyphs
+
+GOAL: resolve simple and composite glyphs through the validated face,
+reuse existing cubic outline paths and apply signed XY offsets,
+F2DOT14 uniform/axis scales and 2x2 transforms child-first. Support
+explicit scaled offsets; default unspecified offsets to unscaled.
+Reject unknown/conflicting flags, bad IDs, cycles and malformed
+records. Bound depth (16), visits (1024), segments (100000), work
+(1000000) and coordinates. Charge record bytes and each transformed
+segment, including repeated visits. Skip all hint instructions.
+Point-number attachment, device rounding, metric inheritance,
+variation, full composite bounds validation and actual painting
+remain unsupported. No new dependencies.
+Reference: https://learn.microsoft.com/en-us/typography/opentype/spec/glyf
+
+ACCEPTANCE: eight synthetic tests. Active 85c20de simple glyph
+9/9 PASS on Windows and Ubuntu; 13 rustfmt hunks applied in parent.
+Outline and composite candidate compile/fmt/clippy/tests NOT RUN.
+No merge/release. Manual acceptance consolidated.

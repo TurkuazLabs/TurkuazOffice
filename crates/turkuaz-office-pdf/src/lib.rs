@@ -33,6 +33,7 @@ mod text_layout;
 mod trailer;
 mod truetype;
 mod truetype_cmap;
+mod truetype_composite;
 mod truetype_face;
 mod truetype_glyph;
 mod truetype_metrics;
@@ -102,6 +103,7 @@ pub use truetype::{TrueTypeDirectory, TrueTypeError, TrueTypeTable, parse_truety
 pub use truetype_cmap::{
     TrueTypeCmap, TrueTypeCmapError, TrueTypeCmapFormat, parse_truetype_cmap, read_truetype_cmap,
 };
+pub use truetype_composite::{TrueTypeCompositeError, read_truetype_outline};
 pub use truetype_face::{
     TrueTypeBounds, TrueTypeFace, TrueTypeFaceError, TrueTypeHead, TrueTypeLocationFormat,
     TrueTypeMaxProfile, read_truetype_face,

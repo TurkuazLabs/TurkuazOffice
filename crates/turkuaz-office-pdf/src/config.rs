@@ -141,3 +141,9 @@ pub(crate) const MAX_TTF_GLYPH_BYTES: usize = 256 * 1024;
 pub(crate) const MAX_TTF_GLYPH_POINTS: usize = 16_384;
 pub(crate) const MAX_TTF_GLYPH_CONTOURS: usize = 4096;
 pub(crate) const MAX_TTF_GLYPH_INSTRUCTIONS: usize = 32_768;
+
+/// Independent composite expansion budgets for one unhinted glyph.
+pub(crate) const MAX_TTF_COMPONENT_DEPTH: usize = 16;
+pub(crate) const MAX_TTF_COMPONENT_VISITS: usize = 1024;
+pub(crate) const MAX_TTF_OUTLINE_SEGMENTS: usize = 100_000;
+pub(crate) const MAX_TTF_OUTLINE_WORK: usize = 1_000_000;

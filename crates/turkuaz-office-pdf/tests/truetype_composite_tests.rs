@@ -1,0 +1,174 @@
+// Dosya Yolu: REPO_ROOT/crates/turkuaz-office-pdf/tests/truetype_composite_tests.rs
+// Amac: Bilesik glif geometri donusumlerini ve kaynak sinirlarini dogrular
+// Modul - FileType: Test - Rust
+// Version: 0.1.0
+// Aciklama: Synthetic sfnt composite fixtures
+// Bagimli Oldugu Katman: Test -> Service
+
+use turkuaz_office_pdf::{
+    PdfPathSegment, PdfPoint, TrueTypeCompositeError, TrueTypeFaceError,
+    read_truetype_face, read_truetype_outline,
+};
+
+fn header(count: i16) -> Vec<u8> {
+    let mut bytes = count.to_be_bytes().to_vec();
+    for value in [-1000i16, -1000, 1000, 1000] {
+        bytes.extend_from_slice(&value.to_be_bytes());
+    }
+    bytes
+}
+
+fn simple() -> Vec<u8> {
+    let mut bytes = header(1);
+    bytes.extend_from_slice(&[0, 1, 0, 0, 0x31, 0x37, 20, 10]);
+    bytes
+}
+
+fn component(bytes: &mut Vec<u8>, flags: u16, id: u16, args: &[u8], factors: &[i16]) {
+    bytes.extend_from_slice(&flags.to_be_bytes());
+    bytes.extend_from_slice(&id.to_be_bytes());
+    bytes.extend_from_slice(args);
+    for factor in factors {
+        bytes.extend_from_slice(&factor.to_be_bytes());
+    }
+}
+
+fn translated(id: u16, x: u8, y: u8) -> Vec<u8> {
+    let mut bytes = header(-1);
+    component(&mut bytes, 2, id, &[x, y], &[]);
+    bytes
+}
+
+fn fixture(glyphs: &[Vec<u8>]) -> Vec<u8> {
+    let mut glyf = Vec::new();
+    let mut loca = vec![0; 4];
+    for glyph in glyphs {
+        glyf.extend_from_slice(glyph);
+        loca.extend_from_slice(&u32::try_from(glyf.len()).unwrap().to_be_bytes());
+    }
+    let mut head = vec![0; 54];
+    head[..4].copy_from_slice(&0x0001_0000u32.to_be_bytes());
+    head[12..16].copy_from_slice(&0x5f0f_3cf5u32.to_be_bytes());
+    head[18..20].copy_from_slice(&1000u16.to_be_bytes());
+    head[50..52].copy_from_slice(&1i16.to_be_bytes());
+    let mut maxp = vec![0; 32];
+    maxp[..4].copy_from_slice(&0x0001_0000u32.to_be_bytes());
+    maxp[4..6].copy_from_slice(&u16::try_from(glyphs.len()).unwrap().to_be_bytes());
+    let tables = [(*b"glyf", glyf), (*b"head", head), (*b"loca", loca), (*b"maxp", maxp)];
+    let mut bytes = vec![0; 76];
+    bytes[..4].copy_from_slice(&0x0001_0000u32.to_be_bytes());
+    bytes[4..6].copy_from_slice(&4u16.to_be_bytes());
+    for (index, (tag, data)) in tables.into_iter().enumerate() {
+        while !bytes.len().is_multiple_of(4) {
+            bytes.push(0);
+        }
+        let start = 12 + 16 * index;
+        let offset = u32::try_from(bytes.len()).unwrap();
+        bytes[start..start + 4].copy_from_slice(&tag);
+        bytes[start + 8..start + 12].copy_from_slice(&offset.to_be_bytes());
+        bytes[start + 12..start + 16].copy_from_slice(&u32::try_from(data.len()).unwrap().to_be_bytes());
+        bytes.extend_from_slice(&data);
+    }
+    bytes
+}
+
+fn outline(glyphs: &[Vec<u8>], id: u16) -> Result<Vec<PdfPathSegment>, TrueTypeCompositeError> {
+    let bytes = fixture(glyphs);
+    let face = read_truetype_face(&bytes).unwrap();
+    read_truetype_outline(&face, id)
+}
+
+fn path(x: f64, y: f64, end_x: f64, end_y: f64) -> [PdfPathSegment; 3] {
+    [
+        PdfPathSegment::Move(PdfPoint { x, y }),
+        PdfPathSegment::Line(PdfPoint { x: end_x, y: end_y }),
+        PdfPathSegment::Close,
+    ]
+}
+
+#[test]
+fn composite_combines_repeated_components_with_signed_offsets() {
+    let mut glyph = header(-1);
+    component(&mut glyph, 0x22, 0, &[10, 20], &[]);
+    component(&mut glyph, 0x03, 0, &[0xff, 0xf6, 0, 40], &[]);
+    let segments = outline(&[simple(), glyph], 1).unwrap();
+    assert_eq!(&segments[..3], &path(10.0, 20.0, 30.0, 30.0));
+    assert_eq!(&segments[3..], &path(-10.0, 40.0, 10.0, 50.0));
+}
+
+#[test]
+fn composite_uniform_scale_distinguishes_scaled_and_unscaled_offset() {
+    for (flags, expected) in [
+        (0x080a, path(5.0, 10.0, 15.0, 15.0)),
+        (0x100a, path(10.0, 20.0, 20.0, 25.0)),
+        (0x000a, path(10.0, 20.0, 20.0, 25.0)),
+    ] {
+        let mut glyph = header(-1);
+        component(&mut glyph, flags, 0, &[10, 20], &[8192]);
+        assert_eq!(outline(&[simple(), glyph], 1).unwrap(), expected);
+    }
+}
+
+#[test]
+fn composite_axis_scale_and_matrix_preserve_fractional_geometry() {
+    let mut glyph = header(-1);
+    component(&mut glyph, 0x42, 0, &[0, 0], &[8192, -16384]);
+    assert_eq!(outline(&[simple(), glyph], 1).unwrap(), path(0.0, 0.0, 10.0, -10.0));
+    let mut glyph = header(-1);
+    component(&mut glyph, 0x82, 0, &[0, 0], &[0, 16384, -16384, 0]);
+    assert_eq!(outline(&[simple(), glyph], 1).unwrap(), path(0.0, 0.0, -10.0, 20.0));
+}
+
+#[test]
+fn composite_nested_transforms_are_applied_in_child_first_order() {
+    let mut glyph = header(-1);
+    component(&mut glyph, 0x0a, 1, &[2, 4], &[8192]);
+    assert_eq!(outline(&[simple(), translated(0, 10, 20), glyph], 2).unwrap(), path(7.0, 14.0, 17.0, 19.0));
+}
+
+#[test]
+fn composite_skips_instructions_and_rejects_trailing_nonzero_data() {
+    let mut glyph = header(-1);
+    component(&mut glyph, 0x0102, 0, &[0, 0], &[]);
+    glyph.extend_from_slice(&[0, 2, 0xff, 0x01, 0]);
+    assert_eq!(outline(&[simple(), glyph.clone()], 1).unwrap(), path(0.0, 0.0, 20.0, 10.0));
+    glyph.push(1);
+    assert_eq!(outline(&[simple(), glyph], 1), Err(TrueTypeCompositeError::InvalidPadding));
+}
+
+#[test]
+fn composite_rejects_cycles_invalid_ids_and_unsupported_attachments() {
+    assert_eq!(outline(&[translated(0, 0, 0)], 0), Err(TrueTypeCompositeError::Cycle));
+    assert_eq!(outline(&[translated(1, 0, 0), translated(0, 0, 0)], 0), Err(TrueTypeCompositeError::Cycle));
+    assert_eq!(outline(&[translated(7, 0, 0)], 0), Err(TrueTypeCompositeError::Face(TrueTypeFaceError::GlyphOutOfRange)));
+    let mut glyph = header(-1);
+    component(&mut glyph, 0, 0, &[0, 0], &[]);
+    assert_eq!(outline(&[simple(), glyph], 1), Err(TrueTypeCompositeError::PointAttachmentUnsupported));
+}
+
+#[test]
+fn composite_rejects_conflicting_flags_and_truncated_records() {
+    for flags in [0x1802, 0x004a, 0x8002, 0x0012] {
+        let mut glyph = header(-1);
+        component(&mut glyph, flags, 0, &[0, 0], &[]);
+        assert_eq!(outline(&[simple(), glyph], 1), Err(TrueTypeCompositeError::InvalidFlags));
+    }
+    let glyph = translated(0, 0, 0);
+    for length in 2..glyph.len() {
+        assert!(outline(&[simple(), glyph[..length].to_vec()], 1).is_err());
+    }
+}
+
+#[test]
+fn composite_enforces_depth_and_repeated_empty_component_budget() {
+    let mut glyphs = vec![simple()];
+    for id in 0..16 {
+        glyphs.push(translated(id, 0, 0));
+    }
+    assert_eq!(outline(&glyphs, 16), Err(TrueTypeCompositeError::DepthLimit));
+    let mut glyph = header(-1);
+    for index in 0..1024 {
+        component(&mut glyph, if index == 1023 { 2 } else { 0x22 }, 0, &[0, 0], &[]);
+    }
+    assert_eq!(outline(&[vec![], glyph], 1), Err(TrueTypeCompositeError::ComponentLimit));
+}
