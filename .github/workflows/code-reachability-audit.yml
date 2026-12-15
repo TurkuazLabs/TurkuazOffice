@@ -1,7 +1,7 @@
 # 📄 Dosya Yolu: REPO_ROOT/.github/workflows/code-reachability-audit.yml
 # 📌 Amac: Desktop/Web unreachable code ve Rust dependency adaylarini silmeden CI artifact olarak raporlar
 # 📌 Modul - FileType: Config - YAML
-# Version: 0.1.3
+# Version: 0.1.4
 # Aciklama: Knip full/production ve cargo-machete text audit'lerini typed build CI'dan ayri advisory kalite hattinda calistirir
 # Bagimli Oldugu Katman: CI -> Tool -> Config
 
@@ -9,15 +9,8 @@ name: code-reachability-audit
 
 on:
   workflow_dispatch:
+  # Secret scanning covers every PR, including docs and config changes.
   pull_request:
-    paths:
-      - ".github/workflows/code-reachability-audit.yml"
-      - "apps/desktop/**"
-      - "apps/web/**"
-      - "crates/**"
-      - "Cargo.toml"
-      - "Cargo.lock"
-      - "docs/07-quality/suite-code-reuse-audit.md"
 
 permissions:
   contents: read
@@ -205,5 +198,167 @@ jobs:
         with:
           name: cargo-audit
           path: cargo-audit.json
+          if-no-files-found: error
+          retention-days: 14
+
+  secret-security:
+    name: Redacted source and PR commit secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout exact source
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install digest-pinned Gitleaks
+        shell: bash
+        run: |
+          set -euo pipefail
+          tool_dir="$RUNNER_TEMP/office-gitleaks"
+          mkdir -p "$tool_dir"
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' \
+            https://github.com/gitleaks/gitleaks/releases/download/v8.30.0/gitleaks_8.30.0_linux_x64.tar.gz \
+            -o "$tool_dir/tool.tar.gz"
+          echo "79a3ab579b53f71efd634f3aaf7e04a0fa0cf206b7ed434638d1547a2470a66e  $tool_dir/tool.tar.gz" | sha256sum --check
+          tar -xzf "$tool_dir/tool.tar.gz" -C "$tool_dir" gitleaks
+          "$tool_dir/gitleaks" version
+      - name: Scan tracked source and PR commit range
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          tool_dir="$RUNNER_TEMP/office-gitleaks"
+          head_sha="$(git rev-parse HEAD)"
+          [[ "$head_sha" == "$EXPECTED_HEAD" && "$head_sha" =~ ^[a-f0-9]{40}$ ]]
+          printf '[extend]\nuseDefault = true\n' > "$tool_dir/config.toml"
+          : > "$tool_dir/.gitleaksignore"
+          mkdir -p "$tool_dir/source"
+          git archive "$head_sha" | tar -x -C "$tool_dir/source"
+          scanner=("$tool_dir/gitleaks" --config "$tool_dir/config.toml" --gitleaks-ignore-path "$tool_dir/.gitleaksignore" --ignore-gitleaks-allow --redact=100 --no-banner --exit-code 17)
+          # Do not publish scanner output, snippets, fingerprints or secret-bearing reports.
+          if ! "${scanner[@]}" dir "$tool_dir/source" > "$tool_dir/source.log" 2>&1; then
+            echo "Source secret scan failed (finding or scanner error); investigate privately." >&2
+            exit 1
+          fi
+          echo "Source secret scan PASS for $head_sha" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            [[ "$BASE_SHA" =~ ^[a-f0-9]{40}$ ]]
+            git cat-file -e "$BASE_SHA^{commit}"
+            if ! "${scanner[@]}" git --log-opts="$BASE_SHA..$head_sha" "$GITHUB_WORKSPACE" > "$tool_dir/diff.log" 2>&1; then
+              echo "PR commit secret scan failed (finding or scanner error); investigate privately." >&2
+              exit 1
+            fi
+            echo "PR commit scan PASS for $BASE_SHA..$head_sha" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "PR commit scan NOT RUN (manual source-only run)." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Remove private scanner logs
+        if: always()
+        shell: bash
+        run: rm -rf "$RUNNER_TEMP/office-gitleaks"
+
+  source-inventory:
+    name: Source SBOM and license inventory
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout exact source
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install digest-pinned Syft
+        shell: bash
+        run: |
+          set -euo pipefail
+          tool_dir="$RUNNER_TEMP/office-syft"
+          mkdir -p "$tool_dir"
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' \
+            https://github.com/anchore/syft/releases/download/v1.44.0/syft_1.44.0_linux_amd64.tar.gz \
+            -o "$tool_dir/tool.tar.gz"
+          echo "0e91737aee2b5baf1d255b959630194a302335d848ff97bb07921eb6205b5f5a  $tool_dir/tool.tar.gz" | sha256sum --check
+          tar -xzf "$tool_dir/tool.tar.gz" -C "$tool_dir" syft
+          "$tool_dir/syft" version
+      - name: Generate source CycloneDX inventories
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          SYFT_CHECK_FOR_APP_UPDATE: "false"
+        run: |
+          set -euo pipefail
+          head_sha="$(git rev-parse HEAD)"
+          [[ "$head_sha" == "$EXPECTED_HEAD" && "$head_sha" =~ ^[a-f0-9]{40}$ ]]
+          tool_dir="$RUNNER_TEMP/office-syft"
+          mkdir -p "$tool_dir/source" "$tool_dir/evidence"
+          git archive "$head_sha" | tar -x -C "$tool_dir/source"
+          for module in rust desktop web; do
+            case "$module" in
+              rust) scan_dir="$tool_dir/source"; cataloger="rust-cargo-lock-cataloger" ;;
+              desktop|web) scan_dir="$tool_dir/source/apps/$module"; cataloger="javascript-lock-cataloger" ;;
+            esac
+            "$tool_dir/syft" scan "dir:$scan_dir" --override-default-catalogers "$cataloger" \
+              -o "cyclonedx-json=$tool_dir/evidence/$module.cdx.json" \
+              -o "syft-json=$tool_dir/evidence/$module.syft.json"
+          done
+          python3 - "$tool_dir" "$head_sha" <<'PY'
+          import hashlib
+          import json
+          import os
+          import pathlib
+          import sys
+          import tomllib
+
+          root = pathlib.Path(sys.argv[1])
+          source = root / "source"
+          evidence = root / "evidence"
+          summary = {
+              "scope": "source lockfile inventory; not installed package SBOM",
+              "source_sha": sys.argv[2],
+              "run_id": os.environ["GITHUB_RUN_ID"],
+              "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
+              "scanner": "syft 1.44.0",
+              "license_review": "NOT_RUN",
+              "modules": {},
+          }
+          for module in ("rust", "desktop", "web"):
+              lock = source / ("Cargo.lock" if module == "rust" else f"apps/{module}/package-lock.json")
+              raw = lock.read_bytes()
+              if module == "rust":
+                  expected = {(p["name"], p["version"]) for p in tomllib.loads(raw.decode())["package"] if "source" in p}
+              else:
+                  packages = json.loads(raw)["packages"]
+                  expected = {(p.get("name") or key.rsplit("node_modules/", 1)[-1], p["version"]) for key, p in packages.items() if key and "version" in p and not p.get("link")}
+              artifacts = json.loads((evidence / f"{module}.syft.json").read_text())["artifacts"]
+              bom = json.loads((evidence / f"{module}.cdx.json").read_text())
+              if not expected or not artifacts or bom.get("bomFormat") != "CycloneDX" or not bom.get("components"):
+                  raise SystemExit(f"Empty or invalid source inventory: {module}")
+              actual = {(a["name"], a["version"]) for a in artifacts}
+              licenses = [{"name": a["name"], "version": a["version"], "expressions": sorted({lic["spdxExpression"] for lic in a.get("licenses") or [] if lic.get("spdxExpression")})} for a in artifacts]
+              missing = sorted(expected - actual)
+              summary["modules"][module] = {
+                  "lock_sha256": hashlib.sha256(raw).hexdigest(),
+                  "expected_unique_lock_identities": len(expected),
+                  "cataloged_unique_identities": len(actual),
+                  "missing_lock_identities": missing,
+                  "coverage": "COMPLETE_BY_NAME_VERSION" if not missing else "INCOMPLETE",
+                  "without_spdx_expression": sum(not a["expressions"] for a in licenses),
+                  "licenses": licenses,
+              }
+              print(f"{module}: {len(expected)} expected, {len(actual)} cataloged, {len(missing)} missing; license review NOT RUN")
+          summary["report_sha256"] = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(evidence.glob("*.json"))}
+          (evidence / "source-inventory.json").write_text(json.dumps(summary, indent=2) + "\n")
+          if any(m["missing_lock_identities"] for m in summary["modules"].values()):
+              raise SystemExit("Source lock coverage incomplete; inspect inventory artifact")
+          PY
+      - name: Upload source inventory evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: office-source-inventory
+          path: ${{ runner.temp }}/office-syft/evidence/*.json
           if-no-files-found: error
           retention-days: 14
