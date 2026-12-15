@@ -2,7 +2,7 @@
 # 📄 Dosya Yolu: REPO_ROOT/tools/verify-project.sh
 # 📌 Amac: Linux ve CI ortaminda M1 Writer, M2/R2 Sheet ve M3 Web foundation proje kontratlarini dogrular
 # 📌 Modul - FileType: Tool - Shell
-# Version: 0.12.2
+# Version: 0.12.3
 # Aciklama: Umbrella release versionini korur; M3 Web ve Desktop Start Center/Writer/Sheet UI refresh kontratlarini uygular
 # Bagimli Oldugu Katman: Tool
 
@@ -382,6 +382,10 @@ for relative_path in "${required_files[@]}"; do
 done
 
 while IFS= read -r -d '' file; do
+  # Generated lockfiles must retain the resolver schema.
+  case "$file" in
+    "$ROOT/apps/desktop/package-lock.json"|"$ROOT/apps/web/package-lock.json") continue ;;
+  esac
   head_content="$(head -n 14 "$file")"
   if ! grep -q "Dosya Yolu" <<<"$head_content"; then
     echo "Header eksik: $file" >&2

@@ -207,3 +207,83 @@ jobs:
           path: cargo-audit.json
           if-no-files-found: error
           retention-days: 14
+
+  # Temporary read-only resolver transport; remove after committing the generated locks.
+  resolve-security-lockfiles:
+    name: Resolve security lockfiles
+    if: ${{ github.event_name == 'pull_request' && github.repository == 'TurkuazLabs/TurkuazOffice' && github.head_ref == 'ci/office-supply-chain-baseline' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: 1.98.1
+      - name: Resolve changed direct dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm --prefix apps/desktop install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm --prefix apps/web install --package-lock-only --ignore-scripts --no-audit --no-fund
+          cargo update -p zip@6.0.0 -p noyalib@0.0.5
+          cargo metadata --locked --no-deps --format-version 1 > /dev/null
+          python3 - <<'PY'
+          import base64
+          import hashlib
+          import pathlib
+          import json
+          import tomllib
+          specs = [
+              ("cargo", "Cargo.lock"),
+              ("desktop", "apps/desktop/package-lock.json"),
+              ("web", "apps/web/package-lock.json"),
+          ]
+          for name, path in specs:
+              data = pathlib.Path(path).read_bytes()
+              if len(data) > 300000:
+                  raise SystemExit("Unexpected lockfile size")
+              if name == "cargo":
+                  parsed = tomllib.loads(data.decode())
+                  packages = parsed["package"]
+                  for pkg, ver in [("zip", "9.0.5"), ("noyalib", "0.0.53"), ("tauri", "2.12.7")]:
+                      if not any(p["name"] == pkg and p["version"] == ver for p in packages):
+                          raise SystemExit(f"Missing pinned {pkg} {ver}")
+                  if any(p["source"] != "registry+https://github.com/rust-lang/crates.io-index" or not p.get("checksum") for p in packages if "source" in p):
+                      raise SystemExit("Unexpected cargo source")
+              else:
+                  parsed = json.loads(data)
+                  manifest = json.loads(pathlib.Path(path).with_name("package.json").read_bytes())
+                  root = parsed["packages"][""]
+                  for key in ["dependencies", "devDependencies"]:
+                      if root.get(key) != manifest.get(key):
+                          raise SystemExit("Manifest mismatch")
+                  for p in parsed["packages"].values():
+                      if p.get("resolved") and (not p["resolved"].startswith("https://registry.npmjs.org/") or not p.get("integrity")):
+                          raise SystemExit("Unexpected npm source")
+              sha = hashlib.sha256(data).hexdigest()
+              blob = hashlib.sha1(f"blob {len(data)}".encode() + bytes([0]) + data).hexdigest()
+              encoded = base64.b64encode(data).decode("ascii")
+              for index, start in enumerate(range(0, len(encoded), 2048)):
+                  print(f"TO_LOCK_TRANSFER {name} {index:04d} {encoded[start:start+2048]}", flush=True)
+              print(f"TO_LOCK_END {name} {len(data)} {sha} {blob}", flush=True)
+          PY
+      - name: Upload resolved locks
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: office-security-resolved-locks
+          path: |
+            Cargo.lock
+            apps/desktop/package-lock.json
+            apps/web/package-lock.json
+          if-no-files-found: error
+          retention-days: 14
