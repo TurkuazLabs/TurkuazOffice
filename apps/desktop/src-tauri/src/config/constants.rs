@@ -99,3 +99,15 @@ pub const STARTUP_ARGUMENT_FLAG_PREFIX: &str = "-";
 pub const WINDOWS_VERBATIM_PATH_PREFIX: &str = r"\\?\";
 pub const WINDOWS_VERBATIM_UNC_PATH_PREFIX: &str = r"\\?\UNC\";
 pub const WINDOWS_UNC_PATH_PREFIX: &str = r"\\";
+
+// Read-only PDF viewer IPC contract.
+pub const PDF_VIEWER_FILE_EXTENSION: &str = "pdf";
+pub const PDF_VIEWER_FILE_FILTER: &str = "PDF";
+pub const ERROR_PDF_VIEWER_BUSY: &str = "pdf.viewer_busy";
+pub const ERROR_PDF_VIEWER_FILE_READ: &str = "pdf.file_read_failed";
+pub const ERROR_PDF_VIEWER_INVALID: &str = "pdf.invalid_or_unsupported";
+pub const ERROR_PDF_VIEWER_NO_DOCUMENT: &str = "pdf.no_document";
+pub const ERROR_PDF_VIEWER_PAGE_RANGE: &str = "pdf.page_out_of_range";
+pub const ERROR_PDF_VIEWER_RENDER: &str = "pdf.render_failed";
+pub const ERROR_PDF_VIEWER_PNG: &str = "pdf.png_failed";
+pub const ERROR_PDF_VIEWER_WORKER: &str = "pdf.worker_failed";

@@ -772,3 +772,22 @@ P-PDF.28A review: e739ef2 workspace-ci 49466136886 Windows/Ubuntu
 PASS. Rust quality failed Format only; applied all three exact hunks
 from job 152274936639. Desktop service still requires exact SHA CI.
 No merge/release.
+
+## P-PDF.28B.1 - Native viewer IPC boundary
+
+GOAL: register one PDF state and four viewer commands in the existing
+Tauri composition root. Open requires a native file picker, not an
+arbitrary renderer-supplied path. Only a selected regular file is
+opened read-only; canonical bounded ingress validates content.
+Cancellation retains the old session. Render PNG as binary IPC,
+not a JSON byte array. Native picker and render run on blocking
+workers; nonwaiting exclusive state access rejects overlapping
+operations. No new capability, CSP change or external dependency.
+Stable redacted error codes; no raw filesystem paths in results.
+Writer/Sheet commands remain unchanged. No frontend integration yet.
+
+ACCEPTANCE: one concurrency unit test and two DTO contract tests.
+Native dialog/IPC smoke NOT RUN. Prior e739ef2 189 PDF tests per OS
+PASS; three exact format corrections and desktop service activated
+at 36b37be. New candidate build/fmt/clippy/tests NOT RUN.
+No merge/release.
