@@ -3,7 +3,7 @@
     "Dosya Yolu": "REPO_ROOT/docs/07-quality/upstream-notice-evidence/manifest.json",
     "Amac": "Upstream lisans adaylarini kaynak revizyonuna baglar",
     "Modul - FileType": "Documentation - JSON",
-    "Version:": "0.1.0",
+    "Version:": "0.1.1",
     "Aciklama": "Orijinal lisans metinleri degistirilmez; dagitim onayi degildir",
     "Bagimli Oldugu Katman": "CI -> Documentation"
   },
@@ -156,6 +156,27 @@
           "local_path": "webview2-LICENSE.txt",
           "source_path": "LICENSE",
           "git_blob": "de9a7e660e173136b351982a34f715af424ff812"
+        }
+      ]
+    },
+    {
+      "name": "libappindicator-sys",
+      "version": "0.10.0",
+      "repository": "https://github.com/tauri-apps/libappindicator-rs",
+      "registry_declared_repository": null,
+      "repository_resolution": "Exact clean crate VCS commit and sys/Cargo.toml identity verified in upstream repository; repository field absent in published manifest.",
+      "commit": "d9cfa26a20f9f1f91869d0253acd7d5adeda9999",
+      "path_in_vcs": "sys",
+      "files": [
+        {
+          "local_path": "libappindicator-LICENSE-APACHE.txt",
+          "source_path": "LICENSE-APACHE",
+          "git_blob": "16fe87b06e802f094b3fbb0894b137bca2b16ef1"
+        },
+        {
+          "local_path": "libappindicator-LICENSE-MIT.txt",
+          "source_path": "LICENSE-MIT",
+          "git_blob": "50e79e21ccd1454f00695108ae01eaff9569689a"
         }
       ]
     }

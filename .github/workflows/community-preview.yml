@@ -1,7 +1,7 @@
 # 📄 Dosya Yolu: REPO_ROOT/.github/workflows/community-preview.yml
 # 📌 Amac: Community Writer Preview icin Windows raw EXE ve Linux DEB/AppImage paketlerini gercek CI runner'larinda uretir
 # 📌 Modul - FileType: Config - YAML
-# Version: 0.3.9
+# Version: 0.3.10
 # Aciklama: Pull request ve manuel calistirmalarda TurkuazInstaller icin ham EXE, SHA-256 checksum ve GitHub Actions artifactlari uretir
 # Bagimli Oldugu Katman: CI | Distribution
 
@@ -20,6 +20,7 @@ on:
       - "rust-toolchain.toml"
       - "tools/collect-distribution-inventory.py"
       - "tools/test-distribution-inventory.py"
+      - "tools/test-windows-preview-install.ps1"
   pull_request:
     paths:
       - ".github/workflows/community-preview.yml"
@@ -30,6 +31,7 @@ on:
       - "rust-toolchain.toml"
       - "tools/collect-distribution-inventory.py"
       - "tools/test-distribution-inventory.py"
+      - "tools/test-windows-preview-install.ps1"
   workflow_dispatch:
 
 permissions:
@@ -205,6 +207,13 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'License tool tests failed' }
           python tools/collect-rust-license-inventory.py --lock turkuaz-installer-source/rust/Cargo.lock --cargo-home $cargoHome --output (Join-Path $evidence 'installer-registry-licenses.json') --notice-archive (Join-Path $evidence 'installer-notice-candidates.zip')
           if ($LASTEXITCODE -ne 0) { throw 'Installer license inventory failed' }
+
+      - name: Smoke test actual Office unsigned local installation
+        shell: pwsh
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          ./tools/test-windows-preview-install.ps1 -SetupPath 'dist/turkuaz-installer/TurkuazOffice-Setup.exe' -CliPath 'turkuaz-installer-source/rust/target/release/turkuaz-installer.exe' -PayloadPath 'dist/turkuaz-installer-payload/turkuaz-office-desktop.exe' -EvidencePath (Join-Path $env:RUNNER_TEMP 'office-windows-inventory/windows-install-smoke.json')
 
       - name: Upload Windows distribution evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

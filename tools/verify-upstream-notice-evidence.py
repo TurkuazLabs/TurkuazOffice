@@ -1,7 +1,7 @@
 # Dosya Yolu: REPO_ROOT/tools/verify-upstream-notice-evidence.py
 # Amac: Upstream lisans adaylarini paket revizyonu ve Git blob kimligiyle dogrular
 # Modul - FileType: Tool - Python
-# Version: 0.1.0
+# Version: 0.1.1
 # Aciklama: Eksik adaylari ayri raporlar; hukuki kabul veya dagitim izni vermez
 # Bagimli Oldugu Katman: CI -> Tool
 
@@ -32,8 +32,11 @@ def main():
         seen.add(key)
         record = missing[key]
         revision = record["declared_source_revision"]
+        expected_repository = package.get("registry_declared_repository", package["repository"])
+        if expected_repository is None and not package.get("repository_resolution"):
+            raise ValueError(f"Missing repository resolution evidence: {key}")
         if not revision or revision["dirty"] or (revision["commit"], revision["path_in_vcs"]) != (
-                package["commit"], package["path_in_vcs"]) or record["declared_repository"] != package["repository"]:
+                package["commit"], package["path_in_vcs"]) or record["declared_repository"] != expected_repository:
             raise ValueError(f"Upstream revision mismatch: {key}")
         if not package["files"]:
             raise ValueError(f"No candidate texts: {key}")
