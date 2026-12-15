@@ -1,7 +1,7 @@
-# 📄 Dosya Yolu: E:/Projects/TurkuazOffice/.github/workflows/workspace-ci.yml
+# 📄 Dosya Yolu: REPO_ROOT/.github/workflows/workspace-ci.yml
 # 📌 Amac: Rust Core/Writer/Sheet/Web bridge, Desktop, M3 Web ve generated WASM binding artifact kalite kontrollerini calistirir
 # 📌 Modul - FileType: Config - YAML
-# Version: 0.4.0
+# Version: 0.4.2
 # Aciklama: Desktop/Web build-test, project contract, Rust quality, wasm32 Core+Web bridge check, generated aggregate binding artifact ve iki platformlu workspace testlerini dogrular
 # Bagimli Oldugu Katman: CI
 
@@ -21,6 +21,60 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Focused domain feedback; the full workspace and preview gates remain mandatory.
+  module-quality:
+    name: Module Rust quality
+    if: ${{ github.event_name == 'pull_request' && (github.head_ref == 'modules/core' || github.head_ref == 'modules/writer' || github.head_ref == 'modules/sheet' || github.head_ref == 'modules/presentation' || github.head_ref == 'modules/pdf') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Select module package
+        shell: bash
+        env:
+          MODULE_REF: ${{ github.head_ref }}
+        run: |
+          set -euo pipefail
+          case "$MODULE_REF" in
+            modules/core) package=turkuaz-office-core ;;
+            modules/writer) package=turkuaz-office-writer ;;
+            modules/sheet) package=turkuaz-office-sheet ;;
+            modules/presentation) package=turkuaz-office-presentation ;;
+            modules/pdf) package=turkuaz-office-pdf ;;
+            *) echo "Unexpected module ref" >&2; exit 1 ;;
+          esac
+          test -f "crates/$package/Cargo.toml"
+          printf 'MODULE_PACKAGE=%s\n' "$package" >> "$GITHUB_ENV"
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: 1.98.1
+          components: rustfmt, clippy
+
+      - name: Module format
+        run: cargo fmt -p "$MODULE_PACKAGE" -- --check
+
+      - name: Module check
+        run: cargo check -p "$MODULE_PACKAGE" --all-targets
+
+      - name: Module Clippy
+        run: cargo clippy -p "$MODULE_PACKAGE" --all-targets -- -D clippy::all
+
+      - name: Require discovered tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test -p "$MODULE_PACKAGE" --all-targets -- --list | tee "$RUNNER_TEMP/module-tests.txt"
+          grep -Eq ': test$' "$RUNNER_TEMP/module-tests.txt"
+
+      - name: Run module tests
+        run: cargo test -p "$MODULE_PACKAGE" --all-targets
+
   frontend-quality:
     name: Frontend quality
     runs-on: ubuntu-latest
