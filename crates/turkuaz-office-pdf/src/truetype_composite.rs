@@ -2,12 +2,13 @@
 // Amac: Bilesik TrueType gliflerini sinirli vektor yollarina cozer
 // Modul - FileType: Service - Rust
 // Version: 0.1.0
-// Aciklama: XY components, affine transforms and bounded recursive expansion
+// Aciklama: XY/point attachments, affine transforms and bounded recursive expansion
 // Bagimli Oldugu Katman: Service -> Model -> Config
 
 use crate::config::{
     MAX_GRAPHICS_NUMBER, MAX_TTF_COMPONENT_DEPTH, MAX_TTF_COMPONENT_VISITS, MAX_TTF_GLYPH_BYTES,
-    MAX_TTF_GLYPH_INSTRUCTIONS, MAX_TTF_OUTLINE_SEGMENTS, MAX_TTF_OUTLINE_WORK,
+    MAX_TTF_GLYPH_INSTRUCTIONS, MAX_TTF_OUTLINE_POINTS, MAX_TTF_OUTLINE_SEGMENTS,
+    MAX_TTF_OUTLINE_WORK,
 };
 use crate::model::{PdfPathSegment, PdfPoint};
 use crate::truetype_face::{TrueTypeFace, TrueTypeFaceError};
@@ -49,6 +50,9 @@ pub enum TrueTypeCompositeError {
     InvalidHeader,
     InvalidFlags,
     PointAttachmentUnsupported,
+    InvalidParentPoint,
+    InvalidChildPoint,
+    PointLimit,
     Cycle,
     DepthLimit,
     ComponentLimit,
@@ -86,6 +90,14 @@ impl<'a> Cursor<'a> {
             Ok(f64::from(self.signed()?))
         } else {
             Ok(f64::from(i8::from_be_bytes([self.take(1)?[0]])))
+        }
+    }
+
+    fn point_index(&mut self, words: bool) -> Result<usize, TrueTypeCompositeError> {
+        if words {
+            Ok(usize::from(self.unsigned()?))
+        } else {
+            Ok(usize::from(self.take(1)?[0]))
         }
     }
 
@@ -146,22 +158,30 @@ impl Transform {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Placement {
+    Offset,
+    Points { parent: usize, child: usize },
+}
+
 fn component_transform(
     cursor: &mut Cursor<'_>,
     flags: u16,
-) -> Result<Transform, TrueTypeCompositeError> {
+) -> Result<(Transform, Placement), TrueTypeCompositeError> {
     if flags & !KNOWN != 0
         || (flags & SCALED_OFFSET != 0 && flags & UNSCALED_OFFSET != 0)
         || (flags & (SCALE | XY_SCALE | MATRIX)).count_ones() > 1
     {
         return Err(TrueTypeCompositeError::InvalidFlags);
     }
-    if flags & XY_ARGS == 0 {
-        return Err(TrueTypeCompositeError::PointAttachmentUnsupported);
-    }
     let words = flags & WORD_ARGS != 0;
-    let x = cursor.offset(words)?;
-    let y = cursor.offset(words)?;
+    let (x, y, placement) = if flags & XY_ARGS != 0 {
+        (cursor.offset(words)?, cursor.offset(words)?, Placement::Offset)
+    } else {
+        let parent = cursor.point_index(words)?;
+        let child = cursor.point_index(words)?;
+        (0.0, 0.0, Placement::Points { parent, child })
+    };
     let mut t = Transform {
         a: 1.0,
         b: 0.0,
@@ -182,7 +202,7 @@ fn component_transform(
         t.c = cursor.factor()?;
         t.d = cursor.factor()?;
     }
-    if flags & SCALED_OFFSET != 0 {
+    if matches!(placement, Placement::Offset) && flags & SCALED_OFFSET != 0 {
         let p = t.linear(PdfPoint { x, y });
         t.x = p.x;
         t.y = p.y;
@@ -190,7 +210,7 @@ fn component_transform(
     // Default to unscaled offsets, as recommended for unspecified flags.
     // ROUND_GRID and USE_METRICS are inert here: this API returns only
     // unhinted geometry, not device-rounded coordinates or font metrics.
-    Ok(t)
+    Ok((t, placement))
 }
 
 struct Expansion<'a, 'b> {
@@ -199,6 +219,7 @@ struct Expansion<'a, 'b> {
     visits: usize,
     work: usize,
     output: Vec<PdfPathSegment>,
+    points: Vec<PdfPoint>,
 }
 
 impl Expansion<'_, '_> {
@@ -249,8 +270,15 @@ impl Expansion<'_, '_> {
         if path.len() > MAX_TTF_OUTLINE_SEGMENTS - self.output.len() {
             return Err(TrueTypeCompositeError::SegmentLimit);
         }
-        self.charge(path.len())?;
+        if glyph.points().len() > MAX_TTF_OUTLINE_POINTS - self.points.len() {
+            return Err(TrueTypeCompositeError::PointLimit);
+        }
+        self.charge(path.len() + glyph.points().len())?;
         self.output.extend(path);
+        self.points.extend(glyph.points().iter().map(|point| PdfPoint {
+            x: f64::from(point.x),
+            y: f64::from(point.y),
+        }));
         Ok(())
     }
 
@@ -264,16 +292,48 @@ impl Expansion<'_, '_> {
         if x_min > x_max || y_min > y_max {
             return Err(TrueTypeCompositeError::InvalidHeader);
         }
+        let parent_start = self.points.len();
+        let mut first = true;
         let mut instructions = false;
         loop {
             let flags = cursor.unsigned()?;
             let id = cursor.unsigned()?;
-            let transform = component_transform(&mut cursor, flags)?;
+            let (mut transform, placement) = component_transform(&mut cursor, flags)?;
+            // First component must have an explicit XY placement.
+            if first && matches!(placement, Placement::Points { .. }) {
+                return Err(TrueTypeCompositeError::PointAttachmentUnsupported);
+            }
+            first = false;
             let start = self.output.len();
+            let point_start = self.points.len();
+            // Parent references are relative to this composite, not the
+            // global expansion or the child about to be appended.
+            let anchor = match placement {
+                Placement::Offset => None,
+                Placement::Points { parent, child } => {
+                    let point = self.points[parent_start..point_start]
+                        .get(parent)
+                        .copied()
+                        .ok_or(TrueTypeCompositeError::InvalidParentPoint)?;
+                    Some((point, child))
+                }
+            };
             self.visit(id)?;
-            self.charge(self.output.len() - start)?;
+            if let Some((parent, child)) = anchor {
+                let point = self.points[point_start..]
+                    .get(child)
+                    .copied()
+                    .ok_or(TrueTypeCompositeError::InvalidChildPoint)?;
+                let mapped = transform.linear(point);
+                transform.x = parent.x - mapped.x;
+                transform.y = parent.y - mapped.y;
+            }
+            self.charge(self.output.len() - start + self.points.len() - point_start)?;
             for segment in &mut self.output[start..] {
                 *segment = transform.segment(*segment)?;
+            }
+            for point in &mut self.points[point_start..] {
+                *point = transform.point(*point)?;
             }
             instructions |= flags & INSTRUCTIONS != 0;
             if flags & MORE == 0 {
@@ -294,11 +354,12 @@ impl Expansion<'_, '_> {
     }
 }
 
-/// Resolve simple or XY-positioned composite glyphs to closed cubic paths.
-/// Supports byte/word offsets, uniform and axis scaling, 2x2 matrices,
-/// explicit scaled offsets and recursive components. No point-number
-/// attachments, device grid rounding, metric inheritance, font hints,
-/// variation or rasterization. The composite bounds are checked for
+/// Resolve simple or composite glyphs to closed cubic paths.
+/// Supports byte/word offsets, contour-point attachments, uniform and
+/// axis scaling, 2x2 matrices, scaled offsets and recursive components.
+/// Only original contour points participate in attachments; phantom
+/// points, device rounding, metric inheritance, hints, variation and
+/// rasterization remain unsupported. The composite bounds are checked for
 /// ordering only, not used for clipping or allocation.
 ///
 /// # Errors
@@ -314,6 +375,7 @@ pub fn read_truetype_outline(
         visits: MAX_TTF_COMPONENT_VISITS,
         work: MAX_TTF_OUTLINE_WORK,
         output: Vec::new(),
+        points: Vec::new(),
     };
     expansion.visit(glyph_id)?;
     Ok(expansion.output)

@@ -222,3 +222,83 @@ fn composite_enforces_depth_and_repeated_empty_component_budget() {
         Err(TrueTypeCompositeError::ComponentLimit)
     );
 }
+
+#[test]
+fn composite_aligns_original_contour_points_after_transform() {
+    let mut glyph = header(-1);
+    component(&mut glyph, 0x22, 0, &[10, 20], &[]);
+    component(&mut glyph, 0x08, 0, &[1, 1], &[8192]);
+    let segments = outline(&[simple(), glyph], 1).unwrap();
+    assert_eq!(&segments[..3], &path(10.0, 20.0, 30.0, 30.0));
+    assert_eq!(&segments[3..], &path(20.0, 25.0, 30.0, 30.0));
+}
+
+#[test]
+fn composite_point_attachments_use_unsigned_word_indices() {
+    let mut glyph = header(-1);
+    for _ in 0..130 {
+        component(&mut glyph, 0x22, 0, &[10, 20], &[]);
+    }
+    component(&mut glyph, 1, 0, &[1, 3, 0, 0], &[]);
+    let segments = outline(&[simple(), glyph], 1).unwrap();
+    assert_eq!(&segments[390..], &path(30.0, 30.0, 50.0, 40.0));
+}
+
+#[test]
+fn composite_point_attachments_are_local_to_nested_parent() {
+    let mut inner = header(-1);
+    component(&mut inner, 0x22, 0, &[4, 6], &[]);
+    component(&mut inner, 0, 0, &[1, 0], &[]);
+    let mut outer = header(-1);
+    component(&mut outer, 0x22, 0, &[80, 80], &[]);
+    component(&mut outer, 2, 1, &[10, 20], &[]);
+    let segments = outline(&[simple(), inner, outer], 2).unwrap();
+    assert_eq!(&segments[3..6], &path(14.0, 26.0, 34.0, 36.0));
+    assert_eq!(&segments[6..], &path(34.0, 36.0, 54.0, 46.0));
+}
+
+#[test]
+fn composite_point_attachments_can_target_nested_child_points() {
+    let mut inner = header(-1);
+    component(&mut inner, 0x22, 0, &[4, 6], &[]);
+    component(&mut inner, 0, 0, &[1, 0], &[]);
+    let mut outer = header(-1);
+    component(&mut outer, 0x22, 0, &[10, 20], &[]);
+    component(&mut outer, 0, 1, &[1, 3], &[]);
+    let segments = outline(&[simple(), inner, outer], 2).unwrap();
+    assert_eq!(&segments[3..6], &path(-10.0, 10.0, 10.0, 20.0));
+    assert_eq!(&segments[6..], &path(10.0, 20.0, 30.0, 30.0));
+}
+
+#[test]
+fn composite_attachment_rejects_missing_parent_or_child_contour_points() {
+    for (parent, child, expected) in [
+        (2, 0, TrueTypeCompositeError::InvalidParentPoint),
+        (0, 2, TrueTypeCompositeError::InvalidChildPoint),
+        (255, 0, TrueTypeCompositeError::InvalidParentPoint),
+    ] {
+        let mut glyph = header(-1);
+        component(&mut glyph, 0x22, 0, &[10, 20], &[]);
+        component(&mut glyph, 0, 0, &[parent, child], &[]);
+        assert_eq!(outline(&[simple(), glyph], 1), Err(expected));
+    }
+    let mut glyph = header(-1);
+    component(&mut glyph, 0x22, 0, &[0, 0], &[]);
+    component(&mut glyph, 0, 1, &[0, 0], &[]);
+    assert_eq!(
+        outline(&[simple(), vec![], glyph], 2),
+        Err(TrueTypeCompositeError::InvalidChildPoint)
+    );
+}
+
+#[test]
+fn composite_attachment_uses_off_curve_point_not_generated_cubic_control() {
+    let mut curve = header(1);
+    // Explicit points (0,0), (15,30) off-curve, (30,0).
+    curve.extend_from_slice(&[0, 2, 0, 0, 0x31, 0x36, 0x17, 15, 15, 30, 30]);
+    let mut glyph = header(-1);
+    component(&mut glyph, 0x22, 0, &[0, 0], &[]);
+    component(&mut glyph, 0, 1, &[1, 0], &[]);
+    let segments = outline(&[curve, simple(), glyph], 2).unwrap();
+    assert_eq!(&segments[3..], &path(15.0, 30.0, 35.0, 40.0));
+}

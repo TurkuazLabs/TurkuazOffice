@@ -1172,3 +1172,24 @@ Ubuntu outline/composite tests 16/16 PASS per OS. Web, frontend,
 WASM, community preview and reachability PASS. Rust quality Format
 failed; applied 29 exact rustfmt hunks from job 152340681445.
 Clippy and new commit verification NOT RUN. No merge/release.
+
+## P-PDF.30F.6B - Original contour-point attachments
+
+GOAL: preserve original contour point indices independently of cubic
+segments, including off-curve points and nested component numbering.
+Read unsigned byte/word attachment indices and align the transformed
+child anchor to the previously assembled local parent anchor. First
+component still requires XY placement. Reject missing points (including
+unsupported phantom references), maintain cycle and transform limits,
+bound expanded points to 65536 and charge point work in addition to
+segments. No separate renderer or new dependencies. Existing XY paths
+retain their geometry; expanded work accounting is stricter.
+Metric inheritance, phantom points, hinting and device rounding remain
+unsupported. Reference: https://learn.microsoft.com/en-us/typography/opentype/spec/glyf
+
+ACCEPTANCE: six new synthetic attachment tests (including original
+control points, nested local numbering, transformed child anchors,
+word indices and missing references). Prior active 61a6d77 runtime
+outline/composite 16/16 PASS per OS; 29 rustfmt hunks in parent.
+New candidate compile/fmt/clippy/tests NOT RUN; no local Rust toolchain.
+No merge/release. Manual acceptance consolidated.

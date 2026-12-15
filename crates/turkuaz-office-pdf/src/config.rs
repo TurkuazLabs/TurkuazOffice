@@ -147,3 +147,6 @@ pub(crate) const MAX_TTF_COMPONENT_DEPTH: usize = 16;
 pub(crate) const MAX_TTF_COMPONENT_VISITS: usize = 1024;
 pub(crate) const MAX_TTF_OUTLINE_SEGMENTS: usize = 100_000;
 pub(crate) const MAX_TTF_OUTLINE_WORK: usize = 1_000_000;
+
+/// Maximum expanded original contour points, excluding phantom points.
+pub(crate) const MAX_TTF_OUTLINE_POINTS: usize = 65_536;
