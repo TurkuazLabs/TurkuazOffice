@@ -83,16 +83,25 @@ fn pdf_preview_rejects_invalid_index_and_zoom_without_changing_session() {
 #[test]
 fn pdf_preview_failed_open_preserves_previous_snapshot_and_close_releases_it() {
     let mut service = PdfDesktopService::new();
-    assert_eq!(service.preview(0, 1.0, false), Err(PdfDesktopError::NoDocument));
+    assert_eq!(
+        service.preview(0, 1.0, false),
+        Err(PdfDesktopError::NoDocument)
+    );
     let bytes = fixture("");
     let document = service.open(bytes.as_slice()).unwrap();
     let first = service.preview(0, 1.0, false).unwrap();
-    assert!(matches!(service.open(&b"invalid"[..]), Err(PdfDesktopError::Input(_))));
+    assert!(matches!(
+        service.open(&b"invalid"[..]),
+        Err(PdfDesktopError::Input(_))
+    ));
     assert_eq!(service.document(), Some(document));
     assert_eq!(service.preview(0, 1.0, false).unwrap(), first);
     service.close();
     assert_eq!(service.document(), None);
-    assert_eq!(service.preview(0, 1.0, false), Err(PdfDesktopError::NoDocument));
+    assert_eq!(
+        service.preview(0, 1.0, false),
+        Err(PdfDesktopError::NoDocument)
+    );
 }
 
 #[test]
@@ -100,6 +109,9 @@ fn pdf_preview_unsupported_page_is_an_error_not_a_blank_success() {
     let mut service = PdfDesktopService::new();
     let bytes = fixture("BT /F1 12 Tf (Text) Tj ET");
     assert_eq!(service.open(bytes.as_slice()).unwrap().page_count, 2);
-    assert!(matches!(service.preview(1, 1.0, false), Err(PdfDesktopError::Raster(_))));
+    assert!(matches!(
+        service.preview(1, 1.0, false),
+        Err(PdfDesktopError::Raster(_))
+    ));
     assert!(service.preview(0, 1.0, false).is_ok());
 }

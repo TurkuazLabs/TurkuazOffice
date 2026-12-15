@@ -808,3 +808,10 @@ ACCEPTANCE: four frontend service tests and one Start Center
 dispatch test. Prior active 36b37be workspace-ci 49467080918 was
 pending during development; native IPC candidate c471597 and this
 frontend candidate remain unverified. No merge/release.
+
+P-PDF.28C verification: exact SHA 36b37be workspace-ci 49467080918
+Windows and Ubuntu each passed 189 PDF crate tests and four desktop
+PDF service integration tests. Frontend/web/WASM PASS. Rust quality
+failed Format only; applied four exact hunks from job 152278050044.
+Native IPC and frontend candidate require exact SHA build, fmt,
+clippy, tests and real desktop smoke. No merge/release.
