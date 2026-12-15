@@ -127,3 +127,7 @@ pub(crate) const MAX_PAGE_UNICODE_BYTES: usize = 4 * 1024 * 1024;
 pub(crate) const MAX_SIMPLE_CMAP_BYTES: usize = 256 * 1024;
 pub(crate) const MAX_CMAP_BLOCK_ENTRIES: usize = 100;
 pub(crate) const MAX_CMAP_DESTINATION_BYTES: usize = 64;
+
+/// Strict initial standalone TrueType resource policy, not format maxima.
+pub(crate) const MAX_TRUETYPE_BYTES: usize = 16 * 1024 * 1024;
+pub(crate) const MAX_TRUETYPE_TABLES: usize = 256;

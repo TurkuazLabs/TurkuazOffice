@@ -992,3 +992,26 @@ maps and expansion limits. Prior 0ae5490 workspace-ci 49471784339
 Format failed; 38 exact hunks applied in parent. Runtime CI pending
 at review. New candidate compile/fmt/clippy/tests NOT RUN.
 Single-byte fonts only; no glyph rendering or release.
+
+## P-PDF.30F.1 - Standalone TrueType table directory
+
+GOAL: parse standalone TrueType sfnt 0x00010000 directories with
+borrowed, exact table slices. Limit input to 16 MiB and records to
+256. Validate sorted unique printable tags, aligned offsets, file
+and directory bounds, and disjoint nonempty table regions. Ignore
+untrusted accelerator hints; binary search validated records.
+Provide explicit per-table checksum verification including virtual
+zero padding and the head adjustment exception, following the
+OpenType file format specification:
+https://learn.microsoft.com/en-gb/typography/opentype/spec/otff
+No TTC, WOFF, CFF/OpenType outlines, required-table semantic checks,
+hint execution or glyph rendering yet. No new dependencies.
+Checksum verification is separate from structural parsing and
+does not establish authenticity or complete font validity.
+
+ACCEPTANCE: eight synthetic integration tests. Baseline 0ae5490
+workspace-ci 49471784339 Windows and Ubuntu text layout (8),
+Unicode (7) and CMap (8) tests PASS; Rust quality Format failed,
+38 exact hunks applied in parent. Activated ToUnicode integration
+98edd35 after verified prior runtime checks. New candidate exact
+SHA compile/fmt/clippy/tests NOT RUN. No merge/release.
