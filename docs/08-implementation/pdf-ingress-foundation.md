@@ -823,3 +823,22 @@ Rust quality failed Format only; applied six exact hunks from job
 at review. Per owner request, manual desktop acceptance and package
 installation are deferred to a consolidated milestone. Retain CI
 and source-level regressions; no release.
+
+## P-PDF.30A - Font resource resolution
+
+GOAL: resolve the selected classic page's nearest Resources
+dictionary, supporting direct and single-hop indirect Resources,
+Font maps and individual font dictionaries. Reuse the validated
+classic tree and exact-generation dictionary index. Inheritance
+uses the nearest dictionary as a whole, never merges font maps.
+Bound the ancestry walk and number of font bindings (64).
+Return inert subtype, BaseFont, reference and dictionary metadata.
+No embedded font loading, glyph execution, external font lookup,
+text decoding or renderability claim yet. No new dependencies.
+
+ACCEPTANCE: six source-level tests for inherited indirect resources,
+local shadowing, absent/null/empty semantics, malformed definitions,
+exact-generation references, index bounds and font-binding limits.
+Manual desktop smoke and installation remain consolidated per
+owner request. New candidate Rust compile/fmt/clippy/tests NOT RUN.
+No merge/release.

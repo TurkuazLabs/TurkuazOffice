@@ -13,6 +13,7 @@ mod content_instruction;
 mod content_stream;
 mod dash;
 mod direct_value;
+mod font_resources;
 mod graphics_state;
 mod lzw;
 mod model;
@@ -38,7 +39,8 @@ pub use config::{
     MAX_DECODED_CONTENT_BYTES, MAX_DICTIONARY_OBJECT_BYTES, MAX_DIRECT_VALUE_DEPTH,
     MAX_DIRECT_VALUE_NODES, MAX_GRAPHICS_DASH_ENTRIES, MAX_GRAPHICS_NUMBER,
     MAX_GRAPHICS_STATE_DEPTH, MAX_OBJECT_HEADER_BYTES, MAX_PAGE_CONTENT_BYTES,
-    MAX_PAGE_CONTENT_STREAMS, MAX_PAGE_COORDINATE, MAX_PAGE_STREAM_METADATA_BYTES,
+    MAX_PAGE_CONTENT_STREAMS, MAX_PAGE_COORDINATE, MAX_PAGE_FONT_RESOURCES,
+    MAX_PAGE_STREAM_METADATA_BYTES,
     MAX_PAGE_TREE_DEPTH, MAX_PAGE_USER_UNIT, MAX_PDF_INPUT_BYTES, MAX_PNG_OUTPUT_BYTES,
     MAX_RASTER_EDGES, MAX_RASTER_PIXELS, MAX_RASTER_WORK, MAX_REAL_TOKEN_BYTES,
     MAX_TRAILER_DICTIONARY_BYTES, MAX_VECTOR_PAINTS, MAX_VECTOR_SEGMENTS, MAX_VIEWPORT_DIMENSION,
@@ -50,6 +52,9 @@ pub use content_instruction::{
 };
 pub use content_stream::{ClassicContentError, read_classic_page_contents};
 pub use direct_value::DirectValueError;
+pub use font_resources::{
+    ClassicFontResource, ClassicPageFonts, FontResourceError, read_classic_page_fonts,
+};
 pub use graphics_state::{ClassicGraphicsError, GraphicsStateError, read_classic_graphics_state};
 pub use model::{
     ClassicCatalog, ClassicContentInstruction, ClassicContentStream, ClassicDecodedPage,

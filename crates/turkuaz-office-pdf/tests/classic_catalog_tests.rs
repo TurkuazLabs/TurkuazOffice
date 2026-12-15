@@ -587,3 +587,106 @@ fn viewport_rejects_unbounded_coordinates_and_preserves_off_page_points() {
         Err(ViewportError::CoordinateLimit)
     );
 }
+
+#[test]
+fn page_fonts_resolve_inherited_indirect_resources_and_font_map() {
+    use turkuaz_office_pdf::read_classic_page_fonts;
+
+    let pages = "<< /Type /Pages /Count 1 /Kids [3 0 R] /Resources 4 0 R >>\nendobj\n";
+    let resources = "<< /Font 5 0 R >>\nendobj\n";
+    let bindings = "<< /F#31 6 0 R >>\nendobj\n";
+    let font = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n";
+    let pdf = envelope(&[CATALOG, pages, PAGE, resources, bindings, font], "");
+    let result = read_classic_page_fonts(&pdf, 0).unwrap();
+    assert_eq!(result.page, reference(3));
+    assert_eq!(result.resource_owner, Some(reference(2)));
+    assert_eq!(result.fonts.len(), 1);
+    let font = &result.fonts[0];
+    assert_eq!(font.name, b"F1");
+    assert_eq!(font.reference, Some(reference(6)));
+    assert_eq!(font.subtype, b"Type1");
+    assert_eq!(font.base_font.as_deref(), Some(b"Helvetica".as_slice()));
+}
+
+#[test]
+fn page_fonts_local_dictionary_shadows_ancestor_without_merging() {
+    use turkuaz_office_pdf::read_classic_page_fonts;
+
+    let pages = "<< /Type /Pages /Count 1 /Kids [3 0 R] /Resources << /Font << /Old 99 0 R >> >> >>\nendobj\n";
+    let page = "<< /Type /Page /Parent 2 0 R /Resources << /Font << /Local << /Subtype /TrueType /BaseFont /Example >> >> >> >>\nendobj\n";
+    let pdf = envelope(&[CATALOG, pages, page], "");
+    let result = read_classic_page_fonts(&pdf, 0).unwrap();
+    assert_eq!(result.resource_owner, Some(reference(3)));
+    assert_eq!(result.fonts.len(), 1);
+    assert_eq!(result.fonts[0].name, b"Local");
+    assert_eq!(result.fonts[0].reference, None);
+}
+
+#[test]
+fn page_fonts_distinguish_absent_null_and_empty_resources() {
+    use turkuaz_office_pdf::read_classic_page_fonts;
+
+    let pages = "<< /Type /Pages /Count 1 /Kids [3 0 R] /Resources << /Font << /F << /Subtype /Type3 >> >> >> >>\nendobj\n";
+    for (resources, count, owner) in [
+        ("", 1, Some(reference(2))),
+        ("/Resources null", 1, Some(reference(2))),
+        ("/Resources << >>", 0, Some(reference(3))),
+    ] {
+        let page = format!("<< /Type /Page /Parent 2 0 R {resources} >>\nendobj\n");
+        let pdf = envelope(&[CATALOG, pages, &page], "");
+        let result = read_classic_page_fonts(&pdf, 0).unwrap();
+        assert_eq!(result.fonts.len(), count);
+        assert_eq!(result.resource_owner, owner);
+    }
+    let pdf = envelope(&[CATALOG, PAGES, PAGE], "");
+    let result = read_classic_page_fonts(&pdf, 0).unwrap();
+    assert!(result.fonts.is_empty());
+    assert_eq!(result.resource_owner, None);
+}
+
+#[test]
+fn page_fonts_reject_invalid_resource_and_font_shapes() {
+    use turkuaz_office_pdf::{FontResourceError, read_classic_page_fonts};
+
+    for (resources, error) in [
+        ("42", FontResourceError::InvalidResources),
+        ("<< /Font [] >>", FontResourceError::InvalidFontMap),
+        ("<< /Font << /F 42 >> >>", FontResourceError::InvalidFont),
+        ("<< /Font << /F << /Subtype 4 >> >> >>", FontResourceError::InvalidFont),
+        ("<< /Font << /F << /Type /Page /Subtype /Type1 >> >> >>", FontResourceError::InvalidFont),
+    ] {
+        let page = format!("<< /Type /Page /Parent 2 0 R /Resources {resources} >>\nendobj\n");
+        let pdf = envelope(&[CATALOG, PAGES, &page], "");
+        assert_eq!(read_classic_page_fonts(&pdf, 0), Err(error));
+    }
+}
+
+#[test]
+fn page_fonts_reject_wrong_generation_and_out_of_range_page() {
+    use turkuaz_office_pdf::{FontResourceError, read_classic_page_fonts};
+
+    let page = "<< /Type /Page /Parent 2 0 R /Resources << /Font << /F 4 1 R >> >> >>\nendobj\n";
+    let font = "<< /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n";
+    let pdf = envelope(&[CATALOG, PAGES, page, font], "");
+    assert_eq!(
+        read_classic_page_fonts(&pdf, 0),
+        Err(FontResourceError::Object(ClassicCatalogError::InvalidReference(
+            PdfObjectReference { object_number: 4, generation: 1 }
+        )))
+    );
+    assert_eq!(read_classic_page_fonts(&pdf, 1), Err(FontResourceError::PageOutOfRange));
+}
+
+#[test]
+fn page_fonts_enforce_binding_limit_before_resolving_references() {
+    use std::fmt::Write;
+    use turkuaz_office_pdf::{FontResourceError, MAX_PAGE_FONT_RESOURCES, read_classic_page_fonts};
+
+    let mut entries = String::new();
+    for number in 0..=MAX_PAGE_FONT_RESOURCES {
+        write!(entries, "/F{number} 99 0 R ").unwrap();
+    }
+    let page = format!("<< /Type /Page /Parent 2 0 R /Resources << /Font << {entries} >> >> >>\nendobj\n");
+    let pdf = envelope(&[CATALOG, PAGES, &page], "");
+    assert_eq!(read_classic_page_fonts(&pdf, 0), Err(FontResourceError::FontLimit));
+}
