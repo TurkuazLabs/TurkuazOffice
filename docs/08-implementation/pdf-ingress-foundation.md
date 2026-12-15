@@ -1166,3 +1166,9 @@ ACCEPTANCE: eight synthetic tests. Active 85c20de simple glyph
 9/9 PASS on Windows and Ubuntu; 13 rustfmt hunks applied in parent.
 Outline and composite candidate compile/fmt/clippy/tests NOT RUN.
 No merge/release. Manual acceptance consolidated.
+
+P-PDF.30F.6A review: 61a6d77 workspace-ci 49485978545 Windows and
+Ubuntu outline/composite tests 16/16 PASS per OS. Web, frontend,
+WASM, community preview and reachability PASS. Rust quality Format
+failed; applied 29 exact rustfmt hunks from job 152340681445.
+Clippy and new commit verification NOT RUN. No merge/release.

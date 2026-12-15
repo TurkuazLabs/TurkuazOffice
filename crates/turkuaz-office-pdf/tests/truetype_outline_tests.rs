@@ -14,7 +14,10 @@ fn p(x: f64, y: f64) -> PdfPoint {
 }
 
 fn outline(contours: &[&[(i16, i16, bool)]]) -> Vec<PdfPathSegment> {
-    let mut bytes = i16::try_from(contours.len()).unwrap().to_be_bytes().to_vec();
+    let mut bytes = i16::try_from(contours.len())
+        .unwrap()
+        .to_be_bytes()
+        .to_vec();
     for value in [-1000i16, -1000, 1000, 1000] {
         bytes.extend_from_slice(&value.to_be_bytes());
     }
@@ -24,7 +27,10 @@ fn outline(contours: &[&[(i16, i16, bool)]]) -> Vec<PdfPathSegment> {
         bytes.extend_from_slice(&u16::try_from(count - 1).unwrap().to_be_bytes());
     }
     bytes.extend_from_slice(&[0, 0]);
-    let points: Vec<_> = contours.iter().flat_map(|contour| contour.iter().copied()).collect();
+    let points: Vec<_> = contours
+        .iter()
+        .flat_map(|contour| contour.iter().copied())
+        .collect();
     for &(_, _, on) in &points {
         bytes.push(u8::from(on));
     }
@@ -40,69 +46,95 @@ fn outline(contours: &[&[(i16, i16, bool)]]) -> Vec<PdfPathSegment> {
 }
 
 fn cubic(control1: PdfPoint, control2: PdfPoint, end: PdfPoint) -> PdfPathSegment {
-    PdfPathSegment::Cubic { control1, control2, end }
+    PdfPathSegment::Cubic {
+        control1,
+        control2,
+        end,
+    }
 }
 
 #[test]
 fn outline_preserves_linear_contour_and_winding() {
     let segments = outline(&[&[(0, 0, true), (30, 0, true), (30, 30, true)]]);
-    assert_eq!(segments, [
-        PdfPathSegment::Move(p(0.0, 0.0)),
-        PdfPathSegment::Line(p(30.0, 0.0)),
-        PdfPathSegment::Line(p(30.0, 30.0)),
-        PdfPathSegment::Close,
-    ]);
+    assert_eq!(
+        segments,
+        [
+            PdfPathSegment::Move(p(0.0, 0.0)),
+            PdfPathSegment::Line(p(30.0, 0.0)),
+            PdfPathSegment::Line(p(30.0, 30.0)),
+            PdfPathSegment::Close,
+        ]
+    );
 }
 
 #[test]
 fn outline_elevates_quadratic_to_equivalent_cubic() {
     let segments = outline(&[&[(0, 0, true), (15, 30, false), (30, 0, true)]]);
-    assert_eq!(segments, [
-        PdfPathSegment::Move(p(0.0, 0.0)),
-        cubic(p(10.0, 20.0), p(20.0, 20.0), p(30.0, 0.0)),
-        PdfPathSegment::Close,
-    ]);
+    assert_eq!(
+        segments,
+        [
+            PdfPathSegment::Move(p(0.0, 0.0)),
+            cubic(p(10.0, 20.0), p(20.0, 20.0), p(30.0, 0.0)),
+            PdfPathSegment::Close,
+        ]
+    );
 }
 
 #[test]
 fn outline_uses_implied_midpoint_between_consecutive_controls() {
     let segments = outline(&[&[(0, 0, true), (0, 30, false), (30, 30, false), (30, 0, true)]]);
-    assert_eq!(segments, [
-        PdfPathSegment::Move(p(0.0, 0.0)),
-        cubic(p(0.0, 20.0), p(5.0, 30.0), p(15.0, 30.0)),
-        cubic(p(25.0, 30.0), p(30.0, 20.0), p(30.0, 0.0)),
-        PdfPathSegment::Close,
-    ]);
+    assert_eq!(
+        segments,
+        [
+            PdfPathSegment::Move(p(0.0, 0.0)),
+            cubic(p(0.0, 20.0), p(5.0, 30.0), p(15.0, 30.0)),
+            cubic(p(25.0, 30.0), p(30.0, 20.0), p(30.0, 0.0)),
+            PdfPathSegment::Close,
+        ]
+    );
 }
 
 #[test]
 fn outline_first_off_curve_rotates_to_last_on_curve() {
     let segments = outline(&[&[(0, 30, false), (30, 30, true), (30, 0, true)]]);
-    assert_eq!(segments, [
-        PdfPathSegment::Move(p(30.0, 0.0)),
-        cubic(p(10.0, 20.0), p(10.0, 30.0), p(30.0, 30.0)),
-        PdfPathSegment::Close,
-    ]);
+    assert_eq!(
+        segments,
+        [
+            PdfPathSegment::Move(p(30.0, 0.0)),
+            cubic(p(10.0, 20.0), p(10.0, 30.0), p(30.0, 30.0)),
+            PdfPathSegment::Close,
+        ]
+    );
 }
 
 #[test]
 fn outline_closes_last_control_to_first_point() {
     let segments = outline(&[&[(0, 0, true), (30, 0, true), (15, 30, false)]]);
-    assert_eq!(segments, [
-        PdfPathSegment::Move(p(0.0, 0.0)),
-        PdfPathSegment::Line(p(30.0, 0.0)),
-        cubic(p(20.0, 20.0), p(10.0, 20.0), p(0.0, 0.0)),
-        PdfPathSegment::Close,
-    ]);
+    assert_eq!(
+        segments,
+        [
+            PdfPathSegment::Move(p(0.0, 0.0)),
+            PdfPathSegment::Line(p(30.0, 0.0)),
+            cubic(p(20.0, 20.0), p(10.0, 20.0), p(0.0, 0.0)),
+            PdfPathSegment::Close,
+        ]
+    );
 }
 
 #[test]
 fn outline_all_off_curve_retains_fractional_cyclic_midpoints() {
     let segments = outline(&[&[(-3, -1, false), (2, 4, false), (4, -2, false)]]);
     assert_eq!(segments[0], PdfPathSegment::Move(p(0.5, -1.5)));
-    let ends: Vec<_> = segments.iter().filter_map(|segment| {
-        if let PdfPathSegment::Cubic { end, .. } = segment { Some(*end) } else { None }
-    }).collect();
+    let ends: Vec<_> = segments
+        .iter()
+        .filter_map(|segment| {
+            if let PdfPathSegment::Cubic { end, .. } = segment {
+                Some(*end)
+            } else {
+                None
+            }
+        })
+        .collect();
     assert_eq!(ends, [p(-0.5, 1.5), p(3.0, 1.0), p(0.5, -1.5)]);
     assert_eq!(segments.last(), Some(&PdfPathSegment::Close));
 }
@@ -114,13 +146,20 @@ fn outline_preserves_separate_contours_including_degenerate_points() {
         &[(5, 5, false)],
         &[(0, 0, true), (0, 30, true), (30, 0, true)],
     ]);
-    assert_eq!(segments, [
-        PdfPathSegment::Move(p(0.0, 0.0)), PdfPathSegment::Close,
-        PdfPathSegment::Move(p(5.0, 5.0)), cubic(p(5.0, 5.0), p(5.0, 5.0), p(5.0, 5.0)),
-        PdfPathSegment::Close,
-        PdfPathSegment::Move(p(0.0, 0.0)), PdfPathSegment::Line(p(0.0, 30.0)),
-        PdfPathSegment::Line(p(30.0, 0.0)), PdfPathSegment::Close,
-    ]);
+    assert_eq!(
+        segments,
+        [
+            PdfPathSegment::Move(p(0.0, 0.0)),
+            PdfPathSegment::Close,
+            PdfPathSegment::Move(p(5.0, 5.0)),
+            cubic(p(5.0, 5.0), p(5.0, 5.0), p(5.0, 5.0)),
+            PdfPathSegment::Close,
+            PdfPathSegment::Move(p(0.0, 0.0)),
+            PdfPathSegment::Line(p(0.0, 30.0)),
+            PdfPathSegment::Line(p(30.0, 0.0)),
+            PdfPathSegment::Close,
+        ]
+    );
 }
 
 #[test]

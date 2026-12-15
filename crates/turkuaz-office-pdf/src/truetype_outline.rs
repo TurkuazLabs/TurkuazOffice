@@ -90,8 +90,7 @@ fn append_contour(points: &[TrueTypeGlyphPoint], segments: &mut Vec<PdfPathSegme
 #[must_use]
 pub fn build_truetype_simple_outline(glyph: &TrueTypeSimpleGlyph) -> Vec<PdfPathSegment> {
     let points = glyph.points();
-    let mut segments =
-        Vec::with_capacity(points.len() + 2 * glyph.contour_ends().len());
+    let mut segments = Vec::with_capacity(points.len() + 2 * glyph.contour_ends().len());
     let mut start = 0;
     for &end in glyph.contour_ends() {
         let end = usize::from(end) + 1;
