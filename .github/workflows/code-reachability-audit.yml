@@ -288,6 +288,8 @@ jobs:
         env:
           EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
           SYFT_CHECK_FOR_APP_UPDATE: "false"
+          SYFT_JAVASCRIPT_INCLUDE_DEV_DEPENDENCIES: "true"
+          SYFT_JAVASCRIPT_SEARCH_REMOTE_LICENSES: "false"
         run: |
           set -euo pipefail
           head_sha="$(git rev-parse HEAD)"
