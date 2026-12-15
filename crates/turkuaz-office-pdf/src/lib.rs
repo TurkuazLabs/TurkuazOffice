@@ -36,6 +36,7 @@ mod truetype_cmap;
 mod truetype_face;
 mod truetype_glyph;
 mod truetype_metrics;
+mod truetype_outline;
 mod vector_path;
 mod viewport;
 mod xref;
@@ -113,6 +114,7 @@ pub use truetype_metrics::{
     TrueTypeHorizontalHeader, TrueTypeHorizontalMetric, TrueTypeHorizontalMetrics,
     TrueTypeMetricsError, parse_truetype_horizontal_metrics, read_truetype_horizontal_metrics,
 };
+pub use truetype_outline::build_truetype_simple_outline;
 pub use vector_path::{ClassicVectorError, VectorPathError, read_classic_vector_page};
 pub use viewport::{ClassicViewportError, PdfViewport, ViewportError, read_classic_page_viewport};
 pub use xref::{ClassicXrefError, read_classic_xref};

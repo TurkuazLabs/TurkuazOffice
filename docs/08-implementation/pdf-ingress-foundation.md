@@ -1119,3 +1119,25 @@ applied 21 rustfmt hunks from job 152307253854, preserving
 new glyph exports. Frontend, web and WASM PASS; prior Rust runtime
 checks pending at review. New candidate Rust tests NOT RUN; local
 Rust toolchain unavailable. No merge/release.
+
+## P-PDF.30F.5B - TrueType outline decomposition
+
+GOAL: convert validated simple glyph point arrays to the existing
+PdfPathSegment representation without introducing a second renderer.
+Resolve cyclic starts, implied on-curve midpoints (including half
+design units), all-off-curve contours, straight segments and final
+control-point closure. Elevate quadratic curves to equivalent cubic
+curves, preserving contour order and winding. Keep original font
+design coordinates; no hinting, scaling, paint or raster integration.
+Allocation is bounded by source points plus two records per contour.
+No new dependencies.
+References: https://freetype.org/freetype2/docs/glyphs/glyphs-6.html
+https://learn.microsoft.com/en-us/typography/opentype/spec/glyf
+
+ACCEPTANCE: eight synthetic integration tests covering linear and
+quadratic paths, consecutive controls, rotated starts, closure,
+fractional midpoints, degenerate and empty contours. Previous active
+94849da workspace-ci 49475893090 Windows/Ubuntu runtime PASS;
+16 cmap/metrics tests PASS per OS; Format failed, 21 hunks applied
+in 85c20de. Activated simple-glyph candidate 85c20de. New outline
+candidate compile/fmt/clippy/tests NOT RUN. No merge/release.
