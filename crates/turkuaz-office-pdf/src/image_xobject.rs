@@ -96,7 +96,9 @@ impl ClassicImage<'_> {
         }
         let row_start = usize::try_from(y).ok()?.checked_mul(self.row_bytes)?;
         let row = self.samples.get(row_start..row_start + self.row_bytes)?;
-        let first = usize::try_from(x).ok()?.checked_mul(self.color_space.channels())?;
+        let first = usize::try_from(x)
+            .ok()?
+            .checked_mul(self.color_space.channels())?;
         let red = sample_to_rgb8(row, first, self.bits)?;
         let (green, blue) = match self.color_space {
             ImageColorSpace::DeviceGray => (red, red),
@@ -116,7 +118,10 @@ fn sample_to_rgb8(row: &[u8], index: usize, bits: u8) -> Option<u8> {
     let position = index.checked_mul(bits)?;
     let offset = position / 8;
     let value = if bits == 16 {
-        u32::from(u16::from_be_bytes([*row.get(offset)?, *row.get(offset + 1)?]))
+        u32::from(u16::from_be_bytes([
+            *row.get(offset)?,
+            *row.get(offset + 1)?,
+        ]))
     } else {
         let shift = 8 - bits - position % 8;
         (u32::from(*row.get(offset)?) >> shift) & ((1u32 << bits) - 1)
@@ -243,7 +248,9 @@ pub(crate) fn read_indexed_image<'a>(
         .and_then(|count| count.checked_mul(usize::from(bits)))
         .map(|count| count.div_ceil(8))
         .ok_or(ImageXObjectError::PixelLimit)?;
-    let expected = row_bytes.checked_mul(rows).ok_or(ImageXObjectError::PixelLimit)?;
+    let expected = row_bytes
+        .checked_mul(rows)
+        .ok_or(ImageXObjectError::PixelLimit)?;
     if expected > crate::config::MAX_DECODED_CONTENT_BYTES {
         return Err(ImageXObjectError::PixelLimit);
     }
@@ -305,7 +312,9 @@ fn image_decode_limit(
     }
     match predictor {
         2 => Ok(expected),
-        10..=15 => expected.checked_add(rows).ok_or(ImageXObjectError::PixelLimit),
+        10..=15 => expected
+            .checked_add(rows)
+            .ok_or(ImageXObjectError::PixelLimit),
         _ => Err(ImageXObjectError::UnsupportedParameters),
     }
 }

@@ -374,11 +374,17 @@ fn deflate(samples: &[u8]) -> Vec<u8> {
 fn image_reads_packed_gray_rows_without_consuming_padding() {
     for (bits, samples, values) in [
         (1, vec![0b1011_1111, 0b0100_0000], [255, 0, 255, 0, 255, 0]),
-        (2, vec![0b0001_1011, 0b1110_0100], [0, 85, 170, 255, 170, 85]),
+        (
+            2,
+            vec![0b0001_1011, 0b1110_0100],
+            [0, 85, 170, 255, 170, 85],
+        ),
         (4, vec![0x05, 0xaf, 0xf8, 0x1f], [0, 85, 170, 255, 136, 17]),
     ] {
         let document = image(
-            &format!("/Subtype /Image /Width 3 /Height 2 /BitsPerComponent {bits} /ColorSpace /DeviceGray"),
+            &format!(
+                "/Subtype /Image /Width 3 /Height 2 /BitsPerComponent {bits} /ColorSpace /DeviceGray"
+            ),
             &samples,
         );
         let result = read_classic_image_xobject(&document, 0, b"Im1").unwrap();
