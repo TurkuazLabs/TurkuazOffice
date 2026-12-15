@@ -1042,3 +1042,24 @@ P-PDF.30F.2 review: active 98edd35 Rust quality failed Format;
 applied 12 exact rustfmt hunks from job 152297211950.
 Frontend, web and WASM PASS; Rust runtime tests pending at review.
 TrueType directory and face candidate tests NOT RUN. No release.
+
+## P-PDF.30F.3 - TrueType Unicode cmap
+
+GOAL: read the cmap from the validated face and maxp glyph count.
+Support Unicode format 4 segment delta and relative glyph-array
+offsets, and format 12 sequential groups including supplementary
+scalars. Prefer full Unicode over BMP, with deterministic Windows
+priority within the supported formats. Validate selected subtable
+length, segment order, sentinel, range offsets, group ranges and
+all glyph IDs; glyph zero means missing. Format 4 uses a bounded
+65536-slot map and format 12 uses bounded sorted groups. No shaping,
+variation selectors, symbol remapping or fallback from a malformed
+selected table. No new dependencies.
+Reference: https://learn.microsoft.com/en-us/typography/opentype/spec/cmap
+
+ACCEPTANCE: eight synthetic integration tests. Previous exact SHA
+98edd35 workspace-ci 49472837746 passed eight ToUnicode integration
+tests on both Windows and Ubuntu; 12 format hunks fixed in parent.
+Activated directory and face commit 64f2edb after prior runtime
+checks. New cmap candidate compile/fmt/clippy/tests NOT RUN.
+No merge/release or actual glyph painting.

@@ -131,3 +131,7 @@ pub(crate) const MAX_CMAP_DESTINATION_BYTES: usize = 64;
 /// Strict initial standalone TrueType resource policy, not format maxima.
 pub(crate) const MAX_TRUETYPE_BYTES: usize = 16 * 1024 * 1024;
 pub(crate) const MAX_TRUETYPE_TABLES: usize = 256;
+
+/// Strict initial TrueType cmap record and sequential group budgets.
+pub(crate) const MAX_TTF_CMAP_RECORDS: usize = 256;
+pub(crate) const MAX_TTF_CMAP_GROUPS: usize = 65_536;
