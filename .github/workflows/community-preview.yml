@@ -1,7 +1,7 @@
 # 📄 Dosya Yolu: REPO_ROOT/.github/workflows/community-preview.yml
 # 📌 Amac: Community Writer Preview icin Windows raw EXE ve Linux DEB/AppImage paketlerini gercek CI runner'larinda uretir
 # 📌 Modul - FileType: Config - YAML
-# Version: 0.3.7
+# Version: 0.3.8
 # Aciklama: Pull request ve manuel calistirmalarda TurkuazInstaller icin ham EXE, SHA-256 checksum ve GitHub Actions artifactlari uretir
 # Bagimli Oldugu Katman: CI | Distribution
 
@@ -18,6 +18,8 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
+      - "tools/collect-distribution-inventory.py"
+      - "tools/test-distribution-inventory.py"
   pull_request:
     paths:
       - ".github/workflows/community-preview.yml"
@@ -26,6 +28,8 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
+      - "tools/collect-distribution-inventory.py"
+      - "tools/test-distribution-inventory.py"
   workflow_dispatch:
 
 permissions:
@@ -150,6 +154,49 @@ jobs:
             dist/turkuaz-installer/SHA256SUMS.txt
           if-no-files-found: error
 
+      - name: Generate Windows distribution inventory
+        shell: pwsh
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          SYFT_CHECK_FOR_APP_UPDATE: "false"
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tool = Join-Path $env:RUNNER_TEMP 'office-dist-syft'
+          $evidence = Join-Path $env:RUNNER_TEMP 'office-windows-inventory'
+          $setupScan = Join-Path $tool 'setup-scan'
+          New-Item -ItemType Directory -Force -Path $tool,$evidence,$setupScan | Out-Null
+          $zip = Join-Path $tool 'syft.zip'
+          Invoke-WebRequest -Uri 'https://github.com/anchore/syft/releases/download/v1.44.0/syft_1.44.0_windows_amd64.zip' -OutFile $zip
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -cne '195e786eb84ec145854f20528992e86637c77d1968731dfe6ce850c90e28f47a') { throw 'Syft digest mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath $tool
+          $syft = Join-Path $tool 'syft.exe'
+          $raw = 'dist/turkuaz-installer-payload'
+          $out = 'dist/turkuaz-installer'
+          $setup = Join-Path $out 'TurkuazOffice-Setup.exe'
+          $package = Join-Path $out 'TurkuazOffice.tzpkg'
+          $payload = Join-Path $raw 'turkuaz-office-desktop.exe'
+          Copy-Item -LiteralPath $setup -Destination $setupScan
+          python tools/test-distribution-inventory.py
+          if ($LASTEXITCODE -ne 0) { throw 'Inventory tests failed' }
+          $rawBom = Join-Path $evidence 'windows-payload.cdx.json'
+          $setupBom = Join-Path $evidence 'windows-setup.cdx.json'
+          & $syft scan "dir:$raw" -o "cyclonedx-json=$rawBom"
+          if ($LASTEXITCODE -ne 0) { throw 'Payload SBOM scan failed' }
+          & $syft scan "dir:$setupScan" -o "cyclonedx-json=$setupBom"
+          if ($LASTEXITCODE -ne 0) { throw 'Setup SBOM scan failed' }
+          python tools/collect-distribution-inventory.py --package $payload --scan-root $raw --sbom $rawBom --output (Join-Path $evidence 'windows-payload.json') --lock Cargo.lock --lock apps/desktop/package-lock.json
+          if ($LASTEXITCODE -ne 0) { throw 'Payload inventory failed' }
+          python tools/collect-distribution-inventory.py --package $setup --scan-root $setupScan --sbom $setupBom --output (Join-Path $evidence 'windows-setup.json') --lock Cargo.lock --lock apps/desktop/package-lock.json --lock turkuaz-installer-source/rust/Cargo.lock --native-package $package --native-payload $payload
+          if ($LASTEXITCODE -ne 0) { throw 'Setup inventory failed' }
+
+      - name: Upload Windows distribution evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: office-windows-distribution-inventory
+          path: ${{ runner.temp }}/office-windows-inventory/*.json
+          if-no-files-found: error
+          retention-days: 14
+
   linux-preview:
     name: Linux DEB AppImage preview
     runs-on: ubuntu-latest
@@ -211,3 +258,59 @@ jobs:
             target/release/bundle/appimage/*.AppImage
             target/release/bundle/SHA256SUMS.txt
           if-no-files-found: error
+
+      - name: Generate Linux distribution inventory
+        shell: bash
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          SYFT_CHECK_FOR_APP_UPDATE: "false"
+        run: |
+          set -euo pipefail
+          tool_dir="$RUNNER_TEMP/office-dist-syft"
+          evidence="$RUNNER_TEMP/office-linux-inventory"
+          mkdir -p "$tool_dir" "$evidence"
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' \
+            https://github.com/anchore/syft/releases/download/v1.44.0/syft_1.44.0_linux_amd64.tar.gz \
+            -o "$tool_dir/tool.tar.gz"
+          echo "0e91737aee2b5baf1d255b959630194a302335d848ff97bb07921eb6205b5f5a  $tool_dir/tool.tar.gz" | sha256sum --check
+          tar -xzf "$tool_dir/tool.tar.gz" -C "$tool_dir" syft
+          python3 tools/test-distribution-inventory.py
+          shopt -s nullglob
+          debs=(target/release/bundle/deb/*.deb)
+          images=(target/release/bundle/appimage/*.AppImage)
+          [[ "${#debs[@]}" -eq 1 && "${#images[@]}" -eq 1 ]]
+          deb="${debs[0]}"
+          image="${images[0]}"
+          deb_root="$tool_dir/deb"
+          image_dir="$tool_dir/appimage"
+          mkdir -p "$deb_root" "$image_dir"
+          dpkg-deb --extract "$deb" "$deb_root"
+          dpkg-deb --field "$deb" Package Version Architecture Depends > "$evidence/deb-control.txt"
+          # Extract the locally built preview in an isolated temporary directory; no FUSE or installation.
+          image_abs="$(realpath "$image")"
+          (cd "$image_dir" && "$image_abs" --appimage-extract > /dev/null)
+          image_root="$image_dir/squashfs-root"
+          [[ -d "$image_root" ]]
+          for kind in deb appimage; do
+            if [[ "$kind" == deb ]]; then
+              package="$deb"
+              scan_root="$deb_root"
+            else
+              package="$image"
+              scan_root="$image_root"
+            fi
+            bom="$evidence/$kind.cdx.json"
+            "$tool_dir/syft" scan "dir:$scan_root" -o "cyclonedx-json=$bom"
+            python3 tools/collect-distribution-inventory.py \
+              --package "$package" --scan-root "$scan_root" --sbom "$bom" \
+              --output "$evidence/$kind.json" --lock Cargo.lock --lock apps/desktop/package-lock.json
+          done
+          (cd "$evidence" && sha256sum *.json deb-control.txt > SHA256SUMS.txt)
+
+      - name: Upload Linux distribution evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: office-linux-distribution-inventory
+          path: ${{ runner.temp }}/office-linux-inventory/
+          if-no-files-found: error
+          retention-days: 14
