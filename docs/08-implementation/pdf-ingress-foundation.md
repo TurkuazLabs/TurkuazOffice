@@ -740,3 +740,9 @@ and bounded writer failure. Previous exact SHA ef17f0e 178 PDF tests
 per OS PASS. P-PDF.26 active deba2d7 CI pending during development.
 New PNG candidate Rust compile/fmt/clippy/tests NOT RUN.
 No merge/release.
+
+P-PDF.27 CI review: exact SHA deba2d7 workspace-ci 49464014674
+Windows and Ubuntu each 184 PDF tests PASS; web/frontend/WASM PASS.
+Rust quality failed Format only. Applied both exact rustfmt hunks
+from job 152267857605. PNG candidate still requires exact SHA CI.
+No merge/release.

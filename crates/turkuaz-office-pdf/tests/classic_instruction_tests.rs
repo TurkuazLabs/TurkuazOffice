@@ -1172,9 +1172,7 @@ fn raster_aa_preserves_nominal_hairline_width() {
 
 #[test]
 fn raster_aa_enforces_sample_buffer_limit() {
-    use turkuaz_office_pdf::{
-        ClassicRasterError, RasterError, rasterize_classic_antialiased_page,
-    };
+    use turkuaz_office_pdf::{ClassicRasterError, RasterError, rasterize_classic_antialiased_page};
 
     let pdf = fixture_with_geometry(&[], "/MediaBox [0 0 3000 3000]");
     assert_eq!(

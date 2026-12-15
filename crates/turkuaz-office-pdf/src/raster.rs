@@ -596,9 +596,8 @@ fn resolve_samples(
                 green += u16::from(sample.green);
                 blue += u16::from(sample.blue);
             }
-            let average = |sum: u16| {
-                u8::try_from((sum + 2) / 4).map_err(|_| RasterError::InvalidPath)
-            };
+            let average =
+                |sum: u16| u8::try_from((sum + 2) / 4).map_err(|_| RasterError::InvalidPath);
             page.pixels[y * width_usize + x] = PdfRgb8 {
                 red: average(red)?,
                 green: average(green)?,
