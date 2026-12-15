@@ -10,12 +10,12 @@ use std::io::Write as _;
 
 use flate2::{Compression, write::ZlibEncoder};
 use turkuaz_office_pdf::{
-    ClassicContentError, ContentFilterError, EmbeddedTrueTypeError, PdfEnvelope,
-    read_classic_embedded_truetype, read_pdf_envelope,
-    ClassicPageGeometry, PdfObjectReference, PdfPathSegment, PdfPoint, PdfRectangle, PdfRgb8,
-    PdfViewport, RasterError, TrueTypeCompositeError, TrueTypeFaceError, TrueTypeHorizontalMetric,
-    TrueTypeMetricsError, TrueTypeRasterError, rasterize_truetype_glyph, read_truetype_face,
-    read_truetype_measured_outline, read_truetype_outline,
+    ClassicContentError, ClassicPageGeometry, ContentFilterError, EmbeddedTrueTypeError,
+    FontEncodingError, PdfEnvelope, PdfObjectReference, PdfPathSegment, PdfPoint, PdfRectangle,
+    PdfRgb8, PdfViewport, RasterError, TrueTypeCmapError, TrueTypeCodeError, TrueTypeCompositeError,
+    TrueTypeFaceError, TrueTypeHorizontalMetric, TrueTypeMetricsError, TrueTypeRasterError,
+    rasterize_truetype_glyph, read_classic_embedded_truetype, read_classic_mapped_truetype,
+    read_pdf_envelope, read_truetype_face, read_truetype_measured_outline, read_truetype_outline,
 };
 
 fn header(count: i16) -> Vec<u8> {
@@ -52,6 +52,14 @@ fn fixture(glyphs: &[Vec<u8>]) -> Vec<u8> {
 }
 
 fn fixture_with_metrics(glyphs: &[Vec<u8>], include_metrics: bool) -> Vec<u8> {
+    fixture_with_cmap(glyphs, include_metrics, None)
+}
+
+fn fixture_with_cmap(
+    glyphs: &[Vec<u8>],
+    include_metrics: bool,
+    cmap: Option<Vec<u8>>,
+) -> Vec<u8> {
     let mut glyf = Vec::new();
     let mut loca = vec![0; 4];
     for glyph in glyphs {
@@ -85,8 +93,11 @@ fn fixture_with_metrics(glyphs: &[Vec<u8>], include_metrics: bool) -> Vec<u8> {
         }
         tables.push((*b"hhea", hhea));
         tables.push((*b"hmtx", hmtx));
-        tables.sort_by_key(|(tag, _)| *tag);
     }
+    if let Some(cmap) = cmap {
+        tables.push((*b"cmap", cmap));
+    }
+    tables.sort_by_key(|(tag, _)| *tag);
     let mut bytes = vec![0; 12 + 16 * tables.len()];
     bytes[..4].copy_from_slice(&0x0001_0000u32.to_be_bytes());
     bytes[4..6].copy_from_slice(&u16::try_from(tables.len()).unwrap().to_be_bytes());
@@ -787,4 +798,132 @@ fn embedded_truetype_rejects_malformed_font_and_filter_without_fallback() {
             assert!(matches!(result, Err(EmbeddedTrueTypeError::Face(_))));
         }
     }
+}
+
+fn mapped_fixture(platform: u16, encoding: u16, malformed: bool) -> Vec<u8> {
+    let mut cmap = Vec::new();
+    for word in [0u16, 1, platform, encoding, 0, 12] {
+        cmap.extend_from_slice(&word.to_be_bytes());
+    }
+    // Four format 4 segments: A -> 1, Gbreve -> 2, Idotaccent -> 3,
+    // and the required sentinel. Delta arithmetic is modulo 65536.
+    let a_delta = if malformed { 100 } else { 1u16.wrapping_sub(65) };
+    for word in [
+        4, 48, 0, 8, 8, 2, 0, 65, 0x011e, 0x0130, 0xffff, 0, 65, 0x011e,
+        0x0130, 0xffff, a_delta, 2u16.wrapping_sub(0x011e), 3u16.wrapping_sub(0x0130),
+        1, 0, 0, 0, 0,
+    ] {
+        cmap.extend_from_slice(&word.to_be_bytes());
+    }
+    fixture_with_cmap(
+        &[vec![], rectangle_glyph(), rectangle_glyph(), rectangle_glyph()],
+        false,
+        Some(cmap),
+    )
+}
+
+fn mapped_pdf(bytes: &[u8], encoding: &str, flags: &str) -> PdfEnvelope {
+    embedded_pdf(
+        "TrueType",
+        &format!("/FontDescriptor 4 0 R {encoding}"),
+        &format!("<< /Type /FontDescriptor /FontFile2 5 0 R {flags} >>"),
+        bytes,
+        &format!("/Length1 {}", bytes.len()),
+    )
+}
+
+#[test]
+fn mapped_truetype_uses_pdf_encoding_and_actual_cmap_ids() {
+    let bytes = mapped_fixture(3, 1, false);
+    for encoding in ["/Encoding /WinAnsiEncoding", "/Encoding /MacRomanEncoding"] {
+        let pdf = mapped_pdf(&bytes, encoding, "/Flags 32");
+        let font = read_classic_mapped_truetype(&pdf, 0, b"F1").unwrap();
+        assert_eq!(font.glyph_id(b'A'), Some(1));
+        assert_eq!(font.glyph_id(b'B'), None);
+        assert_eq!(font.glyph_id(0), None);
+    }
+}
+
+#[test]
+fn mapped_truetype_supports_turkish_differences_and_ignores_tounicode() {
+    let bytes = mapped_fixture(3, 1, false);
+    let pdf = mapped_pdf(
+        &bytes,
+        "/Encoding << /BaseEncoding /WinAnsiEncoding /Differences [65 /Gbreve /Idotaccent] >> /ToUnicode /Invalid",
+        "/Flags 32",
+    );
+    let font = read_classic_mapped_truetype(&pdf, 0, b"F1").unwrap();
+    assert_eq!(font.glyph_id(b'A'), Some(2));
+    assert_eq!(font.glyph_id(b'B'), Some(3));
+    let face = font.program.face().unwrap();
+    let viewport = glyph_viewport(32.0, 24.0, 0, 72.0);
+    let raster = rasterize_truetype_glyph(
+        &face,
+        font.glyph_id(b'A').unwrap(),
+        &viewport,
+        1000.0,
+        PdfPoint { x: 4.0, y: 4.0 },
+    )
+    .unwrap();
+    assert_eq!(raster.pixel(4, 10), Some(gray(0)));
+}
+
+#[test]
+fn mapped_truetype_does_not_guess_unmapped_or_alternate_names() {
+    let bytes = mapped_fixture(3, 1, false);
+    let pdf = mapped_pdf(
+        &bytes,
+        "/Encoding << /BaseEncoding /WinAnsiEncoding /Differences [65 /.notdef /A.alt /A_A /uni00410041 /unknown /uni0041] >>",
+        "/Flags 32",
+    );
+    let font = read_classic_mapped_truetype(&pdf, 0, b"F1").unwrap();
+    for code in b'A'..=b'E' {
+        assert_eq!(font.glyph_id(code), None);
+    }
+    assert_eq!(font.glyph_id(b'F'), Some(1));
+}
+
+#[test]
+fn mapped_truetype_rejects_symbolic_ambiguous_and_missing_flags() {
+    let bytes = mapped_fixture(3, 1, false);
+    for flags in ["", "/Flags 4", "/Flags 36", "/Flags -1", "/Flags /Bad"] {
+        let pdf = mapped_pdf(&bytes, "/Encoding /WinAnsiEncoding", flags);
+        assert_eq!(
+            read_classic_mapped_truetype(&pdf, 0, b"F1"),
+            Err(TrueTypeCodeError::UnsupportedFlags)
+        );
+    }
+}
+
+#[test]
+fn mapped_truetype_requires_explicit_supported_encoding() {
+    let bytes = mapped_fixture(3, 1, false);
+    for (encoding, error) in [
+        ("", FontEncodingError::MissingEncoding),
+        ("/Encoding /MacExpertEncoding", FontEncodingError::UnsupportedEncoding),
+    ] {
+        let pdf = mapped_pdf(&bytes, encoding, "/Flags 32");
+        assert_eq!(
+            read_classic_mapped_truetype(&pdf, 0, b"F1"),
+            Err(TrueTypeCodeError::Encoding(error))
+        );
+    }
+}
+
+#[test]
+fn mapped_truetype_requires_exact_microsoft_unicode_cmap() {
+    for (platform, encoding) in [(0, 3), (3, 0)] {
+        let bytes = mapped_fixture(platform, encoding, false);
+        let pdf = mapped_pdf(&bytes, "/Encoding /WinAnsiEncoding", "/Flags 32");
+        assert_eq!(
+            read_classic_mapped_truetype(&pdf, 0, b"F1"),
+            Err(TrueTypeCodeError::Cmap(TrueTypeCmapError::UnsupportedEncoding))
+        );
+    }
+    let bytes = mapped_fixture(3, 1, true);
+    let pdf = mapped_pdf(&bytes, "/Encoding /WinAnsiEncoding", "/Flags 32");
+    assert_eq!(
+        read_classic_mapped_truetype(&pdf, 0, b"F1"),
+        Err(TrueTypeCodeError::Cmap(TrueTypeCmapError::InvalidGlyphId))
+    );
 }

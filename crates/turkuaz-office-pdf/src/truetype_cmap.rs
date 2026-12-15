@@ -234,6 +234,14 @@ pub fn parse_truetype_cmap(
     bytes: &[u8],
     glyph_count: u16,
 ) -> Result<TrueTypeCmap, TrueTypeCmapError> {
+    parse_selected_cmap(bytes, glyph_count, false)
+}
+
+fn parse_selected_cmap(
+    bytes: &[u8],
+    glyph_count: u16,
+    pdf_unicode: bool,
+) -> Result<TrueTypeCmap, TrueTypeCmapError> {
     if bytes.len() > MAX_TRUETYPE_BYTES {
         return Err(TrueTypeCmapError::InputLimit);
     }
@@ -260,7 +268,20 @@ pub fn parse_truetype_cmap(
             .filter(|slice| slice.len() >= 2)
             .ok_or(TrueTypeCmapError::InvalidOffset)?;
         let format = short(subtable, 0);
-        let priority = rank(short(record, 0), short(record, 2), format);
+        let platform = short(record, 0);
+        let encoding = short(record, 2);
+        let priority = if pdf_unicode {
+            if platform == 3 && encoding == 1 {
+                if format != 4 || chosen.is_some() {
+                    return Err(TrueTypeCmapError::UnsupportedEncoding);
+                }
+                1
+            } else {
+                0
+            }
+        } else {
+            rank(platform, encoding, format)
+        };
         if priority > best {
             best = priority;
             chosen = Some((format, subtable));
@@ -285,4 +306,16 @@ pub fn read_truetype_cmap(face: &TrueTypeFace<'_>) -> Result<TrueTypeCmap, TrueT
         .table(*b"cmap")
         .ok_or(TrueTypeCmapError::MissingTable)?;
     parse_truetype_cmap(table, face.profile().glyph_count)
+}
+
+// PDF simple nonsymbolic TrueType selection is not the general Unicode
+// preference policy: use the Microsoft BMP Unicode subtable explicitly.
+pub(crate) fn read_pdf_unicode_cmap(
+    face: &TrueTypeFace<'_>,
+) -> Result<TrueTypeCmap, TrueTypeCmapError> {
+    let table = face
+        .directory()
+        .table(*b"cmap")
+        .ok_or(TrueTypeCmapError::MissingTable)?;
+    parse_selected_cmap(table, face.profile().glyph_count, true)
 }

@@ -8,12 +8,15 @@
 use std::borrow::Cow;
 
 use crate::catalog::{ClassicCatalogError, DictionaryIndex};
-use crate::config::MAX_TRUETYPE_BYTES;
+use crate::config::{MAX_TRUETYPE_BYTES, SIMPLE_FONT_CODE_COUNT};
 use crate::content_filter::{Budget, ContentFilterError, decode_stream_bytes};
 use crate::content_stream::{ClassicContentError, read_stream};
+use crate::font_encoding::{FontEncodingError, read_simple_font_encoding};
+use crate::font_unicode::glyph_name_to_unicode;
 use crate::font_resources::{ClassicFontResource, FontResourceError, read_fonts_indexed};
 use crate::model::{PdfEnvelope, PdfObjectReference, PdfValue};
 use crate::page_tree::read_tree_indexed;
+use crate::truetype_cmap::{TrueTypeCmapError, read_pdf_unicode_cmap};
 use crate::truetype_face::{TrueTypeFace, TrueTypeFaceError, read_truetype_face};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,6 +42,7 @@ pub enum EmbeddedTrueTypeError {
 pub struct EmbeddedTrueTypeFont<'a> {
     pub reference: PdfObjectReference,
     bytes: Cow<'a, [u8]>,
+    flags: Option<u32>,
 }
 
 impl EmbeddedTrueTypeFont<'_> {
@@ -110,7 +114,15 @@ pub(crate) fn read_indexed_embedded_truetype<'a>(
         return Err(EmbeddedTrueTypeError::LengthMismatch);
     }
     let _ = read_truetype_face(&bytes).map_err(EmbeddedTrueTypeError::Face)?;
-    Ok(EmbeddedTrueTypeFont { reference, bytes })
+    let flags = match descriptor.get(b"Flags".as_slice()) {
+        Some(PdfValue::Integer(value)) => u32::try_from(*value).ok(),
+        _ => None,
+    };
+    Ok(EmbeddedTrueTypeFont {
+        reference,
+        bytes,
+        flags,
+    })
 }
 
 /// Read the selected simple TrueType resource by its exact PDF name (without
@@ -137,4 +149,94 @@ pub fn read_classic_embedded_truetype<'a>(
         .find(|font| font.name == resource_name)
         .ok_or(EmbeddedTrueTypeError::FontNotFound)?;
     read_indexed_embedded_truetype(font, &index, &mut Budget::new())
+}
+
+const SYMBOLIC: u32 = 1 << 2;
+const NONSYMBOLIC: u32 = 1 << 5;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrueTypeCodeError {
+    Embedded(EmbeddedTrueTypeError),
+    Encoding(FontEncodingError),
+    UnsupportedFlags,
+    Face(TrueTypeFaceError),
+    Cmap(TrueTypeCmapError),
+}
+
+/// Font program and its fixed single-byte PDF rendering map.
+/// Unmapped codes are explicit absence, never inferred from ToUnicode.
+#[derive(Debug, PartialEq, Eq)]
+pub struct MappedTrueTypeFont<'a> {
+    pub program: EmbeddedTrueTypeFont<'a>,
+    glyph_ids: [Option<u16>; SIMPLE_FONT_CODE_COUNT],
+}
+
+impl MappedTrueTypeFont<'_> {
+    #[must_use]
+    pub fn glyph_id(&self, code: u8) -> Option<u16> {
+        self.glyph_ids[usize::from(code)]
+    }
+}
+
+// @dev-id TO-PDF-EMBEDFONT-002
+// @purpose Resolve PDF encoding names to font glyph IDs.
+// @reason ToUnicode describes extraction and may disagree with visual glyphs.
+// @contract Strict nonsymbolic Microsoft Unicode format 4 only; no guesses.
+pub(crate) fn read_indexed_mapped_truetype<'a>(
+    font: &ClassicFontResource,
+    index: &DictionaryIndex<'a>,
+    budget: &mut Budget,
+) -> Result<MappedTrueTypeFont<'a>, TrueTypeCodeError> {
+    let program =
+        read_indexed_embedded_truetype(font, index, budget).map_err(TrueTypeCodeError::Embedded)?;
+    if !program
+        .flags
+        .is_some_and(|flags| flags & (SYMBOLIC | NONSYMBOLIC) == NONSYMBOLIC)
+    {
+        return Err(TrueTypeCodeError::UnsupportedFlags);
+    }
+    let encoding = read_simple_font_encoding(font).map_err(TrueTypeCodeError::Encoding)?;
+    let face = program.face().map_err(TrueTypeCodeError::Face)?;
+    let cmap = read_pdf_unicode_cmap(&face).map_err(TrueTypeCodeError::Cmap)?;
+    let glyph_ids = std::array::from_fn(|index| {
+        let name = encoding.glyph_name(u8::try_from(index).ok()?)?;
+        // Do not silently strip alternate glyph names or split ligatures.
+        if name.contains(&b'.') || name.contains(&b'_') {
+            return None;
+        }
+        let unicode = glyph_name_to_unicode(name).ok()?;
+        let mut characters = unicode.chars();
+        let character = characters.next()?;
+        if characters.next().is_some() {
+            return None;
+        }
+        cmap.glyph_id(character)
+    });
+    Ok(MappedTrueTypeFont { program, glyph_ids })
+}
+
+/// Select a simple embedded nonsymbolic TrueType font and resolve its
+/// explicit WinAnsi/MacRoman encoding (including supported Differences)
+/// through the Microsoft Unicode (3,1) format 4 cmap. ToUnicode is ignored.
+/// No symbol, Mac cmap, post fallback, CID mapping or shaping.
+/// Unmapped codes return None, not an invented glyph.
+///
+/// # Errors
+/// Rejects resource, font, flags, encoding and cmap errors.
+pub fn read_classic_mapped_truetype<'a>(
+    envelope: &'a PdfEnvelope,
+    page_index: usize,
+    resource_name: &[u8],
+) -> Result<MappedTrueTypeFont<'a>, TrueTypeCodeError> {
+    let (tree, index) = read_tree_indexed(envelope).map_err(|error| {
+        TrueTypeCodeError::Embedded(EmbeddedTrueTypeError::Resources(FontResourceError::Tree(error)))
+    })?;
+    let fonts = read_fonts_indexed(&tree, &index, page_index)
+        .map_err(|error| TrueTypeCodeError::Embedded(EmbeddedTrueTypeError::Resources(error)))?;
+    let font = fonts
+        .fonts
+        .iter()
+        .find(|font| font.name == resource_name)
+        .ok_or(TrueTypeCodeError::Embedded(EmbeddedTrueTypeError::FontNotFound))?;
+    read_indexed_mapped_truetype(font, &index, &mut Budget::new())
 }

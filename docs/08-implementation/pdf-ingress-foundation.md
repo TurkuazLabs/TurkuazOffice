@@ -1273,3 +1273,24 @@ descriptor, Flate, pixel output from embedded program, selection,
 length checks, invalid/external references and malformed fonts.
 Candidate local build/fmt/clippy/tests NOT RUN (no Rust toolchain).
 No merge/release. Manual acceptance consolidated.
+
+## P-PDF.30F.10 - PDF simple TrueType code-to-glyph bridge
+
+GOAL: resolve explicit nonsymbolic simple-font WinAnsi/MacRoman
+and supported Differences to glyph names, single Unicode scalars,
+and validated Microsoft (3,1) format 4 glyph IDs. Keep ToUnicode
+extraction independent from visual selection. Require an explicit
+nonsymbolic descriptor flag without Symbolic; no guessed encoding,
+alternate glyph names, multiple scalars, symbol cmap, Mac cmap,
+post fallback or CID. Unmapped slots remain None; no replacement
+glyph is invented. Keep the generic Unicode cmap preference unchanged.
+Reuse the same embedded program, index and bounded stream decoder.
+No dependencies or page painting changes.
+Reference: ISO 32000-1:2008 section 9.6.6.4.
+
+ACCEPTANCE: six synthetic PDF tests for explicit encoding, Turkish
+Differences, ToUnicode independence, unmapped names, invalid flags,
+missing encoding and unsupported/malformed cmap. Prior d41cf8c CI
+49503630798 runtime/quality pending at initial review; no PASS claim
+for the previous embedded font tests yet. Candidate local
+build/fmt/clippy/tests NOT RUN. No merge/release.
