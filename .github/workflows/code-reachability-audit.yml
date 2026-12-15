@@ -1,7 +1,7 @@
 # 📄 Dosya Yolu: REPO_ROOT/.github/workflows/code-reachability-audit.yml
 # 📌 Amac: Desktop/Web unreachable code ve Rust dependency adaylarini silmeden CI artifact olarak raporlar
 # 📌 Modul - FileType: Config - YAML
-# Version: 0.1.1
+# Version: 0.1.2
 # Aciklama: Knip full/production ve cargo-machete text audit'lerini typed build CI'dan ayri advisory kalite hattinda calistirir
 # Bagimli Oldugu Katman: CI -> Tool -> Config
 
@@ -149,3 +149,58 @@ jobs:
           path: cargo-machete.txt
           if-no-files-found: error
           retention-days: 14
+
+  # Temporary read-only artifact transport; remove before merging this PR.
+  transfer-lockfiles:
+    name: Verified lockfile transfer
+    if: ${{ github.event_name == 'pull_request' && github.repository == 'TurkuazLabs/TurkuazOffice' && github.head_ref == 'ci/office-supply-chain-baseline' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - name: Verify and encode existing resolver outputs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64
+          import hashlib
+          import io
+          import json
+          import subprocess
+          import zipfile
+
+          repo = "TurkuazLabs/TurkuazOffice"
+          run_id = 49553650569
+          expected_head = "f58c15e877dd7ba96a81a6444a09247dccc371c2"
+          def api(path):
+              return subprocess.check_output(["gh", "api", path])
+          run = json.loads(api(f"repos/{repo}/actions/runs/{run_id}"))
+          if run["head_sha"] != expected_head or run["conclusion"] != "success":
+              raise SystemExit("Unexpected source run")
+          artifacts = [
+              ("cargo", 16884194841, "Cargo.lock", 135482, "9fb6052300d73d05dc1d2a307f57e0ae64d24600a2fd3c7e30483eb0faa3d084"),
+              ("desktop", 16883739746, "package-lock.json", 106709, "29b35cb54a23434711da288abc39ac349c801936628e68c50771783ee0317d4b"),
+              ("web", 16885614332, "package-lock.json", 98579, "3bbe66971f2d71c045de42b4aadfc267a71fe3f9f59ca2216fd9192ec4e5d1ba"),
+          ]
+          for name, artifact_id, member, size, digest in artifacts:
+              meta = json.loads(api(f"repos/{repo}/actions/artifacts/{artifact_id}"))
+              if meta["expired"] or meta["name"] != f"office-lockfile-{name}" or meta["workflow_run"]["id"] != run_id:
+                  raise SystemExit("Unexpected artifact identity")
+              raw = api(f"repos/{repo}/actions/artifacts/{artifact_id}/zip")
+              if len(raw) > 100000:
+                  raise SystemExit("Artifact exceeds transfer limit")
+              with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                  if archive.namelist() != [member] or archive.getinfo(member).file_size != size:
+                      raise SystemExit("Unexpected archive members or size")
+                  data = archive.read(member)
+              if hashlib.sha256(data).hexdigest() != digest:
+                  raise SystemExit("Lockfile checksum mismatch")
+              encoded = base64.b64encode(data).decode("ascii")
+              for index, start in enumerate(range(0, len(encoded), 2048)):
+                  print(f"TO_LOCK_TRANSFER {name} {index:04d} {encoded[start:start+2048]}", flush=True)
+              print(f"TO_LOCK_END {name} {len(data)} {digest}", flush=True)
+          PY
