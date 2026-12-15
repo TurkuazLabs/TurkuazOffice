@@ -972,3 +972,23 @@ and CMap candidate tests/build/fmt/clippy NOT RUN. No merge/release.
 P-PDF.30E.2 review: exact SHA 0ae5490 Rust quality failed Format;
 applied 38 exact rustfmt hunks from job 152293674476. Runtime
 Rust tests pending at review. No Clippy PASS claim. No merge/release.
+
+## P-PDF.30E.3 - ToUnicode stream integration
+
+GOAL: resolve explicit ToUnicode references through the same exact
+generation object index already used by text layout. Reuse the
+existing Length-bounded stream reader and ordered filter decoder;
+each resource stage and raw CMap input is limited to 256 KiB,
+with a shared 64 MiB resource decode work budget per selected page.
+Use explicit maps in preference to name fallback. Missing explicit
+slots, malformed references, invalid UTF-16 or failed filters are
+typed errors, never guessed text. Reject UseCMap and external streams.
+Absent/null ToUnicode retains existing fallback behavior. Keep
+the same glyph positions and UTF-8 ranges. No new dependencies.
+
+ACCEPTANCE: eight integration tests, including Flate, precedence,
+generation validation, fallback, missing slots, external/inherited
+maps and expansion limits. Prior 0ae5490 workspace-ci 49471784339
+Format failed; 38 exact hunks applied in parent. Runtime CI pending
+at review. New candidate compile/fmt/clippy/tests NOT RUN.
+Single-byte fonts only; no glyph rendering or release.

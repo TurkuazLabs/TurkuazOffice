@@ -382,13 +382,13 @@ pub fn read_classic_text_page(
     envelope: &PdfEnvelope,
     page_index: usize,
 ) -> Result<ClassicTextPage, ClassicTextError> {
-    read_text_page_with_fonts(envelope, page_index).map(|(page, _)| page)
+    read_text_page_with_fonts(envelope, page_index).map(|(page, _, _)| page)
 }
 
 pub(crate) fn read_text_page_with_fonts(
     envelope: &PdfEnvelope,
     page_index: usize,
-) -> Result<(ClassicTextPage, ClassicPageFonts), ClassicTextError> {
+) -> Result<(ClassicTextPage, ClassicPageFonts, DictionaryIndex<'_>), ClassicTextError> {
     let page = read_classic_page_instructions(envelope, page_index)
         .map_err(ClassicTextError::Instruction)?;
     let (tree, index) = read_tree_indexed(envelope)
@@ -417,5 +417,5 @@ pub(crate) fn read_text_page_with_fonts(
         font_names: fonts.fonts.iter().map(|font| font.name.clone()).collect(),
         glyphs,
     };
-    Ok((page, fonts))
+    Ok((page, fonts, index))
 }

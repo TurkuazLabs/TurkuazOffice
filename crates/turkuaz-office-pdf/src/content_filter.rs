@@ -153,11 +153,15 @@ fn with_parameters(filter: Filter, value: &PdfValue) -> Result<Filter, ContentFi
     }
 }
 
-struct Budget {
+pub(crate) struct Budget {
     remaining: usize,
 }
 
 impl Budget {
+    pub(crate) fn new() -> Self {
+        Self { remaining: MAX_CONTENT_DECODE_WORK_BYTES }
+    }
+
     fn charge(&mut self, size: usize) -> Result<(), ContentFilterError> {
         self.remaining = self
             .remaining
@@ -170,11 +174,12 @@ impl Budget {
 struct Output<'a> {
     bytes: Vec<u8>,
     budget: &'a mut Budget,
+    limit: usize,
 }
 
 impl Output<'_> {
     fn append(&mut self, bytes: &[u8]) -> Result<(), ContentFilterError> {
-        if bytes.len() > MAX_DECODED_CONTENT_BYTES - self.bytes.len() {
+        if bytes.len() > self.limit - self.bytes.len() {
             return Err(ContentFilterError::OutputLimit);
         }
         self.budget.charge(bytes.len())?;
@@ -335,11 +340,13 @@ fn decode_stage(
     filter: Filter,
     input: &[u8],
     budget: &mut Budget,
+    limit: usize,
 ) -> Result<Vec<u8>, ContentFilterError> {
     budget.charge(input.len())?;
     let mut output = Output {
         bytes: Vec::new(),
         budget,
+        limit,
     };
     match filter {
         Filter::Hex => hex(input, &mut output)?,
@@ -359,6 +366,27 @@ fn decode_stage(
     Ok(bytes)
 }
 
+// Use the same filter pipeline for page content and bounded resource
+// streams. Every intermediate output obeys the caller's size limit.
+pub(crate) fn decode_stream_bytes<'a>(
+    dictionary: &PdfDictionary,
+    input: &'a [u8],
+    budget: &mut Budget,
+    limit: usize,
+) -> Result<Cow<'a, [u8]>, ContentFilterError> {
+    let mut bytes = Cow::Borrowed(input);
+    for filter in filters(dictionary)? {
+        bytes = Cow::Owned(decode_stage(filter, &bytes, budget, limit)?);
+    }
+    if bytes.len() > limit {
+        return Err(ContentFilterError::OutputLimit);
+    }
+    if matches!(&bytes, Cow::Borrowed(_)) {
+        budget.charge(bytes.len())?;
+    }
+    Ok(bytes)
+}
+
 /// Decodes supported filters in listed order for the selected classic page.
 /// Raw and decoded APIs share the same tree and stream validation.
 /// No graphics execution, decompression of unsupported formats or repair.
@@ -372,17 +400,18 @@ pub fn decode_classic_page_contents(
 ) -> Result<ClassicDecodedPage, ClassicDecodeError> {
     let raw =
         read_classic_page_contents(envelope, page_index).map_err(ClassicDecodeError::Content)?;
-    let mut budget = Budget {
-        remaining: MAX_CONTENT_DECODE_WORK_BYTES,
-    };
+    let mut budget = Budget::new();
     let mut remaining = MAX_DECODED_CONTENT_BYTES;
     let mut streams = Vec::new();
     for stream in raw.streams {
         let wrap = |error| ClassicDecodeError::Filter(stream.reference, error);
-        let mut bytes = Cow::Borrowed(stream.bytes);
-        for filter in filters(&stream.dictionary).map_err(wrap)? {
-            bytes = Cow::Owned(decode_stage(filter, &bytes, &mut budget).map_err(wrap)?);
-        }
+        let bytes = decode_stream_bytes(
+            &stream.dictionary,
+            stream.bytes,
+            &mut budget,
+            MAX_DECODED_CONTENT_BYTES,
+        )
+        .map_err(wrap)?;
         // @dev-id TO-PDF-FILTER-001
         // Each stage and the whole page have independent output bounds.
         // Charge repeated streams and intermediate input/output, not only
@@ -390,9 +419,6 @@ pub fn decode_classic_page_contents(
         remaining = remaining
             .checked_sub(bytes.len())
             .ok_or(ClassicDecodeError::PageOutputLimit)?;
-        if matches!(&bytes, Cow::Borrowed(_)) {
-            budget.charge(bytes.len()).map_err(wrap)?;
-        }
         streams.push(ClassicDecodedStream {
             reference: stream.reference,
             bytes: bytes.into_owned(),

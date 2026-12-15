@@ -7,7 +7,13 @@
 
 use std::ops::Range;
 
-use crate::config::{MAX_GLYPH_NAME_BYTES, MAX_PAGE_UNICODE_BYTES, SIMPLE_FONT_CODE_COUNT};
+use crate::catalog::DictionaryIndex;
+use crate::cmap::{ToUnicodeError, parse_simple_to_unicode};
+use crate::config::{
+    MAX_GLYPH_NAME_BYTES, MAX_PAGE_UNICODE_BYTES, MAX_SIMPLE_CMAP_BYTES, SIMPLE_FONT_CODE_COUNT,
+};
+use crate::content_filter::{Budget, ContentFilterError, decode_stream_bytes};
+use crate::content_stream::{ClassicContentError, read_stream};
 use crate::font_encoding::{FontEncodingError, read_simple_font_encoding};
 use crate::font_resources::ClassicFontResource;
 use crate::model::PdfValue;
@@ -165,9 +171,13 @@ pub fn glyph_name_to_unicode(name: &[u8]) -> Result<String, GlyphUnicodeError> {
 pub enum FontUnicodeError {
     Encoding(FontEncodingError),
     ToUnicodeUnsupported,
+    InvalidToUnicode,
+    ToUnicodeStream(ClassicContentError),
+    ToUnicodeFilter(ContentFilterError),
+    ToUnicodeMap(ToUnicodeError),
 }
 
-/// Cached fallback map for one explicit simple-font encoding.
+/// Cached Unicode map for one supported simple font.
 #[derive(Debug, PartialEq, Eq)]
 pub struct SimpleFontUnicode {
     values: [Option<String>; SIMPLE_FONT_CODE_COUNT],
@@ -205,6 +215,39 @@ pub fn read_simple_font_unicode(
     })
 }
 
+// @dev-id TO-PDF-UNICODE-002
+// Explicit ToUnicode is authoritative, including unmapped slots. A
+// malformed or unsupported explicit map never triggers a guessed fallback.
+fn read_indexed_font_unicode(
+    font: &ClassicFontResource,
+    index: &DictionaryIndex<'_>,
+    budget: &mut Budget,
+) -> Result<SimpleFontUnicode, FontUnicodeError> {
+    let reference = match font.dictionary.get(b"ToUnicode".as_slice()) {
+        None | Some(PdfValue::Null) => return read_simple_font_unicode(font),
+        Some(PdfValue::Reference(reference)) => *reference,
+        _ => return Err(FontUnicodeError::InvalidToUnicode),
+    };
+    let (stream, _) = read_stream(index, reference).map_err(FontUnicodeError::ToUnicodeStream)?;
+    if stream.dictionary.contains_key(b"UseCMap".as_slice()) {
+        return Err(FontUnicodeError::ToUnicodeUnsupported);
+    }
+    if stream.bytes.len() > MAX_SIMPLE_CMAP_BYTES {
+        return Err(FontUnicodeError::ToUnicodeMap(ToUnicodeError::InputLimit));
+    }
+    let bytes = decode_stream_bytes(
+        &stream.dictionary,
+        stream.bytes,
+        budget,
+        MAX_SIMPLE_CMAP_BYTES,
+    )
+    .map_err(FontUnicodeError::ToUnicodeFilter)?;
+    let map = parse_simple_to_unicode(&bytes).map_err(FontUnicodeError::ToUnicodeMap)?;
+    Ok(SimpleFontUnicode {
+        values: map.into_values(),
+    })
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UnicodePageError {
     Layout(ClassicTextError),
@@ -233,6 +276,7 @@ pub struct ClassicUnicodePage {
 // @dev-id TO-PDF-UNICODE-001
 /// Extract supported text-only page content with the same positioned glyph
 /// sequence as the layout API. Cache each used font map once per page.
+/// Resolve explicit ToUnicode streams before the glyph-name fallback.
 ///
 /// # Errors
 /// Returns layout, font or unmapped-code errors without partial text.
@@ -241,9 +285,10 @@ pub fn read_classic_unicode_page(
     envelope: &crate::model::PdfEnvelope,
     page_index: usize,
 ) -> Result<ClassicUnicodePage, UnicodePageError> {
-    let (layout, fonts) =
+    let (layout, fonts, index) =
         read_text_page_with_fonts(envelope, page_index).map_err(UnicodePageError::Layout)?;
     let mut maps: Vec<Option<SimpleFontUnicode>> = (0..fonts.fonts.len()).map(|_| None).collect();
+    let mut budget = Budget::new();
     let mut text = String::new();
     let mut utf8_ranges = Vec::new();
     utf8_ranges
@@ -253,7 +298,7 @@ pub fn read_classic_unicode_page(
         let map = &mut maps[glyph.font_index];
         if map.is_none() {
             *map = Some(
-                read_simple_font_unicode(&fonts.fonts[glyph.font_index]).map_err(|error| {
+                read_indexed_font_unicode(&fonts.fonts[glyph.font_index], &index, &mut budget).map_err(|error| {
                     UnicodePageError::Font {
                         font_index: glyph.font_index,
                         error,

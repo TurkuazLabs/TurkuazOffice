@@ -37,6 +37,10 @@ pub struct SimpleToUnicode {
 }
 
 impl SimpleToUnicode {
+    pub(crate) fn into_values(self) -> [Option<String>; SIMPLE_FONT_CODE_COUNT] {
+        self.values
+    }
+
     #[must_use]
     pub fn unicode(&self, code: u8) -> Option<&str> {
         self.values[usize::from(code)].as_deref()

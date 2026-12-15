@@ -90,7 +90,7 @@ pub fn read_classic_page_contents(
     Ok(ClassicPageContents { page, streams })
 }
 
-fn read_stream<'a>(
+pub(crate) fn read_stream<'a>(
     index: &DictionaryIndex<'a>,
     reference: PdfObjectReference,
 ) -> Result<(ClassicContentStream<'a>, usize), ClassicContentError> {
