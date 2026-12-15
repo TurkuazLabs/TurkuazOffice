@@ -1,7 +1,7 @@
 # 📄 Dosya Yolu: REPO_ROOT/.github/workflows/code-reachability-audit.yml
 # 📌 Amac: Desktop/Web unreachable code ve Rust dependency adaylarini silmeden CI artifact olarak raporlar
 # 📌 Modul - FileType: Config - YAML
-# Version: 0.1.4
+# Version: 0.1.5
 # Aciklama: Knip full/production ve cargo-machete text audit'lerini typed build CI'dan ayri advisory kalite hattinda calistirir
 # Bagimli Oldugu Katman: CI -> Tool -> Config
 
@@ -356,6 +356,24 @@ jobs:
           if any(m["missing_lock_identities"] for m in summary["modules"].values()):
               raise SystemExit("Source lock coverage incomplete; inspect inventory artifact")
           PY
+      - name: Install Rust for registry manifest evidence
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: 1.98.1
+      - name: Test license inventory tool
+        run: python3 tools/test-rust-license-inventory.py
+      - name: Collect checksum-verified registry license declarations
+        shell: bash
+        env:
+          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$EXPECTED_HEAD" ]]
+          cargo fetch --locked
+          git diff --exit-code -- Cargo.lock
+          python3 tools/collect-rust-license-inventory.py \
+            --lock Cargo.lock --cargo-home "${CARGO_HOME:-$HOME/.cargo}" \
+            --output "$RUNNER_TEMP/office-syft/evidence/rust-registry-licenses.json"
       - name: Upload source inventory evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
