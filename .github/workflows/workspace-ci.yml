@@ -1,7 +1,7 @@
 # 📄 Dosya Yolu: REPO_ROOT/.github/workflows/workspace-ci.yml
 # 📌 Amac: Rust Core/Writer/Sheet/Web bridge, Desktop, M3 Web ve generated WASM binding artifact kalite kontrollerini calistirir
 # 📌 Modul - FileType: Config - YAML
-# Version: 0.4.1
+# Version: 0.4.2
 # Aciklama: Desktop/Web build-test, project contract, Rust quality, wasm32 Core+Web bridge check, generated aggregate binding artifact ve iki platformlu workspace testlerini dogrular
 # Bagimli Oldugu Katman: CI
 
@@ -40,7 +40,7 @@ jobs:
           node-version: 24
 
       - name: Install Frontend Dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       - name: Typecheck And Build
         run: npm run build
@@ -48,7 +48,7 @@ jobs:
       - name: Frontend Unit Tests
         run: npm test
 
-      - name: Upload resolved desktop lockfile
+      - name: Upload verified desktop lockfile
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: office-lockfile-desktop
@@ -75,7 +75,7 @@ jobs:
           node-version: 24
 
       - name: Install Web Dependencies
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       - name: Typecheck And Build
         run: npm run build
@@ -83,7 +83,7 @@ jobs:
       - name: Web Unit Tests
         run: npm test
 
-      - name: Upload resolved web lockfile
+      - name: Upload verified web lockfile
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: office-lockfile-web
@@ -146,21 +146,21 @@ jobs:
         run: ./tools/verify-project.sh
 
       - name: Cargo Check
-        run: cargo check --workspace --all-targets
+        run: cargo check --locked --workspace --all-targets
 
       - name: WASM Core Check
-        run: cargo check -p turkuaz-office-core --target wasm32-unknown-unknown --features web-wasm-exports
+        run: cargo check --locked -p turkuaz-office-core --target wasm32-unknown-unknown --features web-wasm-exports
 
       - name: WASM Web Bridge Check
-        run: cargo check -p turkuaz-office-web-bridge --target wasm32-unknown-unknown
+        run: cargo check --locked -p turkuaz-office-web-bridge --target wasm32-unknown-unknown
 
       - name: Format
         run: cargo fmt --all -- --check
 
       - name: Clippy
-        run: cargo clippy --workspace --all-targets -- -D clippy::all
+        run: cargo clippy --locked --workspace --all-targets -- -D clippy::all
 
-      - name: Upload resolved cargo lockfile
+      - name: Upload verified cargo lockfile
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: office-lockfile-cargo
@@ -196,4 +196,4 @@ jobs:
           toolchain: 1.98.1
 
       - name: Test Workspace
-        run: cargo test --workspace
+        run: cargo test --locked --workspace

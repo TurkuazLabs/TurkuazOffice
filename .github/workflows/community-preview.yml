@@ -1,7 +1,7 @@
 # 📄 Dosya Yolu: REPO_ROOT/.github/workflows/community-preview.yml
 # 📌 Amac: Community Writer Preview icin Windows raw EXE ve Linux DEB/AppImage paketlerini gercek CI runner'larinda uretir
 # 📌 Modul - FileType: Config - YAML
-# Version: 0.3.6
+# Version: 0.3.7
 # Aciklama: Pull request ve manuel calistirmalarda TurkuazInstaller icin ham EXE, SHA-256 checksum ve GitHub Actions artifactlari uretir
 # Bagimli Oldugu Katman: CI | Distribution
 
@@ -58,13 +58,16 @@ jobs:
 
       - name: Install Frontend Dependencies
         working-directory: apps/desktop
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       # @dev-id TO-TI-RAW-EXE-001
       # TurkuazInstaller integration input; not an installable setup.
       - name: Build Windows application without NSIS
         working-directory: apps/desktop
-        run: npm run tauri:build:windows
+        run: npm run tauri:build:windows -- -- --locked
+
+      - name: Verify committed lockfiles unchanged (windows)
+        run: git diff --exit-code -- Cargo.lock apps/desktop/package-lock.json
 
       - name: Stage raw Windows payload and checksums
         shell: pwsh
@@ -174,11 +177,14 @@ jobs:
 
       - name: Install Frontend Dependencies
         working-directory: apps/desktop
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       - name: Build Linux Bundles
         working-directory: apps/desktop
-        run: npm run tauri:build:linux
+        run: npm run tauri:build:linux -- -- --locked
+
+      - name: Verify committed lockfiles unchanged (linux)
+        run: git diff --exit-code -- Cargo.lock apps/desktop/package-lock.json
 
       - name: Create Linux Checksums
         shell: bash
