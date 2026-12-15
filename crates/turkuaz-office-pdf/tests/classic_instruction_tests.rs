@@ -1270,3 +1270,126 @@ fn raster_png_is_deterministic_and_preserves_white_page() {
         [0, 255, 255, 255, 255, 255, 255, 255, 255, 255].repeat(2)
     );
 }
+
+fn text_fixture(payloads: &[&[u8]]) -> PdfEnvelope {
+    fixture_with_geometry(
+        payloads,
+        "/Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /FirstChar 65 /LastChar 66 /Widths [500 600] /FontDescriptor << /MissingWidth 250 >> >> >> >>",
+    )
+}
+
+#[test]
+fn text_layout_positions_codes_with_character_and_word_spacing() {
+    use turkuaz_office_pdf::read_classic_text_page;
+
+    let pdf = text_fixture(&[b"BT /F1 20 Tf 1 Tc 3 Tw 50 Tz 10 20 Td (A B) Tj ET"]);
+    let page = read_classic_text_page(&pdf, 0).unwrap();
+    assert_eq!(page.font_names, vec![b"F1".to_vec()]);
+    assert_eq!(page.glyphs.iter().map(|g| g.code).collect::<Vec<_>>(), b"A B");
+    let g = &page.glyphs;
+    assert_eq!(g[0].matrix.0, [10.0, 0.0, 0.0, 20.0, 10.0, 20.0]);
+    assert_eq!(g[0].advance, 5.5);
+    assert_eq!(g[1].matrix.0[4], 15.5);
+    assert_eq!(g[1].advance, 4.5);
+    assert_eq!(g[2].matrix.0[4], 20.0);
+    assert_eq!(g[2].advance, 6.5);
+}
+
+#[test]
+fn text_layout_tj_adjustments_are_scaled_and_signed() {
+    use turkuaz_office_pdf::read_classic_text_page;
+
+    let pdf = text_fixture(&[b"BT /F1 20 Tf 50 Tz [(A) 100 <42> -200 (A)] TJ ET"]);
+    let page = read_classic_text_page(&pdf, 0).unwrap();
+    let g = &page.glyphs;
+    assert_eq!(g.len(), 3);
+    assert_eq!(g[0].matrix.0[4], 0.0);
+    assert_eq!(g[1].matrix.0[4], 4.0);
+    assert_eq!(g[2].matrix.0[4], 12.0);
+}
+
+#[test]
+fn text_layout_line_moves_use_line_matrix_and_quote_operators() {
+    use turkuaz_office_pdf::read_classic_text_page;
+
+    let pdf = text_fixture(&[b"BT /F1 10 Tf 5 50 Td 12 TL (A) Tj (B) ' 2 1 ( A) \" 3 -8 TD (B) Tj T* (A) Tj ET"]);
+    let page = read_classic_text_page(&pdf, 0).unwrap();
+    let g = &page.glyphs;
+    let origins: Vec<_> = g.iter().map(|g| (g.matrix.0[4], g.matrix.0[5])).collect();
+    assert_eq!(origins, [(5.0, 50.0), (5.0, 38.0), (5.0, 26.0), (10.5, 26.0), (8.0, 18.0), (8.0, 10.0)]);
+}
+
+#[test]
+fn text_layout_combines_ctm_rotation_and_rise() {
+    use turkuaz_office_pdf::read_classic_text_page;
+
+    let pdf = text_fixture(&[b"q 2 0 0 3 4 5 cm 1 0 0 rg BT /F1 10 Tf 2 Ts 0 1 -1 0 10 20 Tm (AB) Tj ET Q"]);
+    let page = read_classic_text_page(&pdf, 0).unwrap();
+    let g = &page.glyphs;
+    assert_eq!(g[0].matrix.0, [0.0, 30.0, -20.0, 0.0, 20.0, 65.0]);
+    assert_eq!(g[1].matrix.0, [0.0, 30.0, -20.0, 0.0, 20.0, 80.0]);
+    assert_eq!(g[0].fill, PdfDeviceColor::Rgb([1.0, 0.0, 0.0]));
+}
+
+#[test]
+fn text_layout_preserves_text_state_across_objects_and_streams_and_restores_q() {
+    use turkuaz_office_pdf::read_classic_text_page;
+
+    let pdf = text_fixture(&[
+        b"/F1 10 Tf 2 Tc BT (A) Tj ET q",
+        b"4 Tc BT (A) Tj ET Q BT (AA) Tj ET",
+    ]);
+    let page = read_classic_text_page(&pdf, 0).unwrap();
+    let g = &page.glyphs;
+    assert_eq!(g.iter().map(|g| g.advance).collect::<Vec<_>>(), [7.0, 9.0, 7.0, 7.0]);
+    assert_eq!(g[2].matrix.0[4], 0.0);
+    assert_eq!(g[3].matrix.0[4], 7.0);
+    assert_eq!(g[0].stream, reference(4));
+    assert_eq!(g[1].stream, reference(5));
+}
+
+#[test]
+fn text_layout_retains_nonpainting_mode_and_rejects_clip_modes() {
+    use turkuaz_office_pdf::{ClassicTextError, TextLayoutError, read_classic_text_page};
+
+    let pdf = text_fixture(&[b"BT /F1 10 Tf 3 Tr (A) Tj ET"]);
+    assert_eq!(read_classic_text_page(&pdf, 0).unwrap().glyphs[0].render_mode, 3);
+    let pdf = text_fixture(&[b"BT 4 Tr ET"]);
+    assert!(matches!(read_classic_text_page(&pdf, 0), Err(ClassicTextError::State { error: TextLayoutError::UnsupportedRenderMode, .. })));
+}
+
+#[test]
+fn text_layout_rejects_invalid_state_transitions_and_mixed_path_programs() {
+    use turkuaz_office_pdf::{ClassicTextError, TextLayoutError, read_classic_text_page};
+
+    for (payload, expected) in [
+        (b"BT BT ET".as_slice(), TextLayoutError::NestedText),
+        (b"ET".as_slice(), TextLayoutError::OutsideText),
+        (b"(A) Tj".as_slice(), TextLayoutError::OutsideText),
+        (b"BT (A) Tj ET".as_slice(), TextLayoutError::MissingFont),
+        (b"BT /Unknown 12 Tf ET".as_slice(), TextLayoutError::UnknownFont),
+        (b"0 0 1 1 re f".as_slice(), TextLayoutError::UnsupportedInstruction),
+    ] {
+        let pdf = text_fixture(&[payload]);
+        assert!(matches!(read_classic_text_page(&pdf, 0), Err(ClassicTextError::State { error, .. }) if error == expected));
+    }
+    assert_eq!(read_classic_text_page(&text_fixture(&[b"BT"]), 0), Err(ClassicTextError::UnclosedText));
+    assert_eq!(read_classic_text_page(&text_fixture(&[b"q"]), 0), Err(ClassicTextError::UnbalancedStack));
+}
+
+#[test]
+fn text_layout_enforces_aggregate_glyph_and_numeric_limits() {
+    use turkuaz_office_pdf::{ClassicTextError, TextLayoutError, read_classic_text_page};
+
+    let mut payload = b"BT /F1 1 Tf ".to_vec();
+    for _ in 0..3 {
+        payload.push(b'(');
+        payload.extend(std::iter::repeat_n(b'A', 40_000));
+        payload.extend_from_slice(b") Tj ");
+    }
+    payload.extend_from_slice(b"ET");
+    let pdf = text_fixture(&[&payload]);
+    assert!(matches!(read_classic_text_page(&pdf, 0), Err(ClassicTextError::State { error: TextLayoutError::GlyphLimit, .. })));
+    let pdf = text_fixture(&[b"BT /F1 1000000000 Tf 1000000000 Tz (A) Tj ET"]);
+    assert!(matches!(read_classic_text_page(&pdf, 0), Err(ClassicTextError::State { error: TextLayoutError::Graphics(GraphicsStateError::NumericLimit), .. })));
+}

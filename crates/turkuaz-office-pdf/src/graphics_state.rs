@@ -93,7 +93,7 @@ fn small_integer(values: &[PdfValue]) -> Result<u8, GraphicsStateError> {
 // @dev-id TO-PDF-STATE-001
 // PDF cm prepends a user-space transform. With column-vector notation
 // this is current * incoming. Bound every resulting coefficient.
-fn concatenate(
+pub(crate) fn concatenate(
     current: PdfAffineMatrix,
     incoming: [f64; 6],
 ) -> Result<PdfAffineMatrix, GraphicsStateError> {
@@ -142,6 +142,10 @@ pub(crate) struct StateMachine {
 }
 
 impl StateMachine {
+    pub(crate) fn state(&self) -> &ClassicGraphicsState {
+        &self.state
+    }
+
     pub(crate) fn snapshot(&self) -> ClassicGraphicsState {
         self.state.clone()
     }

@@ -135,7 +135,7 @@ fn missing_width(
     }
 }
 
-fn metrics(
+pub(crate) fn metrics(
     font: &ClassicFontResource,
     index: Option<&DictionaryIndex<'_>>,
 ) -> Result<SimpleFontMetrics, FontMetricsError> {

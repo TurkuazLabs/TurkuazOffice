@@ -116,3 +116,6 @@ pub(crate) const MAX_FONT_DIFFERENCE_ITEMS: usize = 512;
 pub(crate) const SIMPLE_FONT_WIDTH_SCALE: f64 = 1000.0;
 /// Strict number of character slots in a simple font.
 pub(crate) const SIMPLE_FONT_CODE_COUNT: usize = 256;
+
+/// Maximum positioned glyph records per selected page.
+pub(crate) const MAX_PAGE_TEXT_GLYPHS: usize = 100_000;

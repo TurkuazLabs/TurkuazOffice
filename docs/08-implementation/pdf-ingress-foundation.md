@@ -899,3 +899,27 @@ against locally installed ReportLab reference encoding data.
 Added assertions for 0x9A, 0x9F and 0xA0 to the existing integration
 test. Rust runtime regression remains NOT RUN for this correction.
 No merge/release.
+
+## P-PDF.30D - Horizontal text layout state
+
+GOAL: evaluate a strict text-only classic page program using the
+existing indexed font resources and explicit simple-font metrics.
+Cache metrics once per font binding. Implement BT/ET, Tf, Tc, Tw,
+Tz, TL, Ts, Tr (0..3), Tm, Td, TD, T*, Tj, TJ and quote operators.
+Keep text and line matrices distinct. Combine em size/scale/rise,
+text matrix and graphics CTM; record byte codes and positioned
+matrices with source offsets, colors and advance. Text parameters
+survive BT/ET and stream boundaries, and q/Q outside BT restores
+them. Enforce numeric bounds and 100k glyph records. No path/text
+composition, clip modes, Unicode decoding, glyph outlines or pixel
+painting yet. No new external dependencies.
+
+ACCEPTANCE: eight integration tests covering spacing, adjustment,
+line moves, quote operators, CTM/rotation/rise, state persistence,
+invalid transitions and numeric/glyph limits. Prior active cb9a8f4
+workspace-ci 49470070372 Format failed, 18 exact hunks fixed in parent.
+Rust tests pending at review. New candidate build/fmt/clippy/tests
+NOT RUN. Manual acceptance deferred. No merge/release.
+
+P-PDF.30D candidate rebased on MacRoman regression correction
+445c240. Keep inactive until corrected baseline CI is confirmed.

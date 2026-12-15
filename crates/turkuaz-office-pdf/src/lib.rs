@@ -27,6 +27,7 @@ mod predictor;
 mod raster;
 mod service;
 mod stroke;
+mod text_layout;
 mod trailer;
 mod vector_path;
 mod viewport;
@@ -80,6 +81,9 @@ pub use raster::{
     rasterize_classic_fill_page, rasterize_classic_path_page,
 };
 pub use service::{PdfInputError, read_pdf_envelope};
+pub use text_layout::{
+    ClassicTextError, ClassicTextPage, PositionedTextGlyph, TextLayoutError, read_classic_text_page,
+};
 pub use trailer::{ClassicTrailerError, read_classic_trailer};
 pub use vector_path::{ClassicVectorError, VectorPathError, read_classic_vector_page};
 pub use viewport::{ClassicViewportError, PdfViewport, ViewportError, read_classic_page_viewport};
