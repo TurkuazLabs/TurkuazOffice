@@ -1069,3 +1069,25 @@ applied 26 rustfmt hunks from job 152304714182, preserving the
 new cmap export in overlapping lib.rs context. Ubuntu directory/face
 tests (16) PASS; Windows pending at review. Candidate tests NOT RUN.
 No release.
+
+## P-PDF.30F.4 - TrueType horizontal metrics
+
+GOAL: resolve hhea and hmtx in the existing validated face context.
+Validate the fixed header, reserved fields, metric format, exact
+record count and byte length against maxp. Borrow hmtx rather than
+expand repeated advances. Retain signed header metrics and bearings,
+zero-width glyphs, and the last explicit advance for trailing glyphs.
+Check declared advanceWidthMax against explicit records. Do not
+use hhea line metrics as universal platform typography policy.
+No glyph geometry, shaping, kerning, variation interpolation or
+hint execution. PDF widths remain authoritative for PDF advances.
+No new dependencies.
+References:
+https://learn.microsoft.com/en-us/typography/opentype/spec/hhea
+https://learn.microsoft.com/en-us/typography/opentype/spec/hmtx
+
+ACCEPTANCE: eight synthetic tests including two face-level tests.
+Active 64f2edb workspace-ci 49475122031 Ubuntu directory/face tests
+16 PASS, Windows pending at initial review. Rust quality Format
+failed; 26 hunks fixed in parent. New cmap and metrics candidate
+compile/fmt/clippy/tests NOT RUN. No merge/release.

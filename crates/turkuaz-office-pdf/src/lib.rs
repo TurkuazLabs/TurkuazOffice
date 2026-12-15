@@ -34,6 +34,7 @@ mod trailer;
 mod truetype;
 mod truetype_cmap;
 mod truetype_face;
+mod truetype_metrics;
 mod vector_path;
 mod viewport;
 mod xref;
@@ -103,6 +104,10 @@ pub use truetype_cmap::{
 pub use truetype_face::{
     TrueTypeBounds, TrueTypeFace, TrueTypeFaceError, TrueTypeHead, TrueTypeLocationFormat,
     TrueTypeMaxProfile, read_truetype_face,
+};
+pub use truetype_metrics::{
+    TrueTypeHorizontalHeader, TrueTypeHorizontalMetric, TrueTypeHorizontalMetrics,
+    TrueTypeMetricsError, parse_truetype_horizontal_metrics, read_truetype_horizontal_metrics,
 };
 pub use vector_path::{ClassicVectorError, VectorPathError, read_classic_vector_page};
 pub use viewport::{ClassicViewportError, PdfViewport, ViewportError, read_classic_page_viewport};
