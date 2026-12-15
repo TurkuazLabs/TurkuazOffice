@@ -1,7 +1,7 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/crates/turkuaz-office-writer/src/tools/tko_archive_tool.rs
+// # 📄 Dosya Yolu: REPO_ROOT/crates/turkuaz-office-writer/src/tools/tko_archive_tool.rs
 // # 📌 Amac: TKO ZIP paketini guvenli limitlerle olusturur ve okur
 // # 📌 Modul - FileType: Tool - Rust
-// # Version: 0.2.0
+// # Version: 0.2.1
 // # Aciklama: ZIP path traversal, entry sayisi ve acilmis boyut limitlerini Tool katmaninda uygular
 // Bagimli Oldugu Katman: Tool -> Config
 
@@ -73,7 +73,11 @@ impl TkoArchiveTool {
             let mut file = archive
                 .by_index(index)
                 .map_err(|_| TkoArchiveError::ReadFailed)?;
-            let name = file.name().trim_end_matches('/').to_owned();
+            let name = file
+                .name()
+                .map_err(|_| TkoArchiveError::UnsafeEntryName)?
+                .trim_end_matches('/')
+                .to_owned();
             Self::validate_entry_name(&name)?;
             if file.is_dir() {
                 return Err(TkoArchiveError::DirectoryEntryUnsupported);

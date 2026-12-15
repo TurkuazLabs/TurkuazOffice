@@ -2,7 +2,7 @@
 # 📄 Dosya Yolu: REPO_ROOT/tools/verify-project.sh
 # 📌 Amac: Linux ve CI ortaminda M1 Writer, M2/R2 Sheet ve M3 Web foundation proje kontratlarini dogrular
 # 📌 Modul - FileType: Tool - Shell
-# Version: 0.12.4
+# Version: 0.12.5
 # Aciklama: Umbrella release versionini korur; M3 Web ve Desktop Start Center/Writer/Sheet UI refresh kontratlarini uygular
 # Bagimli Oldugu Katman: Tool
 
@@ -1014,11 +1014,9 @@ grep -q 'csv_and_xlsx_export_reject_canonical_formula_until_adapter_formula_prof
 # The adapter manifest has its own dependency-security revision.
 grep -q "Version: 0.3.1" "$ROOT/crates/turkuaz-office-format-adapters/Cargo.toml"
 
-for sheet_format_file in \
-  "$ROOT/crates/turkuaz-office-format-adapters/src/tools/sheet_csv_tool.rs" \
-  "$ROOT/crates/turkuaz-office-format-adapters/src/tools/sheet_xlsx_archive_tool.rs"; do
-  grep -q "Version: $SHEET_MODULE_VERSION" "$sheet_format_file"
-done
+grep -q "Version: $SHEET_MODULE_VERSION" "$ROOT/crates/turkuaz-office-format-adapters/src/tools/sheet_csv_tool.rs"
+# ZIP API security migration has an independent file revision.
+grep -q "Version: 0.3.1" "$ROOT/crates/turkuaz-office-format-adapters/src/tools/sheet_xlsx_archive_tool.rs"
 
 grep -q "Version: $SHEET_TABLE_VERSION" "$ROOT/crates/turkuaz-office-format-adapters/src/services/sheet_csv_service.rs"
 
