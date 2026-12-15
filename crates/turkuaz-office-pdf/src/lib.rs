@@ -20,6 +20,7 @@ mod font_metrics;
 mod font_resources;
 mod font_unicode;
 mod graphics_state;
+mod image_xobject;
 mod lzw;
 mod model;
 mod object_header;
@@ -52,9 +53,11 @@ pub use config::{
     MAX_CONTENT_OPERANDS, MAX_CONTENT_STREAM_BYTES, MAX_CURVE_SUBDIVISION_DEPTH,
     MAX_DECODED_CONTENT_BYTES, MAX_DICTIONARY_OBJECT_BYTES, MAX_DIRECT_VALUE_DEPTH,
     MAX_DIRECT_VALUE_NODES, MAX_GRAPHICS_DASH_ENTRIES, MAX_GRAPHICS_NUMBER,
-    MAX_GRAPHICS_STATE_DEPTH, MAX_OBJECT_HEADER_BYTES, MAX_PAGE_CONTENT_BYTES,
+    MAX_GRAPHICS_STATE_DEPTH, MAX_IMAGE_DIMENSION, MAX_IMAGE_PIXELS, MAX_OBJECT_HEADER_BYTES,
+    MAX_PAGE_CONTENT_BYTES,
     MAX_PAGE_CONTENT_STREAMS, MAX_PAGE_COORDINATE, MAX_PAGE_FONT_RESOURCES,
-    MAX_PAGE_STREAM_METADATA_BYTES, MAX_PAGE_TREE_DEPTH, MAX_PAGE_USER_UNIT, MAX_PDF_INPUT_BYTES,
+    MAX_PAGE_STREAM_METADATA_BYTES, MAX_PAGE_TREE_DEPTH, MAX_PAGE_USER_UNIT, MAX_PAGE_XOBJECTS,
+    MAX_PDF_INPUT_BYTES,
     MAX_PNG_OUTPUT_BYTES, MAX_RASTER_EDGES, MAX_RASTER_PIXELS, MAX_RASTER_WORK,
     MAX_REAL_TOKEN_BYTES, MAX_TRAILER_DICTIONARY_BYTES, MAX_VECTOR_PAINTS, MAX_VECTOR_SEGMENTS,
     MAX_VIEWPORT_DIMENSION, MAX_VIEWPORT_DPI, MAX_VIEWPORT_PIXELS, MAX_VIEWPORT_ZOOM,
@@ -82,6 +85,9 @@ pub use font_unicode::{
     glyph_name_to_unicode, read_classic_unicode_page, read_simple_font_unicode,
 };
 pub use graphics_state::{ClassicGraphicsError, GraphicsStateError, read_classic_graphics_state};
+pub use image_xobject::{
+    ClassicImage, ImageColorSpace, ImageXObjectError, read_classic_image_xobject,
+};
 pub use model::{
     ClassicCatalog, ClassicContentInstruction, ClassicContentStream, ClassicDecodedPage,
     ClassicDecodedStream, ClassicGraphicsState, ClassicObjectHeader, ClassicPageContents,

@@ -1213,9 +1213,7 @@ fn mixed_raster_rejects_unsupported_late_paints_and_unbalanced_stack() {
 
 #[test]
 fn mixed_raster_composites_fractional_text_before_resolving_samples() {
-    let pdf = text_pdf(
-        b"1 0 0 rg 0 0 64 48 re f 0 0 1 rg BT /F1 1000 Tf 4.5 4 Td (A) Tj ET",
-    );
+    let pdf = text_pdf(b"1 0 0 rg 0 0 64 48 re f 0 0 1 rg BT /F1 1000 Tf 4.5 4 Td (A) Tj ET");
     let raster = rasterize_classic_mixed_page(&pdf, 0, 72.0, 1.0).unwrap();
     assert_eq!(
         raster.pixel(4, 34),

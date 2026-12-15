@@ -56,7 +56,7 @@ fn dictionary(
 // @dev-id TO-PDF-FONT-RES-001
 // Resources is an inheritable dictionary as a whole, not a merge of
 // individual font names from all ancestors. Null behaves like absence.
-fn nearest_resources(
+pub(crate) fn nearest_resources(
     index: &DictionaryIndex<'_>,
     page: PdfObjectReference,
 ) -> Result<Option<(PdfObjectReference, PdfDictionary)>, FontResourceError> {

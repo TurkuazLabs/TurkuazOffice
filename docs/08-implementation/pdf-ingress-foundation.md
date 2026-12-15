@@ -1349,3 +1349,28 @@ shared transform/color/stack, parity with existing raster APIs,
 invalid interleaving, late unsupported operations and fractional
 sample compositing. Candidate local build/fmt/clippy/tests NOT RUN.
 No merge/release.
+
+P-PDF.30F.12 review: c32bbf9 workspace-ci 49515050119
+Rust quality Format failed; 5 exact hunks applied from job
+152439403859. Runtime jobs still in progress at review.
+Web, WASM and frontend PASS. Clippy NOT RUN.
+
+## P-PDF.31A - Image XObject resource and sample reader
+
+GOAL: resolve exactly one named image in nearest page Resources,
+including indirect Resources/XObject dictionaries. Reuse exact
+xref references, stream boundary validation and lossless filter
+pipeline. Accept opaque 8-bit DeviceGray and DeviceRGB, default
+Decode and no interpolation. Keep raw samples borrowed, decoded
+samples owned; expose top-down pixel access without RGB expansion.
+Limit binding count to 64, dimensions to 8192 and pixels to 4 Mi.
+Require exact decoded sample size. Reject masks, optional content,
+non-null DecodeParms (including predictors), JPEG, unsupported
+color spaces, and non-image subtypes. Intermediate filter outputs
+also limited to expected sample size. No image placement or Do
+execution in this stage. No new dependencies.
+
+ACCEPTANCE: ten synthetic PDF tests covering raw RGB/Gray, Flate,
+ASCIIHex, inherited indirect resources, shadowing, bad references,
+dimensions, pixel and resource limits, decoded size and unsupported
+features. Local build/fmt/clippy/tests NOT RUN. No merge/release.

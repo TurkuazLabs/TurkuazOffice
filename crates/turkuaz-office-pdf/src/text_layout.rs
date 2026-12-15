@@ -477,15 +477,15 @@ pub(crate) fn read_mixed_page(
         let glyph_start = text.glyphs.len();
         let path_start = vector.paint_count();
         match instruction.operator {
-            "m" | "l" | "c" | "v" | "y" | "re" | "h" | "S" | "s" | "f" | "F"
-            | "f*" | "B" | "B*" | "b" | "b*" | "n" | "W" | "W*" => {
+            "m" | "l" | "c" | "v" | "y" | "re" | "h" | "S" | "s" | "f" | "F" | "f*" | "B"
+            | "B*" | "b" | "b*" | "n" | "W" | "W*" => {
                 if text.object.is_some() {
                     return Err(text_error(TextLayoutError::UnsupportedInstruction));
                 }
                 vector.apply(instruction).map_err(vector_error)?;
             }
-            "BT" | "ET" | "Tf" | "Tc" | "Tw" | "Tz" | "TL" | "Ts" | "Tr" | "Tm"
-            | "Td" | "TD" | "T*" | "Tj" | "'" | "\"" | "TJ" => {
+            "BT" | "ET" | "Tf" | "Tc" | "Tw" | "Tz" | "TL" | "Ts" | "Tr" | "Tm" | "Td" | "TD"
+            | "T*" | "Tj" | "'" | "\"" | "TJ" => {
                 if vector.has_path() {
                     return Err(vector_error(VectorPathError::StateInsidePath));
                 }

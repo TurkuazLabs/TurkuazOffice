@@ -913,23 +913,20 @@ fn rasterize_text_profile(
     let mut page =
         white_page(layout.page, &sampled, &mut work).map_err(ClassicTextRasterError::Raster)?;
     let text_only_count = if mixed { 0 } else { layout.glyphs.len() };
-    for event in order.into_iter().chain((0..text_only_count).map(PagePaint::Glyph)) {
+    for event in order
+        .into_iter()
+        .chain((0..text_only_count).map(PagePaint::Glyph))
+    {
         let glyph_index = match event {
             PagePaint::Path(index) => {
                 let paint = &paths[index];
-                render_paint(
-                    &mut page,
-                    &sampled,
-                    paint,
-                    true,
-                    ANTIALIAS_GRID,
-                    &mut work,
-                )
-                .map_err(|error| ClassicTextRasterError::Paint {
-                    stream: paint.stream,
-                    byte_offset: paint.byte_offset,
-                    error,
-                })?;
+                render_paint(&mut page, &sampled, paint, true, ANTIALIAS_GRID, &mut work).map_err(
+                    |error| ClassicTextRasterError::Paint {
+                        stream: paint.stream,
+                        byte_offset: paint.byte_offset,
+                        error,
+                    },
+                )?;
                 continue;
             }
             PagePaint::Glyph(index) => index,

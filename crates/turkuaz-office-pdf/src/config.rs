@@ -150,3 +150,8 @@ pub(crate) const MAX_TTF_OUTLINE_WORK: usize = 1_000_000;
 
 /// Maximum expanded original contour points, excluding phantom points.
 pub(crate) const MAX_TTF_OUTLINE_POINTS: usize = 65_536;
+
+/// Initial image XObject resource limits, not PDF format maxima.
+pub const MAX_PAGE_XOBJECTS: usize = 64;
+pub const MAX_IMAGE_DIMENSION: u32 = 8192;
+pub const MAX_IMAGE_PIXELS: u64 = 4 * 1024 * 1024;
