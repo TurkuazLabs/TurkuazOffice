@@ -5,7 +5,13 @@
 // Aciklama: Synthetic sfnt composite fixtures
 // Bagimli Oldugu Katman: Test -> Service
 
+use std::fmt::Write as _;
+use std::io::Write as _;
+
+use flate2::{Compression, write::ZlibEncoder};
 use turkuaz_office_pdf::{
+    ClassicContentError, ContentFilterError, EmbeddedTrueTypeError, PdfEnvelope,
+    read_classic_embedded_truetype, read_pdf_envelope,
     ClassicPageGeometry, PdfObjectReference, PdfPathSegment, PdfPoint, PdfRectangle, PdfRgb8,
     PdfViewport, RasterError, TrueTypeCompositeError, TrueTypeFaceError, TrueTypeHorizontalMetric,
     TrueTypeMetricsError, TrueTypeRasterError, rasterize_truetype_glyph, read_truetype_face,
@@ -472,15 +478,17 @@ fn glyph_raster_maps_design_units_to_pixels_at_baseline() {
     let face = read_truetype_face(&bytes).unwrap();
     let viewport = glyph_viewport(32.0, 24.0, 0, 72.0);
     let raster =
-        rasterize_truetype_glyph(&face, 0, &viewport, 1000.0, PdfPoint { x: 4.0, y: 4.0 })
-            .unwrap();
+        rasterize_truetype_glyph(&face, 0, &viewport, 1000.0, PdfPoint { x: 4.0, y: 4.0 }).unwrap();
     assert_eq!(raster.dimensions(), (32, 24));
     assert_eq!(raster.page, viewport.page());
     assert_eq!(raster.pixel(4, 10), Some(gray(0)));
     assert_eq!(raster.pixel(23, 19), Some(gray(0)));
     assert_eq!(raster.pixel(24, 19), Some(gray(255)));
     assert_eq!(raster.pixel(4, 20), Some(gray(255)));
-    assert_eq!(raster.pixels().iter().filter(|&&p| p == gray(0)).count(), 200);
+    assert_eq!(
+        raster.pixels().iter().filter(|&&p| p == gray(0)).count(),
+        200
+    );
 }
 
 #[test]
@@ -489,8 +497,7 @@ fn glyph_raster_antialiases_fractional_baseline_offsets() {
     let face = read_truetype_face(&bytes).unwrap();
     let viewport = glyph_viewport(32.0, 24.0, 0, 72.0);
     let raster =
-        rasterize_truetype_glyph(&face, 0, &viewport, 1000.0, PdfPoint { x: 4.5, y: 4.0 })
-            .unwrap();
+        rasterize_truetype_glyph(&face, 0, &viewport, 1000.0, PdfPoint { x: 4.5, y: 4.0 }).unwrap();
     assert_eq!(raster.pixel(4, 10), Some(gray(128)));
     assert_eq!(raster.pixel(5, 10), Some(gray(0)));
     assert_eq!(raster.pixel(24, 10), Some(gray(128)));
@@ -503,8 +510,7 @@ fn glyph_raster_respects_font_size_and_viewport_dpi() {
     let face = read_truetype_face(&bytes).unwrap();
     let viewport = glyph_viewport(32.0, 24.0, 0, 144.0);
     let raster =
-        rasterize_truetype_glyph(&face, 0, &viewport, 500.0, PdfPoint { x: 2.0, y: 2.0 })
-            .unwrap();
+        rasterize_truetype_glyph(&face, 0, &viewport, 500.0, PdfPoint { x: 2.0, y: 2.0 }).unwrap();
     assert_eq!(raster.dimensions(), (64, 48));
     assert_eq!(raster.pixel(4, 34), Some(gray(0)));
     assert_eq!(raster.pixel(23, 43), Some(gray(0)));
@@ -517,8 +523,7 @@ fn glyph_raster_reuses_composite_geometry_and_viewport_rotation() {
     let face = read_truetype_face(&bytes).unwrap();
     let viewport = glyph_viewport(40.0, 24.0, 90, 72.0);
     let raster =
-        rasterize_truetype_glyph(&face, 1, &viewport, 1000.0, PdfPoint { x: 0.0, y: 0.0 })
-            .unwrap();
+        rasterize_truetype_glyph(&face, 1, &viewport, 1000.0, PdfPoint { x: 0.0, y: 0.0 }).unwrap();
     assert_eq!(raster.dimensions(), (24, 40));
     assert_eq!(raster.pixel(5, 10), Some(gray(0)));
     assert_eq!(raster.pixel(14, 29), Some(gray(0)));
@@ -583,4 +588,203 @@ fn glyph_raster_rejects_sample_allocation_before_rendering() {
         rasterize_truetype_glyph(&face, 0, &viewport, 1000.0, PdfPoint { x: 0.0, y: 0.0 }),
         Err(TrueTypeRasterError::Raster(RasterError::AllocationLimit))
     );
+}
+
+fn embedded_pdf(
+    subtype: &str,
+    descriptor: &str,
+    descriptor_object: &str,
+    payload: &[u8],
+    stream_entries: &str,
+) -> PdfEnvelope {
+    let page = format!(
+        "<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 << /Subtype /{subtype} {descriptor} >> >> >> >>\nendobj\n"
+    );
+    let mut stream = format!("<< /Length {} {stream_entries} >>\nstream\n", payload.len())
+        .into_bytes();
+    stream.extend_from_slice(payload);
+    stream.extend_from_slice(b"\nendstream\nendobj\n");
+    let objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>\nendobj\n".to_vec(),
+        b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n".to_vec(),
+        page.into_bytes(),
+        format!("{descriptor_object}\nendobj\n").into_bytes(),
+        stream,
+    ];
+    let mut body = b"%PDF-1.7\n".to_vec();
+    let mut records = String::from("0 6\n0000000000 65535 f \n");
+    for (index, object) in objects.iter().enumerate() {
+        writeln!(records, "{:010} 00000 n ", body.len()).unwrap();
+        body.extend_from_slice(format!("{} 0 obj\n", index + 1).as_bytes());
+        body.extend_from_slice(object);
+    }
+    let offset = body.len();
+    body.extend_from_slice(
+        format!("xref\n{records}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{offset}\n%%EOF\n")
+            .as_bytes(),
+    );
+    read_pdf_envelope(&body).unwrap()
+}
+
+const DESCRIPTOR: &str = "<< /Type /FontDescriptor /FontFile2 5 0 R >>";
+
+#[test]
+fn embedded_truetype_resolves_indirect_descriptor_and_rasterizes() {
+    let bytes = fixture(&[rectangle_glyph()]);
+    let pdf = embedded_pdf(
+        "TrueType",
+        "/FontDescriptor 4 0 R",
+        DESCRIPTOR,
+        &bytes,
+        &format!("/Length1 {}", bytes.len()),
+    );
+    let font = read_classic_embedded_truetype(&pdf, 0, b"F1").unwrap();
+    assert_eq!(font.bytes(), bytes);
+    assert_eq!(font.reference.object_number, 5);
+    let face = font.face().unwrap();
+    let viewport = glyph_viewport(32.0, 24.0, 0, 72.0);
+    let raster =
+        rasterize_truetype_glyph(&face, 0, &viewport, 1000.0, PdfPoint { x: 4.0, y: 4.0 }).unwrap();
+    assert_eq!(raster.pixel(4, 10), Some(gray(0)));
+}
+
+#[test]
+fn embedded_truetype_resolves_direct_descriptor_and_flate() {
+    let bytes = fixture(&[rectangle_glyph()]);
+    let mut encoder = ZlibEncoder::new(Vec::new(), Compression::fast());
+    encoder.write_all(&bytes).unwrap();
+    let compressed = encoder.finish().unwrap();
+    let pdf = embedded_pdf(
+        "TrueType",
+        &format!("/FontDescriptor {DESCRIPTOR}"),
+        "<< >>",
+        &compressed,
+        &format!("/Length1 {} /Filter /FlateDecode", bytes.len()),
+    );
+    let font = read_classic_embedded_truetype(&pdf, 0, b"F1").unwrap();
+    assert_eq!(font.bytes(), bytes);
+    assert_eq!(font.face().unwrap().profile().glyph_count, 1);
+}
+
+#[test]
+fn embedded_truetype_rejects_missing_resource_or_wrong_subtype() {
+    let pdf = embedded_pdf(
+        "Type1",
+        "/FontDescriptor 4 0 R",
+        DESCRIPTOR,
+        b"",
+        "/Length1 1",
+    );
+    assert_eq!(
+        read_classic_embedded_truetype(&pdf, 0, b"F2"),
+        Err(EmbeddedTrueTypeError::FontNotFound)
+    );
+    assert_eq!(
+        read_classic_embedded_truetype(&pdf, 0, b"F1"),
+        Err(EmbeddedTrueTypeError::UnsupportedSubtype)
+    );
+}
+
+#[test]
+fn embedded_truetype_rejects_invalid_and_conflicting_descriptors() {
+    for (descriptor, error) in [
+        ("<< /Type /Font >>", EmbeddedTrueTypeError::InvalidDescriptor),
+        ("<< >>", EmbeddedTrueTypeError::MissingFontProgram),
+        ("<< /FontFile2 5 >>", EmbeddedTrueTypeError::InvalidFontProgram),
+        (
+            "<< /FontFile2 5 0 R /FontFile3 5 0 R >>",
+            EmbeddedTrueTypeError::ConflictingFontPrograms,
+        ),
+    ] {
+        let pdf = embedded_pdf(
+            "TrueType",
+            "/FontDescriptor 4 0 R",
+            descriptor,
+            b"",
+            "/Length1 1",
+        );
+        assert_eq!(read_classic_embedded_truetype(&pdf, 0, b"F1"), Err(error));
+    }
+}
+
+#[test]
+fn embedded_truetype_rejects_invalid_length_and_decode_overrun() {
+    let bytes = fixture(&[rectangle_glyph()]);
+    for entry in ["", "/Length1 -1", "/Length1 16777217"] {
+        let pdf = embedded_pdf("TrueType", "/FontDescriptor 4 0 R", DESCRIPTOR, &bytes, entry);
+        assert_eq!(
+            read_classic_embedded_truetype(&pdf, 0, b"F1"),
+            Err(EmbeddedTrueTypeError::InvalidLength1)
+        );
+    }
+    let pdf = embedded_pdf(
+        "TrueType",
+        "/FontDescriptor 4 0 R",
+        DESCRIPTOR,
+        &bytes,
+        &format!("/Length1 {}", bytes.len() + 1),
+    );
+    assert_eq!(
+        read_classic_embedded_truetype(&pdf, 0, b"F1"),
+        Err(EmbeddedTrueTypeError::LengthMismatch)
+    );
+    let pdf = embedded_pdf(
+        "TrueType",
+        "/FontDescriptor 4 0 R",
+        DESCRIPTOR,
+        &bytes,
+        "/Length1 1",
+    );
+    assert_eq!(
+        read_classic_embedded_truetype(&pdf, 0, b"F1"),
+        Err(EmbeddedTrueTypeError::Filter(ContentFilterError::OutputLimit))
+    );
+}
+
+#[test]
+fn embedded_truetype_rejects_external_stream_and_invalid_reference() {
+    let pdf = embedded_pdf(
+        "TrueType",
+        "/FontDescriptor 4 0 R",
+        DESCRIPTOR,
+        b"abc",
+        "/Length1 3 /F /external",
+    );
+    assert!(matches!(
+        read_classic_embedded_truetype(&pdf, 0, b"F1"),
+        Err(EmbeddedTrueTypeError::Stream(ClassicContentError::ExternalStream(_)))
+    ));
+    let pdf = embedded_pdf(
+        "TrueType",
+        "/FontDescriptor 4 0 R",
+        "<< /FontFile2 5 1 R >>",
+        b"abc",
+        "/Length1 3",
+    );
+    assert!(matches!(
+        read_classic_embedded_truetype(&pdf, 0, b"F1"),
+        Err(EmbeddedTrueTypeError::Stream(ClassicContentError::Object(_)))
+    ));
+}
+
+#[test]
+fn embedded_truetype_rejects_malformed_font_and_filter_without_fallback() {
+    for (entries, filtered) in [
+        ("/Length1 3", false),
+        ("/Length1 3 /Filter /FlateDecode", true),
+    ] {
+        let pdf = embedded_pdf(
+            "TrueType",
+            "/FontDescriptor 4 0 R",
+            DESCRIPTOR,
+            b"abc",
+            entries,
+        );
+        let result = read_classic_embedded_truetype(&pdf, 0, b"F1");
+        if filtered {
+            assert!(matches!(result, Err(EmbeddedTrueTypeError::Filter(_))));
+        } else {
+            assert!(matches!(result, Err(EmbeddedTrueTypeError::Face(_))));
+        }
+    }
 }

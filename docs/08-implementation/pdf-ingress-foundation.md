@@ -1246,3 +1246,30 @@ and clipped glyphs, invalid input/cycles and sample budget rejection.
 Existing page raster tests must remain passing. Candidate local
 build/fmt/clippy/tests NOT RUN (no Rust toolchain); remote evidence
 pending. Manual acceptance consolidated. No merge/release.
+
+P-PDF.30F.8 review: active 4c3a201 workspace-ci 49497225322
+Windows and Ubuntu runtime jobs PASS, including seven glyph raster
+tests per OS (28 composite/raster tests on Windows). Rust quality
+Format failed; seven exact hunks from job 152378212999 applied
+in this candidate. Clippy NOT RUN. Community preview and reachability PASS.
+
+## P-PDF.30F.9 - Embedded simple TrueType resource bridge
+
+GOAL: resolve a selected page font resource by exact name; accept
+simple TrueType with direct or indirect FontDescriptor and indirect
+FontFile2. Use the same object index, length-based stream reader and
+bounded filter pipeline. Length1 must be a positive direct integer
+within MAX_TRUETYPE_BYTES and exactly match decoded data; it is
+not used for allocation. Reject competing FontFile/FontFile3,
+external streams, malformed descriptors and invalid font geometry.
+Borrow unfiltered font bytes; own decoded bytes, expose a borrowing
+face on demand. Reuse the existing raster bridge, no new dependency.
+One selected font per call; existing encoded stream limits remain.
+CID fonts, CFF, system fallback, cmap-to-PDF-code rendering, hinting
+and mixed page painting remain outside this stage.
+
+ACCEPTANCE: seven synthetic PDF integration tests for direct/indirect
+descriptor, Flate, pixel output from embedded program, selection,
+length checks, invalid/external references and malformed fonts.
+Candidate local build/fmt/clippy/tests NOT RUN (no Rust toolchain).
+No merge/release. Manual acceptance consolidated.

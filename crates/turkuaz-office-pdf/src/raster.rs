@@ -647,8 +647,8 @@ fn rasterize(
     let vector =
         read_classic_vector_page(envelope, page_index).map_err(ClassicRasterError::Vector)?;
     let mut work = Work(MAX_RASTER_WORK);
-    let mut page = white_page(vector.page, &viewport, &mut work)
-        .map_err(ClassicRasterError::Raster)?;
+    let mut page =
+        white_page(vector.page, &viewport, &mut work).map_err(ClassicRasterError::Raster)?;
     for paint in &vector.paints {
         render_paint(
             &mut page,
@@ -750,8 +750,8 @@ pub fn rasterize_truetype_glyph(
         .map_err(TrueTypeRasterError::Raster)?;
     let edges = polygon_edges(&segments, matrix, &sampled, &mut work)
         .map_err(TrueTypeRasterError::Raster)?;
-    let mut page = white_page(viewport.page(), &sampled, &mut work)
-        .map_err(TrueTypeRasterError::Raster)?;
+    let mut page =
+        white_page(viewport.page(), &sampled, &mut work).map_err(TrueTypeRasterError::Raster)?;
     fill_edges(
         &mut page,
         &sampled,

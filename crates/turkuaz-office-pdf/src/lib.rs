@@ -14,6 +14,7 @@ mod content_instruction;
 mod content_stream;
 mod dash;
 mod direct_value;
+mod embedded_font;
 mod font_encoding;
 mod font_metrics;
 mod font_resources;
@@ -65,6 +66,7 @@ pub use content_instruction::{
 };
 pub use content_stream::{ClassicContentError, read_classic_page_contents};
 pub use direct_value::DirectValueError;
+pub use embedded_font::{EmbeddedTrueTypeError, EmbeddedTrueTypeFont, read_classic_embedded_truetype};
 pub use font_encoding::{FontEncodingError, SimpleFontEncoding, read_simple_font_encoding};
 pub use font_metrics::{
     FontMetricsError, SimpleFontMetrics, read_classic_page_font_metrics, read_simple_font_metrics,
