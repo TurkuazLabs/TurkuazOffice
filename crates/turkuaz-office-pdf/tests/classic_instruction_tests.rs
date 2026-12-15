@@ -1182,3 +1182,91 @@ fn raster_aa_enforces_sample_buffer_limit() {
         Err(ClassicRasterError::Raster(RasterError::AllocationLimit))
     );
 }
+
+fn decode_test_png(png: &[u8]) -> ((u32, u32), Vec<u8>) {
+    use flate2::read::ZlibDecoder;
+    use std::io::Read;
+
+    fn word(bytes: &[u8]) -> u32 {
+        u32::from_be_bytes(bytes.try_into().unwrap())
+    }
+    // Independent bit-at-a-time CRC, unlike the encoder table.
+    fn crc(bytes: &[u8]) -> u32 {
+        let mut value = u32::MAX;
+        for &byte in bytes {
+            value ^= u32::from(byte);
+            for _ in 0..8 {
+                value = (value >> 1)
+                    ^ if value & 1 == 1 { 0xedb8_8320 } else { 0 };
+            }
+        }
+        !value
+    }
+
+    assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+    let mut offset = 8;
+    let mut dimensions = (0, 0);
+    let mut raw = Vec::new();
+    for kind in [b"IHDR", b"IDAT", b"IEND"] {
+        let length = usize::try_from(word(&png[offset..offset + 4])).unwrap();
+        let start = offset + 4;
+        let end = start + 4 + length;
+        assert_eq!(&png[start..start + 4], kind);
+        assert_eq!(word(&png[end..end + 4]), crc(&png[start..end]));
+        let data = &png[start + 4..end];
+        match kind {
+            b"IHDR" => {
+                assert_eq!(length, 13);
+                dimensions = (word(&data[..4]), word(&data[4..8]));
+                assert_eq!(&data[8..], &[8, 2, 0, 0, 0]);
+            }
+            b"IDAT" => {
+                ZlibDecoder::new(data).read_to_end(&mut raw).unwrap();
+            }
+            b"IEND" => assert!(data.is_empty()),
+            _ => unreachable!(),
+        }
+        offset = end + 4;
+    }
+    assert_eq!(offset, png.len());
+    (dimensions, raw)
+}
+
+#[test]
+fn raster_png_encodes_rgb8_rows_and_chunk_integrity() {
+    use turkuaz_office_pdf::{encode_raster_png, rasterize_classic_path_page};
+
+    let pdf = fixture_with_geometry(
+        &[b"1 0 0 rg 0 1 1 1 re f 0 1 0 rg 1 1 1 1 re f 0 0 1 rg 0 0 1 1 re f"],
+        "/MediaBox [0 0 2 2]",
+    );
+    let page = rasterize_classic_path_page(&pdf, 0, 72.0, 1.0).unwrap();
+    let png = encode_raster_png(&page).unwrap();
+    let (dimensions, raw) = decode_test_png(&png);
+    assert_eq!(dimensions, (2, 2));
+    assert_eq!(raw, [0, 255, 0, 0, 0, 255, 0, 0, 0, 0, 255, 255, 255, 255]);
+}
+
+#[test]
+fn raster_png_preserves_antialiased_pixel_values() {
+    use turkuaz_office_pdf::{encode_raster_png, rasterize_classic_antialiased_page};
+
+    let pdf = fixture_with_geometry(&[b"0 0 .5 1 re f"], "/MediaBox [0 0 2 1]");
+    let page = rasterize_classic_antialiased_page(&pdf, 0, 72.0, 1.0).unwrap();
+    let (dimensions, raw) = decode_test_png(&encode_raster_png(&page).unwrap());
+    assert_eq!(dimensions, (2, 1));
+    assert_eq!(raw, [0, 128, 128, 128, 255, 255, 255]);
+}
+
+#[test]
+fn raster_png_is_deterministic_and_preserves_white_page() {
+    use turkuaz_office_pdf::{encode_raster_png, rasterize_classic_path_page};
+
+    let pdf = fixture_with_geometry(&[], "/MediaBox [0 0 3 2]");
+    let page = rasterize_classic_path_page(&pdf, 0, 72.0, 1.0).unwrap();
+    let first = encode_raster_png(&page).unwrap();
+    assert_eq!(first, encode_raster_png(&page).unwrap());
+    let (dimensions, raw) = decode_test_png(&first);
+    assert_eq!(dimensions, (3, 2));
+    assert_eq!(raw, [0, 255, 255, 255, 255, 255, 255, 255, 255, 255].repeat(2));
+}

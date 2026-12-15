@@ -721,3 +721,22 @@ and sample-buffer limit. Prior exact SHA ef17f0e workspace-ci
 49400309568, community-preview 49400309552 and reachability
 49400309503 all PASS. New exact SHA Rust compile/fmt/clippy/tests
 NOT RUN. No merge/release.
+
+## P-PDF.27 - Bounded RGB8 PNG output
+
+GOAL: encode an already-rendered opaque PdfRasterPage into PNG bytes,
+using the existing pinned flate2 dependency. Write signature, IHDR,
+one zlib IDAT stream, and IEND; use filter None per row, top-left
+row order, RGB8 samples and CRC32 for each chunk. Compress directly
+into the final bounded buffer with one fallibly allocated row scratch.
+Enforce 64 MiB encoded output limit, existing raster dimensions and
+pixel count; distinguish allocation, compression and limit failures.
+No filesystem access, new dependencies, alpha, ICC or metadata.
+
+ACCEPTANCE: three integration tests of independent chunk CRC,
+zlib-decompressed RGB row order, AA sample preservation and
+determinism/white background; two unit tests for CRC golden values
+and bounded writer failure. Previous exact SHA ef17f0e 178 PDF tests
+per OS PASS. P-PDF.26 active deba2d7 CI pending during development.
+New PNG candidate Rust compile/fmt/clippy/tests NOT RUN.
+No merge/release.

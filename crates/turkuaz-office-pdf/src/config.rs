@@ -100,3 +100,6 @@ pub(crate) const HAIRLINE_WIDTH_PIXELS: f64 = 1.0;
 
 /// Fixed 2x2 supersampling grid for the optional antialiased preview.
 pub(crate) const ANTIALIAS_GRID: u32 = 2;
+
+/// Maximum complete encoded PNG size, including chunk overhead.
+pub const MAX_PNG_OUTPUT_BYTES: usize = 64 * 1024 * 1024;
