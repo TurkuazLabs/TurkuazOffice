@@ -196,8 +196,8 @@ pub fn encode_raster_png(page: &PdfRasterPage) -> Result<Vec<u8>, PngEncodeError
         usize::try_from(width).map_err(|_| PngEncodeError::InvalidDimensions)?,
         &mut output,
     )?;
-    let length = u32::try_from(output.bytes.len() - data_offset)
-        .map_err(|_| PngEncodeError::OutputLimit)?;
+    let length =
+        u32::try_from(output.bytes.len() - data_offset).map_err(|_| PngEncodeError::OutputLimit)?;
     output.bytes[length_offset..type_offset].copy_from_slice(&length.to_be_bytes());
     let crc = crc32(&output.bytes[type_offset..]);
     output.append(&crc.to_be_bytes())?;

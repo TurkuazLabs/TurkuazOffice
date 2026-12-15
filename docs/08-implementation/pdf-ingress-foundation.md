@@ -766,3 +766,9 @@ tests per OS PASS; PNG candidate and two format corrections
 activated at e739ef2. New desktop candidate compile/fmt/clippy/tests
 NOT RUN. Native controller/DTO and SolidJS integration follow after
 backend validation; no merge/release.
+
+P-PDF.28A review: e739ef2 workspace-ci 49466136886 Windows/Ubuntu
+189 PDF tests per OS PASS, including five PNG tests. Frontend/web/WASM
+PASS. Rust quality failed Format only; applied all three exact hunks
+from job 152274936639. Desktop service still requires exact SHA CI.
+No merge/release.

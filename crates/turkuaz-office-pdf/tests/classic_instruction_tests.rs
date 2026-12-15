@@ -1194,8 +1194,7 @@ fn decode_test_png(png: &[u8]) -> ((u32, u32), Vec<u8>) {
         for &byte in bytes {
             value ^= u32::from(byte);
             for _ in 0..8 {
-                value = (value >> 1)
-                    ^ if value & 1 == 1 { 0xedb8_8320 } else { 0 };
+                value = (value >> 1) ^ if value & 1 == 1 { 0xedb8_8320 } else { 0 };
             }
         }
         !value
@@ -1266,5 +1265,8 @@ fn raster_png_is_deterministic_and_preserves_white_page() {
     assert_eq!(first, encode_raster_png(&page).unwrap());
     let (dimensions, raw) = decode_test_png(&first);
     assert_eq!(dimensions, (3, 2));
-    assert_eq!(raw, [0, 255, 255, 255, 255, 255, 255, 255, 255, 255].repeat(2));
+    assert_eq!(
+        raw,
+        [0, 255, 255, 255, 255, 255, 255, 255, 255, 255].repeat(2)
+    );
 }
