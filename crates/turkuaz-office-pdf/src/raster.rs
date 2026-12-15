@@ -14,6 +14,7 @@ use crate::config::{
 use crate::content_filter::Budget;
 use crate::dash::split_linear_dashes;
 use crate::embedded_font::{MappedTrueTypeFont, TrueTypeCodeError, read_indexed_mapped_truetype};
+use crate::image_xobject::{ClassicImage, ImageXObjectError, read_indexed_image};
 use crate::model::{
     ClassicPathPaint, PdfAffineMatrix, PdfEnvelope, PdfFillRule, PdfObjectReference, PdfPaintMode,
     PdfPathSegment, PdfPoint,
@@ -42,6 +43,7 @@ pub enum RasterError {
     DashLimit,
     DashPrecision,
     UnsupportedCurve,
+    InvalidImageTransform,
     CurveSubdivisionLimit,
     EdgeLimit,
     InvalidPath,
@@ -786,6 +788,12 @@ pub enum TextGlyphRasterError {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImagePaintError {
+    Resource(ImageXObjectError),
+    Raster(RasterError),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ClassicTextRasterError {
     Layout(ClassicTextError),
     Vector(ClassicVectorError),
@@ -793,6 +801,11 @@ pub enum ClassicTextRasterError {
         stream: PdfObjectReference,
         byte_offset: usize,
         error: RasterError,
+    },
+    Image {
+        stream: PdfObjectReference,
+        byte_offset: usize,
+        error: ImagePaintError,
     },
     Face(TrueTypeFaceError),
     Viewport(ClassicViewportError),
@@ -829,11 +842,11 @@ pub fn rasterize_classic_text_page(
     rasterize_text_profile(envelope, page_index, dpi, zoom, false)
 }
 
-/// Render interleaved supported vector paths and embedded TrueType fill
-/// text in original instruction order using one antialiased sample canvas.
-/// The strict path and text profiles still apply. Invisible text advances
-/// without painting; stroke text, arbitrary clipping, images and other
-/// unsupported operators are rejected, not ignored.
+/// Render interleaved vector paths, embedded TrueType fill text and opaque
+/// image XObjects in source order using one antialiased sample canvas.
+/// Images use nearest-neighbor sampling through the full affine CTM.
+/// The strict resource profiles still apply. Stroke text, arbitrary
+/// clipping, Form XObjects and unsupported image features are rejected.
 ///
 /// # Errors
 /// Returns text, vector, viewport, font, paint or shared resource errors.
@@ -864,16 +877,21 @@ fn rasterize_text_profile(
     if u64::from(sw) * u64::from(sh) > MAX_RASTER_PIXELS {
         return Err(ClassicTextRasterError::Raster(RasterError::AllocationLimit));
     }
-    let (layout, fonts, index, paths, order) = if mixed {
+    let (layout, fonts, index, paths, images, order) = if mixed {
         let page = read_mixed_page(envelope, page_index).map_err(|error| match error {
             MixedPageError::Text(error) => ClassicTextRasterError::Layout(error),
             MixedPageError::Vector(error) => ClassicTextRasterError::Vector(error),
+            MixedPageError::Image { stream, byte_offset, error } => ClassicTextRasterError::Image {
+                stream,
+                byte_offset,
+                error: ImagePaintError::Resource(error),
+            },
         })?;
-        (page.layout, page.fonts, page.index, page.paths, page.order)
+        (page.layout, page.fonts, page.index, page.paths, page.images, page.order)
     } else {
         let (layout, fonts, index) = read_text_page_with_fonts(envelope, page_index)
             .map_err(ClassicTextRasterError::Layout)?;
-        (layout, fonts, index, Vec::new(), Vec::new())
+        (layout, fonts, index, Vec::new(), Vec::new(), Vec::new())
     };
     let mut programs: Vec<Option<MappedTrueTypeFont<'_>>> =
         (0..fonts.fonts.len()).map(|_| None).collect();
@@ -912,6 +930,7 @@ fn rasterize_text_profile(
         .map_err(ClassicTextRasterError::Face)?;
     let mut page =
         white_page(layout.page, &sampled, &mut work).map_err(ClassicTextRasterError::Raster)?;
+    let mut image_cache: Vec<ClassicImage<'_>> = Vec::new();
     let text_only_count = if mixed { 0 } else { layout.glyphs.len() };
     for event in order
         .into_iter()
@@ -927,6 +946,40 @@ fn rasterize_text_profile(
                         error,
                     },
                 )?;
+                continue;
+            }
+            PagePaint::Image(image_index) => {
+                let placement = images[image_index];
+                let wrap = |error| ClassicTextRasterError::Image {
+                    stream: placement.stream,
+                    byte_offset: placement.byte_offset,
+                    error,
+                };
+                let cache_index = if let Some(found) = image_cache
+                    .iter()
+                    .position(|image| image.reference == placement.reference)
+                {
+                    found
+                } else {
+                    let image = read_indexed_image(&index, placement.reference, &mut budget)
+                        .map_err(|error| wrap(ImagePaintError::Resource(error)))?;
+                    remaining = remaining.checked_sub(image.samples().len()).ok_or_else(|| {
+                        wrap(ImagePaintError::Raster(RasterError::AllocationLimit))
+                    })?;
+                    image_cache.try_reserve(1).map_err(|_| {
+                        wrap(ImagePaintError::Raster(RasterError::AllocationFailed))
+                    })?;
+                    image_cache.push(image);
+                    image_cache.len() - 1
+                };
+                render_image(
+                    &mut page,
+                    &sampled,
+                    &image_cache[cache_index],
+                    placement.matrix,
+                    &mut work,
+                )
+                .map_err(|error| wrap(ImagePaintError::Raster(error)))?;
                 continue;
             }
             PagePaint::Glyph(index) => index,
@@ -977,4 +1030,78 @@ fn rasterize_text_profile(
     }
     resolve_samples(&mut page, width, height, &mut work).map_err(ClassicTextRasterError::Raster)?;
     Ok(page)
+}
+
+// @dev-id TO-PDF-IMAGE-RASTER-001
+// @purpose Inverse-map device sample centers into the image unit square.
+// @reason Correct rotation, reflection, shear and scaling without gaps.
+// @contract Top-down source rows, half-open image bounds, opaque samples.
+fn render_image(
+    page: &mut PdfRasterPage,
+    viewport: &PdfViewport,
+    image: &ClassicImage<'_>,
+    matrix: PdfAffineMatrix,
+    work: &mut Work,
+) -> Result<(), RasterError> {
+    work.charge(1)?;
+    let project = |x, y| {
+        viewport
+            .project_user_point(matrix, PdfPoint { x, y })
+            .map_err(RasterError::Projection)
+    };
+    let origin = project(0.0, 1.0)?;
+    let right = project(1.0, 1.0)?;
+    let bottom = project(0.0, 0.0)?;
+    let opposite = project(1.0, 0.0)?;
+    let a = right.x - origin.x;
+    let b = right.y - origin.y;
+    let c = bottom.x - origin.x;
+    let d = bottom.y - origin.y;
+    let determinant = a * d - b * c;
+    let norm = a.hypot(b) * c.hypot(d);
+    // Reject collapsed or numerically singular transforms, not a guessed
+    // bounding-box fill. The relative tolerance is independent of DPI.
+    if !determinant.is_finite() || determinant.abs() <= f64::EPSILON * norm * 8.0 {
+        return Err(RasterError::InvalidImageTransform);
+    }
+    let (cw, ch) = viewport.continuous_dimensions();
+    let vw = sample_boundary(cw, page.width);
+    let vh = sample_boundary(ch, page.height);
+    let corners = [origin, right, bottom, opposite];
+    let min_x = corners.iter().map(|p| p.x).fold(f64::INFINITY, f64::min);
+    let max_x = corners.iter().map(|p| p.x).fold(f64::NEG_INFINITY, f64::max);
+    let min_y = corners.iter().map(|p| p.y).fold(f64::INFINITY, f64::min);
+    let max_y = corners.iter().map(|p| p.y).fold(f64::NEG_INFINITY, f64::max);
+    // Include centers on either bounding-box boundary; the inverse
+    // half-open test decides which edge belongs to the image.
+    let first_x = sample_boundary(min_x, vw);
+    let last_x = sample_boundary(max_x, vw).saturating_add(1).min(vw);
+    let first_y = sample_boundary(min_y, vh);
+    let last_y = sample_boundary(max_y, vh).saturating_add(1).min(vh);
+    let area = u64::from(last_x - first_x) * u64::from(last_y - first_y);
+    work.charge(area * 8)?;
+    let (width, height) = image.dimensions();
+    let stride = usize::try_from(page.width).map_err(|_| RasterError::AllocationLimit)?;
+    for y in first_y..last_y {
+        let dy = f64::from(y) + 0.5 - origin.y;
+        let row = usize::try_from(y).map_err(|_| RasterError::AllocationLimit)? * stride;
+        for x in first_x..last_x {
+            let dx = f64::from(x) + 0.5 - origin.x;
+            let u = (d * dx - c * dy) / determinant;
+            let v = (a * dy - b * dx) / determinant;
+            if !(0.0..1.0).contains(&u) || !(0.0..1.0).contains(&v) {
+                continue;
+            }
+            // u and v were checked finite and in [0,1). Clamp the
+            // rounded product at the last source sample.
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let sx = ((u * f64::from(width)) as u32).min(width - 1);
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let sy = ((v * f64::from(height)) as u32).min(height - 1);
+            let color = image.pixel(sx, sy).ok_or(RasterError::InvalidPath)?;
+            let column = usize::try_from(x).map_err(|_| RasterError::AllocationLimit)?;
+            page.pixels[row + column] = color;
+        }
+    }
+    Ok(())
 }

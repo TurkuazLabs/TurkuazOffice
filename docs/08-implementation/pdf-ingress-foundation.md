@@ -1374,3 +1374,26 @@ ACCEPTANCE: ten synthetic PDF tests covering raw RGB/Gray, Flate,
 ASCIIHex, inherited indirect resources, shadowing, bad references,
 dimensions, pixel and resource limits, decoded size and unsupported
 features. Local build/fmt/clippy/tests NOT RUN. No merge/release.
+
+P-PDF.31A review: fab0bce workspace-ci 49515715367.
+Web WASM artifact: success; Rust tests (ubuntu-latest): success; Web quality: success; Frontend quality: success; Rust tests (windows-latest): in_progress; Rust quality: failure.
+6 known formatting hunks applied when available. No unsupported
+PASS claim; prior mixed-page Ubuntu suite 54/54, Windows cancelled.
+
+## P-PDF.31B - Affine opaque image paint integration
+
+GOAL: dispatch Do only outside active text/path objects, resolve
+nearest XObject map once, preserve source stream/offset and full
+CTM in bounded image events. Cache decoded samples by exact object
+reference; share retained byte, decoder and raster work budgets
+with font/vector processing. Inverse-map sample centers through
+the projected image unit square, top-down rows, nearest-neighbor,
+half-open bounds, crop and existing 2x2 sample canvas. Reject
+singular transforms rather than guessing a filled rectangle.
+Preserve source order with path and glyph paints. No new dependencies.
+No JPEG, image masks, interpolation, Form XObjects or inline images.
+
+ACCEPTANCE: seven synthetic image paint tests for orientation, scale,
+rotation, reflection, shear, ordering, reuse, clipping, fractional
+edges, singular transforms, missing names and invalid Do placement.
+Candidate local build/fmt/clippy/tests NOT RUN. No merge/release.

@@ -15,6 +15,7 @@ use crate::font_resources::{
 use crate::graphics_state::{
     GraphicsStateError, StateMachine, checked, concatenate, number, numbers,
 };
+use crate::image_xobject::{ImageXObjectError, image_bindings, image_reference};
 use crate::model::{
     ClassicContentInstruction, ClassicPathPaint, PdfAffineMatrix, PdfDeviceColor, PdfEnvelope,
     PdfObjectReference, PdfValue,
@@ -425,6 +426,15 @@ pub(crate) fn read_text_page_with_fonts(
 pub(crate) enum PagePaint {
     Path(usize),
     Glyph(usize),
+    Image(usize),
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct PositionedImage {
+    pub reference: PdfObjectReference,
+    pub stream: PdfObjectReference,
+    pub byte_offset: usize,
+    pub matrix: PdfAffineMatrix,
 }
 
 pub(crate) struct MixedPage<'a> {
@@ -432,12 +442,18 @@ pub(crate) struct MixedPage<'a> {
     pub fonts: ClassicPageFonts,
     pub index: DictionaryIndex<'a>,
     pub paths: Vec<ClassicPathPaint>,
+    pub images: Vec<PositionedImage>,
     pub order: Vec<PagePaint>,
 }
 
 pub(crate) enum MixedPageError {
     Text(ClassicTextError),
     Vector(ClassicVectorError),
+    Image {
+        stream: PdfObjectReference,
+        byte_offset: usize,
+        error: ImageXObjectError,
+    },
 }
 
 // @dev-id TO-PDF-MIXED-001
@@ -459,6 +475,8 @@ pub(crate) fn read_mixed_page(
     let mut text = Machine::new(&index, &fonts.fonts);
     let mut vector = VectorMachine::default();
     let mut order = Vec::new();
+    let mut images = Vec::new();
+    let mut bindings = None;
     for instruction in &page.instructions {
         let text_error = |error| {
             MixedPageError::Text(ClassicTextError::State {
@@ -477,6 +495,43 @@ pub(crate) fn read_mixed_page(
         let glyph_start = text.glyphs.len();
         let path_start = vector.paint_count();
         match instruction.operator {
+            "Do" => {
+                if text.object.is_some() {
+                    return Err(text_error(TextLayoutError::UnsupportedInstruction));
+                }
+                if vector.has_path() {
+                    return Err(vector_error(VectorPathError::StateInsidePath));
+                }
+                let [PdfValue::Name(name)] = instruction.operands.as_slice() else {
+                    return Err(text_error(TextLayoutError::InvalidOperand));
+                };
+                let image_error = |error| MixedPageError::Image {
+                    stream: instruction.stream,
+                    byte_offset: instruction.byte_offset,
+                    error,
+                };
+                if bindings.is_none() {
+                    bindings = Some(image_bindings(&index, page.page).map_err(image_error)?);
+                }
+                let reference = image_reference(
+                    bindings.as_ref().ok_or_else(|| image_error(ImageXObjectError::MissingImage))?,
+                    name,
+                )
+                .map_err(image_error)?;
+                images
+                    .try_reserve(1)
+                    .map_err(|_| text_error(TextLayoutError::AllocationFailed))?;
+                order
+                    .try_reserve(1)
+                    .map_err(|_| text_error(TextLayoutError::AllocationFailed))?;
+                order.push(PagePaint::Image(images.len()));
+                images.push(PositionedImage {
+                    reference,
+                    stream: instruction.stream,
+                    byte_offset: instruction.byte_offset,
+                    matrix: text.graphics.state().matrix,
+                });
+            }
             "m" | "l" | "c" | "v" | "y" | "re" | "h" | "S" | "s" | "f" | "F" | "f*" | "B"
             | "B*" | "b" | "b*" | "n" | "W" | "W*" => {
                 if text.object.is_some() {
@@ -524,6 +579,7 @@ pub(crate) fn read_mixed_page(
         fonts,
         index,
         paths,
+        images,
         order,
     })
 }

@@ -115,11 +115,10 @@ fn dimension(dictionary: &PdfDictionary, key: &[u8]) -> Result<u32, ImageXObject
 // @purpose Resolve a single exact resource binding without opening unused streams.
 // @reason Reuse nearest inherited Resources and validated object references.
 // @contract Direct or single-hop XObject map; indirect stream binding only.
-pub(crate) fn image_reference(
+pub(crate) fn image_bindings(
     index: &DictionaryIndex<'_>,
     page: PdfObjectReference,
-    name: &[u8],
-) -> Result<PdfObjectReference, ImageXObjectError> {
+) -> Result<PdfDictionary, ImageXObjectError> {
     let Some((_, mut resources)) =
         nearest_resources(index, page).map_err(ImageXObjectError::Resources)?
     else {
@@ -136,6 +135,13 @@ pub(crate) fn image_reference(
     if bindings.len() > MAX_PAGE_XOBJECTS {
         return Err(ImageXObjectError::ResourceLimit);
     }
+    Ok(bindings)
+}
+
+pub(crate) fn image_reference(
+    bindings: &PdfDictionary,
+    name: &[u8],
+) -> Result<PdfObjectReference, ImageXObjectError> {
     match bindings.get(name) {
         None | Some(PdfValue::Null) => Err(ImageXObjectError::MissingImage),
         Some(PdfValue::Reference(reference)) => Ok(*reference),
@@ -171,7 +177,10 @@ pub(crate) fn read_indexed_image<'a>(
         return Err(ImageXObjectError::PixelLimit);
     }
     for key in [b"ImageMask".as_slice(), b"Interpolate".as_slice()] {
-        if !matches!(dictionary.get(key), None | Some(PdfValue::Null | PdfValue::Boolean(false))) {
+        if !matches!(
+            dictionary.get(key),
+            None | Some(PdfValue::Null | PdfValue::Boolean(false))
+        ) {
             return Err(ImageXObjectError::UnsupportedImageFeature);
         }
     }
@@ -184,7 +193,10 @@ pub(crate) fn read_indexed_image<'a>(
         b"OC".as_slice(),
         b"OPI".as_slice(),
     ] {
-        if dictionary.get(key).is_some_and(|value| *value != PdfValue::Null) {
+        if dictionary
+            .get(key)
+            .is_some_and(|value| *value != PdfValue::Null)
+        {
             return Err(ImageXObjectError::UnsupportedImageFeature);
         }
     }
@@ -241,6 +253,7 @@ pub fn read_classic_image_xobject<'a>(
         .pages
         .get(page_index)
         .ok_or(ImageXObjectError::PageOutOfRange)?;
-    let reference = image_reference(&index, page, resource_name)?;
+    let bindings = image_bindings(&index, page)?;
+    let reference = image_reference(&bindings, resource_name)?;
     read_indexed_image(&index, reference, &mut Budget::new())
 }
