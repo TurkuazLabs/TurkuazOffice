@@ -43,7 +43,10 @@ fn fixture(font_entry: &str, map: &[u8], extra: &str, content: &[u8]) -> PdfEnve
         body.extend_from_slice(object);
     }
     let offset = body.len();
-    body.extend_from_slice(format!("xref\n{records}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{offset}\n%%EOF\n").as_bytes());
+    body.extend_from_slice(
+        format!("xref\n{records}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{offset}\n%%EOF\n")
+            .as_bytes(),
+    );
     read_pdf_envelope(body.as_slice()).unwrap()
 }
 
@@ -85,7 +88,10 @@ fn partial_explicit_map_does_not_guess_missing_code() {
     let pdf = fixture("/ToUnicode 5 0 R", map, "", CONTENT);
     assert_eq!(
         read_classic_unicode_page(&pdf, 0),
-        Err(UnicodePageError::UnmappedCode { glyph_index: 1, code: 66 })
+        Err(UnicodePageError::UnmappedCode {
+            glyph_index: 1,
+            code: 66
+        })
     );
 }
 
@@ -94,7 +100,10 @@ fn invalid_explicit_map_and_reference_fail_closed() {
     let pdf = fixture("/ToUnicode 5 0 R", b"malformed", "", CONTENT);
     assert!(matches!(
         read_classic_unicode_page(&pdf, 0),
-        Err(UnicodePageError::Font { error: FontUnicodeError::ToUnicodeMap(_), .. })
+        Err(UnicodePageError::Font {
+            error: FontUnicodeError::ToUnicodeMap(_),
+            ..
+        })
     ));
     let pdf = fixture("/ToUnicode 5 1 R", CMAP, "", CONTENT);
     assert_eq!(
@@ -102,14 +111,20 @@ fn invalid_explicit_map_and_reference_fail_closed() {
         Err(UnicodePageError::Font {
             font_index: 0,
             error: FontUnicodeError::ToUnicodeStream(ClassicContentError::Object(
-                ClassicCatalogError::InvalidReference(PdfObjectReference { object_number: 5, generation: 1 })
+                ClassicCatalogError::InvalidReference(PdfObjectReference {
+                    object_number: 5,
+                    generation: 1
+                })
             ))
         })
     );
     let pdf = fixture("/ToUnicode /Identity-H", CMAP, "", CONTENT);
     assert_eq!(
         read_classic_unicode_page(&pdf, 0),
-        Err(UnicodePageError::Font { font_index: 0, error: FontUnicodeError::InvalidToUnicode })
+        Err(UnicodePageError::Font {
+            font_index: 0,
+            error: FontUnicodeError::InvalidToUnicode
+        })
     );
 }
 
@@ -121,14 +136,20 @@ fn cmap_resource_rejects_external_and_inherited_maps() {
         Err(UnicodePageError::Font {
             font_index: 0,
             error: FontUnicodeError::ToUnicodeStream(ClassicContentError::ExternalStream(
-                PdfObjectReference { object_number: 5, generation: 0 }
+                PdfObjectReference {
+                    object_number: 5,
+                    generation: 0
+                }
             ))
         })
     );
     let pdf = fixture("/ToUnicode 5 0 R", CMAP, "/UseCMap /Identity-H", CONTENT);
     assert_eq!(
         read_classic_unicode_page(&pdf, 0),
-        Err(UnicodePageError::Font { font_index: 0, error: FontUnicodeError::ToUnicodeUnsupported })
+        Err(UnicodePageError::Font {
+            font_index: 0,
+            error: FontUnicodeError::ToUnicodeUnsupported
+        })
     );
 }
 
@@ -138,21 +159,35 @@ fn cmap_resource_bounds_raw_and_decompressed_output() {
     let pdf = fixture("/ToUnicode 5 0 R", &large, "", CONTENT);
     assert_eq!(
         read_classic_unicode_page(&pdf, 0),
-        Err(UnicodePageError::Font { font_index: 0, error: FontUnicodeError::ToUnicodeMap(ToUnicodeError::InputLimit) })
+        Err(UnicodePageError::Font {
+            font_index: 0,
+            error: FontUnicodeError::ToUnicodeMap(ToUnicodeError::InputLimit)
+        })
     );
     let map = compressed(&large);
     let pdf = fixture("/ToUnicode 5 0 R", &map, "/Filter /FlateDecode", CONTENT);
     assert_eq!(
         read_classic_unicode_page(&pdf, 0),
-        Err(UnicodePageError::Font { font_index: 0, error: FontUnicodeError::ToUnicodeFilter(ContentFilterError::OutputLimit) })
+        Err(UnicodePageError::Font {
+            font_index: 0,
+            error: FontUnicodeError::ToUnicodeFilter(ContentFilterError::OutputLimit)
+        })
     );
 }
 
 #[test]
 fn cmap_filter_error_does_not_fall_back() {
-    let pdf = fixture("/ToUnicode 5 0 R", b"not zlib", "/Filter /FlateDecode", CONTENT);
+    let pdf = fixture(
+        "/ToUnicode 5 0 R",
+        b"not zlib",
+        "/Filter /FlateDecode",
+        CONTENT,
+    );
     assert!(matches!(
         read_classic_unicode_page(&pdf, 0),
-        Err(UnicodePageError::Font { error: FontUnicodeError::ToUnicodeFilter(_), .. })
+        Err(UnicodePageError::Font {
+            error: FontUnicodeError::ToUnicodeFilter(_),
+            ..
+        })
     ));
 }

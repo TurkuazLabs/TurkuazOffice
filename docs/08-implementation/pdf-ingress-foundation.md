@@ -1037,3 +1037,8 @@ https://learn.microsoft.com/en-us/typography/opentype/spec/loca
 ACCEPTANCE: eight synthetic integration tests. Prior active 98edd35
 workspace-ci 49472837746 Rust checks pending at review. Directory
 and face candidate compile/fmt/clippy/tests NOT RUN. No merge/release.
+
+P-PDF.30F.2 review: active 98edd35 Rust quality failed Format;
+applied 12 exact rustfmt hunks from job 152297211950.
+Frontend, web and WASM PASS; Rust runtime tests pending at review.
+TrueType directory and face candidate tests NOT RUN. No release.

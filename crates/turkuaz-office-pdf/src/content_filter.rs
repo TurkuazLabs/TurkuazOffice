@@ -159,7 +159,9 @@ pub(crate) struct Budget {
 
 impl Budget {
     pub(crate) fn new() -> Self {
-        Self { remaining: MAX_CONTENT_DECODE_WORK_BYTES }
+        Self {
+            remaining: MAX_CONTENT_DECODE_WORK_BYTES,
+        }
     }
 
     fn charge(&mut self, size: usize) -> Result<(), ContentFilterError> {

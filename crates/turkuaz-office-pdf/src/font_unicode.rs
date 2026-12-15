@@ -298,12 +298,11 @@ pub fn read_classic_unicode_page(
         let map = &mut maps[glyph.font_index];
         if map.is_none() {
             *map = Some(
-                read_indexed_font_unicode(&fonts.fonts[glyph.font_index], &index, &mut budget).map_err(|error| {
-                    UnicodePageError::Font {
+                read_indexed_font_unicode(&fonts.fonts[glyph.font_index], &index, &mut budget)
+                    .map_err(|error| UnicodePageError::Font {
                         font_index: glyph.font_index,
                         error,
-                    }
-                })?,
+                    })?,
             );
         }
         let value = map.as_ref().and_then(|map| map.unicode(glyph.code)).ok_or(
