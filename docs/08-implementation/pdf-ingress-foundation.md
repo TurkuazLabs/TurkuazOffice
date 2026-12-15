@@ -746,3 +746,23 @@ Windows and Ubuntu each 184 PDF tests PASS; web/frontend/WASM PASS.
 Rust quality failed Format only. Applied both exact rustfmt hunks
 from job 152267857605. PNG candidate still requires exact SHA CI.
 No merge/release.
+
+## P-PDF.28A - Desktop read-only viewer session
+
+GOAL: add the native desktop dependency on the PDF crate and a
+PdfDesktopService that owns one validated immutable byte snapshot.
+Open from an already authorized reader; replace the session only
+after ingress and layout validation. Expose page count, bounded
+zero-based page preview, zoom, optional AA and PNG bytes through the
+existing renderer and encoder. Close releases the snapshot. No file
+write, new external dependency, IPC registration or frontend entry
+yet. Writer PDF export and Sheet behavior remain unchanged.
+Unsupported page content is a typed error, not a blank image.
+
+ACCEPTANCE: four desktop service tests covering navigation, zoom,
+PNG dimensions, invalid index/zoom, failed-open rollback, close,
+and unsupported-page isolation. Prior exact SHA deba2d7 184 PDF
+tests per OS PASS; PNG candidate and two format corrections
+activated at e739ef2. New desktop candidate compile/fmt/clippy/tests
+NOT RUN. Native controller/DTO and SolidJS integration follow after
+backend validation; no merge/release.
