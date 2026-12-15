@@ -1110,3 +1110,75 @@ fn raster_hairline_rejects_collapsed_and_curved_paths() {
         ));
     }
 }
+
+#[test]
+fn raster_aa_preserves_integer_aligned_fill() {
+    use turkuaz_office_pdf::{rasterize_classic_antialiased_page, rasterize_classic_path_page};
+
+    let pdf = fixture_with_geometry(&[b"1 0 0 rg 1 1 2 2 re f"], "/MediaBox [0 0 4 4]");
+    assert_eq!(
+        rasterize_classic_antialiased_page(&pdf, 0, 72.0, 1.0).unwrap(),
+        rasterize_classic_path_page(&pdf, 0, 72.0, 1.0).unwrap()
+    );
+}
+
+#[test]
+fn raster_aa_averages_partial_pixel_coverage() {
+    use turkuaz_office_pdf::rasterize_classic_antialiased_page;
+
+    let pdf = fixture_with_geometry(&[b"0 0 .5 1 re f"], "/MediaBox [0 0 2 1]");
+    let image = rasterize_classic_antialiased_page(&pdf, 0, 72.0, 1.0).unwrap();
+    assert_eq!(image.dimensions(), (2, 1));
+    assert_eq!(image.pixel(0, 0), Some(raster_rgb(128, 128, 128)));
+    assert_eq!(image.pixel(1, 0), Some(raster_rgb(255, 255, 255)));
+}
+
+#[test]
+fn raster_aa_resolves_paint_order_at_sample_resolution() {
+    use turkuaz_office_pdf::rasterize_classic_antialiased_page;
+
+    let pdf = fixture_with_geometry(
+        &[b"1 0 0 rg 0 0 1 1 re f 0 0 1 rg 0 0 .5 1 re f"],
+        "/MediaBox [0 0 1 1]",
+    );
+    let image = rasterize_classic_antialiased_page(&pdf, 0, 72.0, 1.0).unwrap();
+    assert_eq!(image.pixel(0, 0), Some(raster_rgb(128, 0, 128)));
+}
+
+#[test]
+fn raster_aa_preserves_fractional_crop_and_output_dimensions() {
+    use turkuaz_office_pdf::rasterize_classic_antialiased_page;
+
+    let pdf = fixture_with_geometry(&[b"0 0 2 2 re f"], "/MediaBox [0 0 1.5 1.5]");
+    let image = rasterize_classic_antialiased_page(&pdf, 0, 72.0, 1.0).unwrap();
+    assert_eq!(image.dimensions(), (2, 2));
+    assert_eq!(image.pixel(0, 0), Some(raster_rgb(0, 0, 0)));
+    assert_eq!(image.pixel(1, 0), Some(raster_rgb(128, 128, 128)));
+    assert_eq!(image.pixel(0, 1), Some(raster_rgb(128, 128, 128)));
+    assert_eq!(image.pixel(1, 1), Some(raster_rgb(191, 191, 191)));
+}
+
+#[test]
+fn raster_aa_preserves_nominal_hairline_width() {
+    use turkuaz_office_pdf::rasterize_classic_antialiased_page;
+
+    let pdf = fixture_with_geometry(&[b"0 w 1 2 m 5 2 l S"], "/MediaBox [0 0 6 6]");
+    let image = rasterize_classic_antialiased_page(&pdf, 0, 72.0, 1.0).unwrap();
+    assert_eq!(image.pixel(2, 3), Some(raster_rgb(128, 128, 128)));
+    assert_eq!(image.pixel(2, 4), Some(raster_rgb(128, 128, 128)));
+    assert_eq!(image.pixel(2, 2), Some(raster_rgb(255, 255, 255)));
+    assert_eq!(image.pixel(2, 5), Some(raster_rgb(255, 255, 255)));
+}
+
+#[test]
+fn raster_aa_enforces_sample_buffer_limit() {
+    use turkuaz_office_pdf::{
+        ClassicRasterError, RasterError, rasterize_classic_antialiased_page,
+    };
+
+    let pdf = fixture_with_geometry(&[], "/MediaBox [0 0 3000 3000]");
+    assert_eq!(
+        rasterize_classic_antialiased_page(&pdf, 0, 72.0, 1.0),
+        Err(ClassicRasterError::Raster(RasterError::AllocationLimit))
+    );
+}

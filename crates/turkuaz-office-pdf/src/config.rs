@@ -97,3 +97,6 @@ pub(crate) const DASH_STEP_WORK: u64 = 16;
 
 /// Nominal device-space width of a PDF zero-width linear stroke.
 pub(crate) const HAIRLINE_WIDTH_PIXELS: f64 = 1.0;
+
+/// Fixed 2x2 supersampling grid for the optional antialiased preview.
+pub(crate) const ANTIALIAS_GRID: u32 = 2;

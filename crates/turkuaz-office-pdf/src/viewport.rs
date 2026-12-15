@@ -129,6 +129,30 @@ impl PdfViewport {
         (self.width, self.height)
     }
 
+    // The sample grid pads the fractional crop to a complete output pixel.
+    // Continuous crop dimensions still govern clipping.
+    pub(crate) fn supersampled(self, factor: u32) -> Result<Self, ViewportError> {
+        let width = self
+            .width
+            .checked_mul(factor)
+            .filter(|value| *value <= MAX_VIEWPORT_DIMENSION)
+            .ok_or(ViewportError::DimensionLimit)?;
+        let height = self
+            .height
+            .checked_mul(factor)
+            .filter(|value| *value <= MAX_VIEWPORT_DIMENSION)
+            .ok_or(ViewportError::DimensionLimit)?;
+        if factor == 0 || u64::from(width) * u64::from(height) > MAX_VIEWPORT_PIXELS {
+            return Err(ViewportError::PixelLimit);
+        }
+        Ok(Self {
+            scale: self.scale * f64::from(factor),
+            width,
+            height,
+            ..self
+        })
+    }
+
     // Frobenius norm bounds the largest singular value of the linear CTM.
     // Rotation/reflection of the viewport does not change this bound.
     pub(crate) fn linear_scale_bound(&self, matrix: PdfAffineMatrix) -> f64 {

@@ -702,3 +702,22 @@ Windows/Ubuntu each 174 PDF tests PASS, web/frontend/WASM PASS.
 Rust quality failed Format only; applied all five exact test-file
 format hunks from job 152043073922 to the hairline candidate.
 Clippy was not reached. New exact SHA CI required. No merge/release.
+
+## P-PDF.26 - Bounded 2x2 antialiasing preview
+
+GOAL: optional four-sample-per-pixel path rasterization using the
+canonical painter at a doubled internal viewport. Preserve original
+output dimensions, crop clipping, paint order, user-space dashes
+and one-output-pixel nominal hairline width. Resolve RGB8 samples
+with rounded box averaging in place (no second full page allocation).
+Existing public non-AA APIs remain unchanged. Existing 16 Mi pixel
+cap applies to the full padded sample grid; resolve work is charged
+to the shared page budget. This is a fixed-grid opaque preview, not
+ICC-managed or exact analytic coverage. No new dependencies.
+
+ACCEPTANCE: six synthetic tests for integer fill equivalence,
+fractional coverage, paint order, fractional crop, hairline width
+and sample-buffer limit. Prior exact SHA ef17f0e workspace-ci
+49400309568, community-preview 49400309552 and reachability
+49400309503 all PASS. New exact SHA Rust compile/fmt/clippy/tests
+NOT RUN. No merge/release.

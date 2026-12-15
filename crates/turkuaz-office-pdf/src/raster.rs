@@ -7,7 +7,7 @@
 
 use crate::color::{ColorConversionError, PdfRgb8, device_color_to_rgb8};
 use crate::config::{
-    CURVE_FLATNESS_PIXELS, HAIRLINE_WIDTH_PIXELS, MAX_CURVE_SUBDIVISION_DEPTH,
+    ANTIALIAS_GRID, CURVE_FLATNESS_PIXELS, HAIRLINE_WIDTH_PIXELS, MAX_CURVE_SUBDIVISION_DEPTH,
     MAX_PROJECTED_COORDINATE, MAX_RASTER_EDGES, MAX_RASTER_PIXELS, MAX_RASTER_WORK,
     MAX_VECTOR_SEGMENTS,
 };
@@ -432,6 +432,7 @@ fn render_paint(
     viewport: &PdfViewport,
     paint: &ClassicPathPaint,
     allow_strokes: bool,
+    sample_grid: u32,
     work: &mut Work,
 ) -> Result<(), RasterError> {
     if !allow_strokes && !matches!(paint.mode, PdfPaintMode::Fill(_)) {
@@ -470,7 +471,7 @@ fn render_paint(
         let (state, segments, outline_scale) = if hairline {
             hairline_segments = project_linear_segments(segments, viewport, paint, work)?;
             hairline_state = crate::model::ClassicGraphicsState {
-                line_width: HAIRLINE_WIDTH_PIXELS,
+                line_width: HAIRLINE_WIDTH_PIXELS * f64::from(sample_grid),
                 ..paint.state.clone()
             };
             (&hairline_state, hairline_segments.as_slice(), 1.0)
@@ -527,7 +528,7 @@ pub fn rasterize_classic_fill_page(
     dpi: f64,
     zoom: f64,
 ) -> Result<PdfRasterPage, ClassicRasterError> {
-    rasterize(envelope, page_index, dpi, zoom, false)
+    rasterize(envelope, page_index, dpi, zoom, false, 1)
 }
 
 /// Rasterizes path fills and straight-line strokes with butt/round/square
@@ -545,7 +546,70 @@ pub fn rasterize_classic_path_page(
     dpi: f64,
     zoom: f64,
 ) -> Result<PdfRasterPage, ClassicRasterError> {
-    rasterize(envelope, page_index, dpi, zoom, true)
+    rasterize(envelope, page_index, dpi, zoom, true, 1)
+}
+
+/// Renders the same supported path subset using four samples per output pixel.
+/// Paint order is resolved at sample resolution before RGB8 box averaging.
+/// The existing raster pixel limit includes the complete sample buffer.
+///
+/// # Errors
+/// Returns the same path errors as the standard rasterizer, or a viewport,
+/// allocation or work limit when the higher resolution is too expensive.
+pub fn rasterize_classic_antialiased_page(
+    envelope: &PdfEnvelope,
+    page_index: usize,
+    dpi: f64,
+    zoom: f64,
+) -> Result<PdfRasterPage, ClassicRasterError> {
+    rasterize(envelope, page_index, dpi, zoom, true, ANTIALIAS_GRID)
+}
+
+// @dev-id TO-PDF-AA-001
+// In-place 2x2 box resolve: every output index precedes all unread blocks.
+// The source contains the whole padded grid, including white crop padding.
+fn resolve_samples(
+    page: &mut PdfRasterPage,
+    width: u32,
+    height: u32,
+    work: &mut Work,
+) -> Result<(), RasterError> {
+    let count = u64::from(width) * u64::from(height);
+    work.charge(count * 5)?;
+    let stride = usize::try_from(page.width).map_err(|_| RasterError::AllocationLimit)?;
+    let width_usize = usize::try_from(width).map_err(|_| RasterError::AllocationLimit)?;
+    let height_usize = usize::try_from(height).map_err(|_| RasterError::AllocationLimit)?;
+    for y in 0..height_usize {
+        for x in 0..width_usize {
+            let i = 2 * y * stride + 2 * x;
+            let samples = [
+                page.pixels[i],
+                page.pixels[i + 1],
+                page.pixels[i + stride],
+                page.pixels[i + stride + 1],
+            ];
+            let mut red = 0u16;
+            let mut green = 0u16;
+            let mut blue = 0u16;
+            for sample in samples {
+                red += u16::from(sample.red);
+                green += u16::from(sample.green);
+                blue += u16::from(sample.blue);
+            }
+            let average = |sum: u16| {
+                u8::try_from((sum + 2) / 4).map_err(|_| RasterError::InvalidPath)
+            };
+            page.pixels[y * width_usize + x] = PdfRgb8 {
+                red: average(red)?,
+                green: average(green)?,
+                blue: average(blue)?,
+            };
+        }
+    }
+    page.pixels.truncate(width_usize * height_usize);
+    page.width = width;
+    page.height = height;
+    Ok(())
 }
 
 fn rasterize(
@@ -554,9 +618,18 @@ fn rasterize(
     dpi: f64,
     zoom: f64,
     allow_strokes: bool,
+    sample_grid: u32,
 ) -> Result<PdfRasterPage, ClassicRasterError> {
     let viewport = read_classic_page_viewport(envelope, page_index, dpi, zoom)
         .map_err(ClassicRasterError::Viewport)?;
+    let (output_width, output_height) = viewport.pixel_dimensions();
+    let viewport = if sample_grid == 1 {
+        viewport
+    } else {
+        viewport
+            .supersampled(sample_grid)
+            .map_err(|error| ClassicRasterError::Viewport(ClassicViewportError::Viewport(error)))?
+    };
     let (width, height) = viewport.pixel_dimensions();
     let count = u64::from(width) * u64::from(height);
     if count > MAX_RASTER_PIXELS {
@@ -585,13 +658,23 @@ fn rasterize(
     let mut work = Work(MAX_RASTER_WORK);
     work.charge(count).map_err(ClassicRasterError::Raster)?;
     for paint in &vector.paints {
-        render_paint(&mut page, &viewport, paint, allow_strokes, &mut work).map_err(|error| {
-            ClassicRasterError::Paint {
-                stream: paint.stream,
-                byte_offset: paint.byte_offset,
-                error,
-            }
+        render_paint(
+            &mut page,
+            &viewport,
+            paint,
+            allow_strokes,
+            sample_grid,
+            &mut work,
+        )
+        .map_err(|error| ClassicRasterError::Paint {
+            stream: paint.stream,
+            byte_offset: paint.byte_offset,
+            error,
         })?;
+    }
+    if sample_grid == ANTIALIAS_GRID {
+        resolve_samples(&mut page, output_width, output_height, &mut work)
+            .map_err(ClassicRasterError::Raster)?;
     }
     Ok(page)
 }

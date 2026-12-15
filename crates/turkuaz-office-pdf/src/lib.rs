@@ -63,8 +63,8 @@ pub use object_header::{ClassicObjectHeaderError, read_classic_object_headers};
 pub use page_geometry::PageGeometryError;
 pub use page_tree::{ClassicPageTreeError, read_classic_page_layout, read_classic_page_tree};
 pub use raster::{
-    ClassicRasterError, PdfRasterPage, RasterError, rasterize_classic_fill_page,
-    rasterize_classic_path_page,
+    ClassicRasterError, PdfRasterPage, RasterError, rasterize_classic_antialiased_page,
+    rasterize_classic_fill_page, rasterize_classic_path_page,
 };
 pub use service::{PdfInputError, read_pdf_envelope};
 pub use trailer::{ClassicTrailerError, read_classic_trailer};
