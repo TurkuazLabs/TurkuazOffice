@@ -54,7 +54,10 @@ impl<'a> TrueTypeDirectory<'a> {
 
     #[must_use]
     pub fn table(&self, tag: [u8; 4]) -> Option<&'a [u8]> {
-        let index = self.tables.binary_search_by_key(&tag, |table| table.tag).ok()?;
+        let index = self
+            .tables
+            .binary_search_by_key(&tag, |table| table.tag)
+            .ok()?;
         let record = self.tables[index];
         self.bytes.get(record.offset..record.offset + record.length)
     }
@@ -89,13 +92,22 @@ impl<'a> TrueTypeDirectory<'a> {
 }
 
 fn word(bytes: &[u8], offset: usize) -> u32 {
-    u32::from_be_bytes([bytes[offset], bytes[offset + 1], bytes[offset + 2], bytes[offset + 3]])
+    u32::from_be_bytes([
+        bytes[offset],
+        bytes[offset + 1],
+        bytes[offset + 2],
+        bytes[offset + 3],
+    ])
 }
 
 fn valid_tag(tag: [u8; 4]) -> bool {
     // OpenType tags use printable ASCII with trailing space padding only.
-    tag[0] != b' ' && tag.iter().all(|byte| (0x20..=0x7e).contains(byte))
-        && tag.iter().skip_while(|&&byte| byte != b' ').all(|&byte| byte == b' ')
+    tag[0] != b' '
+        && tag.iter().all(|byte| (0x20..=0x7e).contains(byte))
+        && tag
+            .iter()
+            .skip_while(|&&byte| byte != b' ')
+            .all(|&byte| byte == b' ')
 }
 
 // @dev-id TO-PDF-TTF-DIR-001
@@ -123,7 +135,9 @@ pub fn parse_truetype_directory(bytes: &[u8]) -> Result<TrueTypeDirectory<'_>, T
         return Err(TrueTypeError::InvalidTableCount);
     }
     let end = HEADER_BYTES + count * RECORD_BYTES;
-    let directory = bytes.get(HEADER_BYTES..end).ok_or(TrueTypeError::TruncatedDirectory)?;
+    let directory = bytes
+        .get(HEADER_BYTES..end)
+        .ok_or(TrueTypeError::TruncatedDirectory)?;
     let mut tables: Vec<TrueTypeTable> = Vec::with_capacity(count);
     let mut regions = Vec::with_capacity(count);
     for record in directory.chunks_exact(RECORD_BYTES) {
@@ -138,17 +152,26 @@ pub fn parse_truetype_directory(bytes: &[u8]) -> Result<TrueTypeDirectory<'_>, T
                 std::cmp::Ordering::Less => {}
             }
         }
-        let offset = usize::try_from(word(record, 8)).map_err(|_| TrueTypeError::InvalidTableOffset(tag))?;
-        let length = usize::try_from(word(record, 12)).map_err(|_| TrueTypeError::InvalidTableLength(tag))?;
+        let offset =
+            usize::try_from(word(record, 8)).map_err(|_| TrueTypeError::InvalidTableOffset(tag))?;
+        let length = usize::try_from(word(record, 12))
+            .map_err(|_| TrueTypeError::InvalidTableLength(tag))?;
         if offset < end || offset > bytes.len() || !offset.is_multiple_of(4) {
             return Err(TrueTypeError::InvalidTableOffset(tag));
         }
-        let table_end = offset.checked_add(length).filter(|&value| value <= bytes.len())
+        let table_end = offset
+            .checked_add(length)
+            .filter(|&value| value <= bytes.len())
             .ok_or(TrueTypeError::InvalidTableLength(tag))?;
         if length != 0 {
             regions.push((offset, table_end));
         }
-        tables.push(TrueTypeTable { tag, checksum: word(record, 4), offset, length });
+        tables.push(TrueTypeTable {
+            tag,
+            checksum: word(record, 4),
+            offset,
+            length,
+        });
     }
     regions.sort_unstable();
     if regions.windows(2).any(|pair| pair[0].1 > pair[1].0) {

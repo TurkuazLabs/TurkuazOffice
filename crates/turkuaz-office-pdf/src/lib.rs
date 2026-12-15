@@ -100,7 +100,10 @@ pub use truetype_cmap::{
     TrueTypeCmap, TrueTypeCmapError, TrueTypeCmapFormat, parse_truetype_cmap,
     read_truetype_cmap,
 };
-pub use truetype_face::{TrueTypeBounds, TrueTypeFace, TrueTypeFaceError, TrueTypeHead, TrueTypeLocationFormat, TrueTypeMaxProfile, read_truetype_face};
+pub use truetype_face::{
+    TrueTypeBounds, TrueTypeFace, TrueTypeFaceError, TrueTypeHead, TrueTypeLocationFormat,
+    TrueTypeMaxProfile, read_truetype_face,
+};
 pub use vector_path::{ClassicVectorError, VectorPathError, read_classic_vector_page};
 pub use viewport::{ClassicViewportError, PdfViewport, ViewportError, read_classic_page_viewport};
 pub use xref::{ClassicXrefError, read_classic_xref};

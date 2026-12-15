@@ -230,7 +230,11 @@ fn read_locations(
 /// location outside glyf or out of monotonic order.
 pub fn read_truetype_face(bytes: &[u8]) -> Result<TrueTypeFace<'_>, TrueTypeFaceError> {
     let directory = parse_truetype_directory(bytes).map_err(TrueTypeFaceError::Directory)?;
-    let required = |tag| directory.table(tag).ok_or(TrueTypeFaceError::MissingTable(tag));
+    let required = |tag| {
+        directory
+            .table(tag)
+            .ok_or(TrueTypeFaceError::MissingTable(tag))
+    };
     let head = read_head(required(*b"head")?)?;
     let profile = read_maxp(required(*b"maxp")?)?;
     let glyf = required(*b"glyf")?;

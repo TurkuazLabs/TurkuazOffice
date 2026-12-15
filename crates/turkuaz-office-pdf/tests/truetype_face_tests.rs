@@ -62,7 +62,10 @@ fn fixture(format: i16, offsets: &[u32]) -> Vec<u8> {
 
 fn table_offset(font: &[u8], index: usize) -> usize {
     let start = 12 + index * 16 + 8;
-    usize::try_from(u32::from_be_bytes(font[start..start + 4].try_into().unwrap())).unwrap()
+    usize::try_from(u32::from_be_bytes(
+        font[start..start + 4].try_into().unwrap(),
+    ))
+    .unwrap()
 }
 
 #[test]
@@ -71,7 +74,15 @@ fn face_short_locations_preserve_empty_glyphs_and_metadata() {
     let face = read_truetype_face(&bytes).unwrap();
     assert_eq!(face.head().units_per_em, 2048);
     assert_eq!(face.head().location_format, TrueTypeLocationFormat::Short);
-    assert_eq!(face.head().bounds, TrueTypeBounds { x_min: -100, y_min: -200, x_max: 1000, y_max: 1200 });
+    assert_eq!(
+        face.head().bounds,
+        TrueTypeBounds {
+            x_min: -100,
+            y_min: -200,
+            x_max: 1000,
+            y_max: 1200
+        }
+    );
     assert_eq!(face.profile().glyph_count, 3);
     assert_eq!(face.profile().max_points, 10);
     assert_eq!(face.profile().max_instruction_bytes, 20);
@@ -107,7 +118,10 @@ fn face_rejects_head_version_magic_and_units() {
         let mut bytes = fixture(0, &[0, 0, 4, 8]);
         let start = table_offset(&bytes, 1) + 18;
         bytes[start..start + 2].copy_from_slice(&units.to_be_bytes());
-        assert_eq!(read_truetype_face(&bytes), Err(TrueTypeFaceError::InvalidUnitsPerEm));
+        assert_eq!(
+            read_truetype_face(&bytes),
+            Err(TrueTypeFaceError::InvalidUnitsPerEm)
+        );
     }
 }
 
@@ -116,27 +130,45 @@ fn face_rejects_inverted_bounds_and_unsupported_formats() {
     let mut bytes = fixture(0, &[0, 0, 4, 8]);
     let start = table_offset(&bytes, 1);
     bytes[start + 36..start + 38].copy_from_slice(&2000i16.to_be_bytes());
-    assert_eq!(read_truetype_face(&bytes), Err(TrueTypeFaceError::InvalidBounds));
+    assert_eq!(
+        read_truetype_face(&bytes),
+        Err(TrueTypeFaceError::InvalidBounds)
+    );
     let bytes = fixture(2, &[0, 0, 4, 8]);
-    assert_eq!(read_truetype_face(&bytes), Err(TrueTypeFaceError::UnsupportedLocationFormat));
+    assert_eq!(
+        read_truetype_face(&bytes),
+        Err(TrueTypeFaceError::UnsupportedLocationFormat)
+    );
     let mut bytes = fixture(0, &[0, 0, 4, 8]);
     let start = table_offset(&bytes, 1);
     bytes[start + 52..start + 54].copy_from_slice(&1i16.to_be_bytes());
-    assert_eq!(read_truetype_face(&bytes), Err(TrueTypeFaceError::UnsupportedGlyphFormat));
+    assert_eq!(
+        read_truetype_face(&bytes),
+        Err(TrueTypeFaceError::UnsupportedGlyphFormat)
+    );
 }
 
 #[test]
 fn face_rejects_missing_or_truncated_required_tables() {
     let mut bytes = fixture(0, &[0, 0, 4, 8]);
     bytes[12..16].copy_from_slice(b"aaaa");
-    assert_eq!(read_truetype_face(&bytes), Err(TrueTypeFaceError::MissingTable(*b"glyf")));
+    assert_eq!(
+        read_truetype_face(&bytes),
+        Err(TrueTypeFaceError::MissingTable(*b"glyf"))
+    );
     let mut bytes = fixture(0, &[0, 0, 4, 8]);
     bytes[40..44].copy_from_slice(&53u32.to_be_bytes());
-    assert_eq!(read_truetype_face(&bytes), Err(TrueTypeFaceError::InvalidHeadLength));
+    assert_eq!(
+        read_truetype_face(&bytes),
+        Err(TrueTypeFaceError::InvalidHeadLength)
+    );
     let mut bytes = fixture(0, &[0, 0, 4, 8]);
     let start = table_offset(&bytes, 3);
     bytes[start..start + 4].copy_from_slice(&0x0000_5000u32.to_be_bytes());
-    assert_eq!(read_truetype_face(&bytes), Err(TrueTypeFaceError::InvalidMaxProfile));
+    assert_eq!(
+        read_truetype_face(&bytes),
+        Err(TrueTypeFaceError::InvalidMaxProfile)
+    );
 }
 
 #[test]
@@ -144,10 +176,16 @@ fn face_rejects_zero_glyph_count_and_wrong_location_count() {
     let mut bytes = fixture(0, &[0, 0, 4, 8]);
     let start = table_offset(&bytes, 3) + 4;
     bytes[start..start + 2].fill(0);
-    assert_eq!(read_truetype_face(&bytes), Err(TrueTypeFaceError::InvalidGlyphCount));
+    assert_eq!(
+        read_truetype_face(&bytes),
+        Err(TrueTypeFaceError::InvalidGlyphCount)
+    );
     for offsets in [&[0, 4, 8][..], &[0, 0, 4, 8, 8][..]] {
         let bytes = fixture(0, offsets);
-        assert_eq!(read_truetype_face(&bytes), Err(TrueTypeFaceError::InvalidLocationLength));
+        assert_eq!(
+            read_truetype_face(&bytes),
+            Err(TrueTypeFaceError::InvalidLocationLength)
+        );
     }
 }
 
@@ -157,7 +195,10 @@ fn face_rejects_descending_out_of_bounds_and_nonzero_initial_offsets() {
         ([0, 6, 4, 8], TrueTypeFaceError::DescendingLocation),
         ([0, 0, 4, 10], TrueTypeFaceError::InvalidLocationOffset),
         ([2, 2, 4, 8], TrueTypeFaceError::InvalidLocationOffset),
-        ([0, 0, 4, u32::MAX], TrueTypeFaceError::InvalidLocationOffset),
+        (
+            [0, 0, 4, u32::MAX],
+            TrueTypeFaceError::InvalidLocationOffset,
+        ),
     ] {
         let bytes = fixture(1, &offsets);
         assert_eq!(read_truetype_face(&bytes), Err(error));

@@ -1063,3 +1063,9 @@ tests on both Windows and Ubuntu; 12 format hunks fixed in parent.
 Activated directory and face commit 64f2edb after prior runtime
 checks. New cmap candidate compile/fmt/clippy/tests NOT RUN.
 No merge/release or actual glyph painting.
+
+P-PDF.30F.3 review: active 64f2edb Rust quality failed Format;
+applied 26 rustfmt hunks from job 152304714182, preserving the
+new cmap export in overlapping lib.rs context. Ubuntu directory/face
+tests (16) PASS; Windows pending at review. Candidate tests NOT RUN.
+No release.
