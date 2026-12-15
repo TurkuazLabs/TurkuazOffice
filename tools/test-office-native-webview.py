@@ -1,0 +1,244 @@
+#!/usr/bin/env python3
+# Dosya Yolu: REPO_ROOT/tools/test-office-native-webview.py
+# Amac: DEB paketinden gercek Linux Tauri WebView suite smoke testi
+# Modul - Test Python
+# Version: 0.1.0
+# Aciklama: PR #83 WebDriver altyapisi; paket butunlugu ve suite navigasyonu
+# Bagimli Oldugu Katman: CI -> Native WebView -> Desktop UI
+
+import argparse
+import base64
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import signal
+import subprocess
+import tempfile
+import time
+import urllib.error
+import urllib.request
+
+BASE_URL = "http://127.0.0.1:4444"
+ELEMENT_KEY = "element-6066-11e4-a52e-4f735466cecf"
+HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def request(method, path, payload=None):
+    data = None if payload is None else json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(
+        BASE_URL + path, data=data, method=method,
+        headers={"Content-Type": "application/json"},
+    )
+    try:
+        with HTTP.open(req, timeout=15) as response:
+            result = json.load(response)
+    except urllib.error.HTTPError as error:
+        raise RuntimeError(f"WebDriver {method} {path}: HTTP {error.code}") from error
+    value = result.get("value")
+    if isinstance(value, dict) and "error" in value:
+        raise RuntimeError(f"WebDriver {method} {path}: {value['error']}")
+    return value
+
+
+def wait_for(label, predicate, seconds=30):
+    deadline = time.monotonic() + seconds
+    last = None
+    while time.monotonic() < deadline:
+        try:
+            value = predicate()
+            if value:
+                return value
+        except (RuntimeError, urllib.error.URLError, OSError) as error:
+            last = error
+        time.sleep(0.25)
+    raise RuntimeError(f"Timed out: {label}; last error={last}")
+
+
+class Session:
+    def __init__(self, application, driver, environment, log):
+        self.application = application
+        self.driver = driver
+        self.environment = environment
+        self.log = log
+        self.process = None
+        self.session_id = None
+
+    def __enter__(self):
+        self.stream = self.log.open("wb")
+        try:
+            self.process = subprocess.Popen(
+                [self.driver], env=self.environment,
+                stdout=self.stream, stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+            def ready():
+                if self.process.poll() is not None:
+                    raise RuntimeError("tauri-driver exited")
+                return request("GET", "/status")
+            wait_for("driver readiness", ready, 20)
+            result = request("POST", "/session", {
+                "capabilities": {"alwaysMatch": {
+                    "tauri:options": {"application": str(self.application)}
+                }}
+            })
+            self.session_id = result["sessionId"]
+            return self
+        except BaseException:
+            self.__exit__(None, None, None)
+            raise
+
+    def __exit__(self, exc_type, exc, tb):
+        try:
+            if self.session_id is not None:
+                request("DELETE", f"/session/{self.session_id}")
+        except (RuntimeError, OSError):
+            if exc_type is None:
+                raise
+        finally:
+            if self.process is not None:
+                try:
+                    os.killpg(self.process.pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+                try:
+                    self.process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    os.killpg(self.process.pid, signal.SIGKILL)
+                    self.process.wait(timeout=10)
+            self.stream.close()
+
+    def command(self, method, path, payload=None):
+        return request(method, f"/session/{self.session_id}{path}", payload)
+
+    def elements(self, selector):
+        return self.command("POST", "/elements", {
+            "using": "css selector", "value": selector,
+        })
+
+    def element(self, selector):
+        return wait_for(selector, lambda: next(iter(self.elements(selector)), None))[ELEMENT_KEY]
+
+    def click(self, selector):
+        self.command("POST", f"/element/{self.element(selector)}/click", {})
+
+    def execute(self, script, *args):
+        return self.command("POST", "/execute/sync", {"script": script, "args": list(args)})
+
+    def visible(self, selector):
+        elements = self.elements(selector)
+        return any(self.command("GET", f"/element/{item[ELEMENT_KEY]}/displayed")
+                   for item in elements)
+
+    def screenshot(self, path):
+        data = base64.b64decode(self.command("GET", "/screenshot"), validate=True)
+        if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise RuntimeError("WebDriver screenshot is not PNG")
+        path.write_bytes(data)
+
+
+# @dev-id TO-LINUX-DEB-WEBVIEW-001
+# Only the executable extracted from the inventoried DEB is launched.
+APP_PATH = "usr/bin/turkuaz-office-desktop"
+HOME_VIEW = ".start-center"
+HOME_BUTTON = ".office-titlebar__home"
+
+
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def verify_payload(package, root, inventory, identity):
+    for key, expected in identity.items():
+        if inventory.get(key) != expected:
+            raise ValueError(f"Inventory identity mismatch: {key}")
+    if inventory["package"] != {
+        "name": package.name, "size_bytes": package.stat().st_size,
+        "sha256": digest(package),
+    }:
+        raise ValueError("DEB digest or size mismatch")
+    application = root / APP_PATH
+    if application.resolve(strict=True) != application or not application.is_file():
+        raise ValueError("Unexpected extracted executable path")
+    if not os.access(application, os.X_OK):
+        raise ValueError("Extracted executable is not executable")
+    records = [item for item in inventory["scan_files"] if item["path"] == APP_PATH]
+    actual = {"path": APP_PATH, "type": "file",
+              "size_bytes": application.stat().st_size, "sha256": digest(application)}
+    if records != [actual]:
+        raise ValueError("Extracted executable inventory mismatch")
+    return application, actual["sha256"]
+
+
+def run(package, root, inventory_path, evidence, driver):
+    repo = Path(__file__).resolve().parent.parent
+    identity = {
+        "checkout_sha": subprocess.check_output(
+            ["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip(),
+        "event_sha": os.environ["GITHUB_SHA"],
+        "pr_head_sha": os.environ.get("PR_HEAD_SHA") or None,
+        "run_id": os.environ["GITHUB_RUN_ID"],
+        "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
+    }
+    report = {"kind": "linux-deb-native-webview-smoke", **identity,
+              "package_sha256": digest(package),
+              "inventory_sha256": digest(inventory_path),
+              "checks": [], "status": "failed", "production_approved": False}
+    try:
+        inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
+        application, app_digest = verify_payload(package, root, inventory, identity)
+        report["application_sha256"] = app_digest
+        report["checks"].append("deb_and_executable_inventory_match")
+        with tempfile.TemporaryDirectory(prefix="office-native-smoke-") as temp:
+            profile = Path(temp)
+            environment = os.environ.copy()
+            for key, name in {
+                "HOME": "home", "XDG_STATE_HOME": "state", "XDG_DATA_HOME": "data",
+                "XDG_CACHE_HOME": "cache", "XDG_CONFIG_HOME": "config",
+            }.items():
+                folder = profile / name
+                folder.mkdir(mode=0o700)
+                environment[key] = str(folder)
+            with Session(application, driver, environment, evidence / "driver.log") as session:
+                wait_for("visible start center", lambda: session.visible(HOME_VIEW))
+                session.screenshot(evidence / "start-center.png")
+                report["checks"].append("native_start_center_visible")
+                for module, view in (
+                    ("writer", ".writer-editor-layout"),
+                    ("sheet", ".sheet-grid"),
+                ):
+                    session.click(f".start-center__module-card--{module}")
+                    wait_for(f"visible {module}", lambda: session.visible(view))
+                    session.screenshot(evidence / f"{module}.png")
+                    report["checks"].append(f"native_{module}_visible")
+                    session.click(HOME_BUTTON)
+                    wait_for("return to start center", lambda: session.visible(HOME_VIEW))
+                    report["checks"].append(f"return_from_{module}")
+        if digest(application) != app_digest or digest(package) != report["package_sha256"]:
+            raise ValueError("Package or executable changed during runtime")
+        report["checks"].append("package_and_executable_unchanged")
+        report["status"] = "passed"
+        print(f"OFFICE_LINUX_DEB_NATIVE_PASS tests={len(report['checks'])}")
+    finally:
+        (evidence / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--package", required=True, type=Path)
+    parser.add_argument("--root", required=True, type=Path)
+    parser.add_argument("--inventory", required=True, type=Path)
+    parser.add_argument("--evidence", required=True, type=Path)
+    args = parser.parse_args()
+    driver = shutil.which("tauri-driver")
+    if driver is None:
+        raise RuntimeError("tauri-driver is required")
+    args.evidence.mkdir(parents=True, exist_ok=True)
+    run(args.package.resolve(strict=True), args.root.resolve(strict=True),
+        args.inventory.resolve(strict=True), args.evidence.resolve(), driver)
+
+
+if __name__ == "__main__":
+    main()

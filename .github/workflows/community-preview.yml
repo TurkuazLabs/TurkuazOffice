@@ -1,7 +1,7 @@
 # 📄 Dosya Yolu: REPO_ROOT/.github/workflows/community-preview.yml
 # 📌 Amac: Community Writer Preview icin Windows raw EXE ve Linux DEB/AppImage paketlerini gercek CI runner'larinda uretir
 # 📌 Modul - FileType: Config - YAML
-# Version: 0.3.11
+# Version: 0.3.12
 # Aciklama: Pull request ve manuel calistirmalarda TurkuazInstaller icin ham EXE, SHA-256 checksum ve GitHub Actions artifactlari uretir
 # Bagimli Oldugu Katman: CI | Distribution
 
@@ -21,6 +21,7 @@ on:
       - "tools/collect-distribution-inventory.py"
       - "tools/test-distribution-inventory.py"
       - "tools/test-windows-preview-install.ps1"
+      - "tools/test-office-native-webview.py"
   pull_request:
     paths:
       - ".github/workflows/community-preview.yml"
@@ -32,6 +33,7 @@ on:
       - "tools/collect-distribution-inventory.py"
       - "tools/test-distribution-inventory.py"
       - "tools/test-windows-preview-install.ps1"
+      - "tools/test-office-native-webview.py"
   workflow_dispatch:
 
 permissions:
@@ -334,6 +336,47 @@ jobs:
               --output "$evidence/$kind.json" --lock Cargo.lock --lock apps/desktop/package-lock.json
           done
           (cd "$evidence" && sha256sum *.json deb-control.txt > SHA256SUMS.txt)
+
+      - name: Install native WebView test driver
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          . /etc/os-release
+          case "$ID:$VERSION_ID" in
+            ubuntu:24.04) driver_package=webkit2gtk-driver ;;
+            ubuntu:26.04) driver_package=webkitgtk-webdriver ;;
+            *) echo "Unsupported WebDriver runner: $ID:$VERSION_ID" >&2; exit 1 ;;
+          esac
+          sudo apt-get install -y "$driver_package" xvfb xauth
+          command -v WebKitWebDriver
+          cargo install tauri-driver --version 2.2.0 --locked
+
+      - name: Smoke test actual DEB native WebView
+        shell: bash
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          debs=(target/release/bundle/deb/*.deb)
+          [[ "${#debs[@]}" -eq 1 ]]
+          python3 -m py_compile tools/test-office-native-webview.py
+          xvfb-run -a --server-args="-screen 0 1600x1000x24" python3 tools/test-office-native-webview.py \
+            --package "${debs[0]}" --root "$RUNNER_TEMP/office-dist-syft/deb" \
+            --inventory "$RUNNER_TEMP/office-linux-inventory/deb.json" \
+            --evidence "$RUNNER_TEMP/office-linux-native"
+
+      - name: Upload Linux native runtime evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: office-linux-deb-native-webview
+          path: |
+            ${{ runner.temp }}/office-linux-native/report.json
+            ${{ runner.temp }}/office-linux-native/*.png
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Upload Linux distribution evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
