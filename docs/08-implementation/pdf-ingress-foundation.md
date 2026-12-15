@@ -1397,3 +1397,28 @@ ACCEPTANCE: seven synthetic image paint tests for orientation, scale,
 rotation, reflection, shear, ordering, reuse, clipping, fractional
 edges, singular transforms, missing names and invalid Do placement.
 Candidate local build/fmt/clippy/tests NOT RUN. No merge/release.
+
+P-PDF.31B review: 8f070cc workspace-ci 49516449214.
+Ubuntu workspace runtime PASS; image suite 17/17 including seven
+image paint tests. Windows pending at review. Rust quality Format
+failed; 7 exact hunks applied from job 152444417290.
+Web, WASM and frontend PASS. Clippy NOT RUN.
+
+## P-PDF.31C - Packed image samples and bounded predictors
+
+GOAL: support 1/2/4/8/16-bit Gray/RGB with MSB-first packed samples,
+byte-aligned rows and big-endian 16-bit samples. Preserve raw
+packed data, expose bit depth, scale samples to RGB8 on pixel access
+without allocating expanded images. Bound decoded image bytes.
+Validate TIFF/PNG predictor parameters against actual dimensions,
+channels and bit depth; restrict non-null DecodeParms to a single
+Flate or LZW stage. PNG allows exactly one additional tag byte per
+row before compaction, then requires exact sample length.
+Existing raw/filtered images and mixed painter remain compatible.
+JPEG deferred: PDF crate currently has only pinned flate2; no
+new dependency or unchecked codec added in this candidate.
+
+ACCEPTANCE: seven synthetic tests covering packed rows, RGB,
+16-bit scaling, PNG tags, packed TIFF, geometry and byte limits,
+and mixed raster access. Local build/fmt/clippy/tests NOT RUN.
+No merge/release.

@@ -514,7 +514,9 @@ pub(crate) fn read_mixed_page(
                     bindings = Some(image_bindings(&index, page.page).map_err(image_error)?);
                 }
                 let reference = image_reference(
-                    bindings.as_ref().ok_or_else(|| image_error(ImageXObjectError::MissingImage))?,
+                    bindings
+                        .as_ref()
+                        .ok_or_else(|| image_error(ImageXObjectError::MissingImage))?,
                     name,
                 )
                 .map_err(image_error)?;

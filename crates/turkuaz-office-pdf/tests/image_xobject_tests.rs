@@ -42,7 +42,10 @@ fn pdf_with_content(
     let objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>\nendobj\n".to_vec(),
         format!("<< /Type /Pages /Count 1 /Kids [3 0 R] {parent} >>\nendobj\n").into_bytes(),
-        format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 16 16] /Contents 7 0 R {page} >>\nendobj\n").into_bytes(),
+        format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 16 16] /Contents 7 0 R {page} >>\nendobj\n"
+        )
+        .into_bytes(),
         stream,
         b"<< /Im1 4 0 R >>\nendobj\n".to_vec(),
         b"<< /XObject 5 0 R >>\nendobj\n".to_vec(),
@@ -230,7 +233,7 @@ fn image_rejects_unsupported_subtype_color_and_depth() {
     for (entries, error) in [
         ("/Subtype /Form", ImageXObjectError::UnsupportedSubtype),
         (
-            "/Subtype /Image /Width 2 /Height 2 /BitsPerComponent 1 /ColorSpace /DeviceGray",
+            "/Subtype /Image /Width 2 /Height 2 /BitsPerComponent 3 /ColorSpace /DeviceGray",
             ImageXObjectError::UnsupportedBits,
         ),
         (
@@ -359,4 +362,121 @@ fn image_raster_rejects_invalid_do_operands_and_construction_objects() {
         let document = painted(content);
         assert!(rasterize_classic_mixed_page(&document, 0, 72.0, 1.0).is_err());
     }
+}
+
+fn deflate(samples: &[u8]) -> Vec<u8> {
+    let mut encoder = ZlibEncoder::new(Vec::new(), Compression::fast());
+    encoder.write_all(samples).unwrap();
+    encoder.finish().unwrap()
+}
+
+#[test]
+fn image_reads_packed_gray_rows_without_consuming_padding() {
+    for (bits, samples, values) in [
+        (1, vec![0b1011_1111, 0b0100_0000], [255, 0, 255, 0, 255, 0]),
+        (2, vec![0b0001_1011, 0b1110_0100], [0, 85, 170, 255, 170, 85]),
+        (4, vec![0x05, 0xaf, 0xf8, 0x1f], [0, 85, 170, 255, 136, 17]),
+    ] {
+        let document = image(
+            &format!("/Subtype /Image /Width 3 /Height 2 /BitsPerComponent {bits} /ColorSpace /DeviceGray"),
+            &samples,
+        );
+        let result = read_classic_image_xobject(&document, 0, b"Im1").unwrap();
+        assert_eq!(result.bits_per_component(), bits);
+        for y in 0..2 {
+            for x in 0..3 {
+                let value = values[usize::try_from(y * 3 + x).unwrap()];
+                assert_eq!(result.pixel(x, y), Some(rgb(value, value, value)));
+            }
+        }
+    }
+}
+
+#[test]
+fn image_reads_packed_rgb_and_big_endian_16_bit_samples() {
+    let document = image(
+        "/Subtype /Image /Width 2 /Height 1 /BitsPerComponent 2 /ColorSpace /DeviceRGB",
+        &[0b1100_0110, 0b1100_0000],
+    );
+    let result = read_classic_image_xobject(&document, 0, b"Im1").unwrap();
+    assert_eq!(result.pixel(0, 0), Some(rgb(255, 0, 85)));
+    assert_eq!(result.pixel(1, 0), Some(rgb(170, 255, 0)));
+    let document = image(
+        "/Subtype /Image /Width 1 /Height 1 /BitsPerComponent 16 /ColorSpace /DeviceRGB",
+        &[0xff, 0xff, 0x80, 0, 0, 0],
+    );
+    let result = read_classic_image_xobject(&document, 0, b"Im1").unwrap();
+    assert_eq!(result.pixel(0, 0), Some(rgb(255, 128, 0)));
+}
+
+#[test]
+fn image_decodes_png_predictor_with_exact_row_tag_overhead() {
+    let compressed = deflate(&[1, 10, 20, 2, 30, 40]);
+    let document = image(
+        &format!("{GRAY} /Filter /FlateDecode /DecodeParms << /Predictor 15 /Columns 2 >>"),
+        &compressed,
+    );
+    let result = read_classic_image_xobject(&document, 0, b"Im1").unwrap();
+    assert_eq!(result.samples(), &[10, 30, 40, 70]);
+    assert_eq!(result.pixel(1, 1), Some(rgb(70, 70, 70)));
+}
+
+#[test]
+fn image_decodes_packed_tiff_predictor() {
+    let compressed = deflate(&[0b0110_0100]);
+    let document = image(
+        "/Subtype /Image /Width 3 /Height 1 /BitsPerComponent 2 /ColorSpace /DeviceGray /Filter /FlateDecode /DecodeParms << /Predictor 2 /Columns 3 /BitsPerComponent 2 >>",
+        &compressed,
+    );
+    let result = read_classic_image_xobject(&document, 0, b"Im1").unwrap();
+    assert_eq!(result.pixel(0, 0), Some(rgb(85, 85, 85)));
+    assert_eq!(result.pixel(1, 0), Some(rgb(255, 255, 255)));
+    assert_eq!(result.pixel(2, 0), Some(rgb(0, 0, 0)));
+}
+
+#[test]
+fn image_rejects_mismatched_predictor_geometry_and_excess_rows() {
+    let compressed = deflate(&[0, 10, 20, 0, 30, 40, 0, 50, 60]);
+    let document = image(
+        &format!("{GRAY} /Filter /FlateDecode /DecodeParms << /Predictor 15 /Columns 1 >>"),
+        &compressed,
+    );
+    assert_eq!(
+        read_classic_image_xobject(&document, 0, b"Im1"),
+        Err(ImageXObjectError::UnsupportedParameters)
+    );
+    let document = image(
+        &format!("{GRAY} /Filter /FlateDecode /DecodeParms << /Predictor 15 /Columns 2 >>"),
+        &compressed,
+    );
+    assert_eq!(
+        read_classic_image_xobject(&document, 0, b"Im1"),
+        Err(ImageXObjectError::Filter(ContentFilterError::OutputLimit))
+    );
+}
+
+#[test]
+fn image_raster_uses_packed_samples_without_expansion() {
+    let document = pdf_with_content(
+        "",
+        RESOURCES,
+        "/Subtype /Image /Width 2 /Height 1 /BitsPerComponent 1 /ColorSpace /DeviceGray",
+        &[0b0100_0000],
+        b"q 8 0 0 8 0 0 cm /Im1 Do Q",
+    );
+    let page = rasterize_classic_mixed_page(&document, 0, 72.0, 1.0).unwrap();
+    assert_eq!(page.pixel(0, 15), Some(rgb(0, 0, 0)));
+    assert_eq!(page.pixel(4, 15), Some(rgb(255, 255, 255)));
+}
+
+#[test]
+fn image_rejects_oversized_16_bit_payload_before_decoding() {
+    let document = image(
+        "/Subtype /Image /Width 2048 /Height 2048 /BitsPerComponent 16 /ColorSpace /DeviceRGB",
+        b"",
+    );
+    assert_eq!(
+        read_classic_image_xobject(&document, 0, b"Im1"),
+        Err(ImageXObjectError::PixelLimit)
+    );
 }

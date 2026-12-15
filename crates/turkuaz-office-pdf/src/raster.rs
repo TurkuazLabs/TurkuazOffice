@@ -881,13 +881,24 @@ fn rasterize_text_profile(
         let page = read_mixed_page(envelope, page_index).map_err(|error| match error {
             MixedPageError::Text(error) => ClassicTextRasterError::Layout(error),
             MixedPageError::Vector(error) => ClassicTextRasterError::Vector(error),
-            MixedPageError::Image { stream, byte_offset, error } => ClassicTextRasterError::Image {
+            MixedPageError::Image {
+                stream,
+                byte_offset,
+                error,
+            } => ClassicTextRasterError::Image {
                 stream,
                 byte_offset,
                 error: ImagePaintError::Resource(error),
             },
         })?;
-        (page.layout, page.fonts, page.index, page.paths, page.images, page.order)
+        (
+            page.layout,
+            page.fonts,
+            page.index,
+            page.paths,
+            page.images,
+            page.order,
+        )
     } else {
         let (layout, fonts, index) = read_text_page_with_fonts(envelope, page_index)
             .map_err(ClassicTextRasterError::Layout)?;
@@ -963,9 +974,11 @@ fn rasterize_text_profile(
                 } else {
                     let image = read_indexed_image(&index, placement.reference, &mut budget)
                         .map_err(|error| wrap(ImagePaintError::Resource(error)))?;
-                    remaining = remaining.checked_sub(image.samples().len()).ok_or_else(|| {
-                        wrap(ImagePaintError::Raster(RasterError::AllocationLimit))
-                    })?;
+                    remaining = remaining
+                        .checked_sub(image.samples().len())
+                        .ok_or_else(|| {
+                            wrap(ImagePaintError::Raster(RasterError::AllocationLimit))
+                        })?;
                     image_cache.try_reserve(1).map_err(|_| {
                         wrap(ImagePaintError::Raster(RasterError::AllocationFailed))
                     })?;
@@ -1069,9 +1082,15 @@ fn render_image(
     let vh = sample_boundary(ch, page.height);
     let corners = [origin, right, bottom, opposite];
     let min_x = corners.iter().map(|p| p.x).fold(f64::INFINITY, f64::min);
-    let max_x = corners.iter().map(|p| p.x).fold(f64::NEG_INFINITY, f64::max);
+    let max_x = corners
+        .iter()
+        .map(|p| p.x)
+        .fold(f64::NEG_INFINITY, f64::max);
     let min_y = corners.iter().map(|p| p.y).fold(f64::INFINITY, f64::min);
-    let max_y = corners.iter().map(|p| p.y).fold(f64::NEG_INFINITY, f64::max);
+    let max_y = corners
+        .iter()
+        .map(|p| p.y)
+        .fold(f64::NEG_INFINITY, f64::max);
     // Include centers on either bounding-box boundary; the inverse
     // half-open test decides which edge belongs to the image.
     let first_x = sample_boundary(min_x, vw);

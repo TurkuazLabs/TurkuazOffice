@@ -2,7 +2,7 @@
 // Amac: Gorsel XObject kaynaklarini sinirli ve salt okunur cozer
 // Modul - FileType: Service - Rust
 // Version: 0.1.0
-// Aciklama: Exact resource names, bounded opaque 8-bit image samples
+// Aciklama: Bounded packed opaque image samples and row predictors
 // Bagimli Oldugu Katman: Service -> Model -> Config
 
 use std::borrow::Cow;
@@ -54,14 +54,17 @@ impl ImageColorSpace {
     }
 }
 
-/// Opaque, top-to-bottom, left-to-right 8-bit source samples.
-/// Raw streams borrow the envelope; filtered streams own their bytes.
+/// Opaque, top-to-bottom, left-to-right packed source samples.
+/// Each row begins on a byte boundary. Sub-byte samples are MSB-first;
+/// 16-bit samples are big-endian. Raw streams borrow the envelope.
 #[derive(Debug, PartialEq, Eq)]
 pub struct ClassicImage<'a> {
     pub reference: PdfObjectReference,
     width: u32,
     height: u32,
     color_space: ImageColorSpace,
+    bits: u8,
+    row_bytes: usize,
     samples: Cow<'a, [u8]>,
 }
 
@@ -77,6 +80,11 @@ impl ClassicImage<'_> {
     }
 
     #[must_use]
+    pub fn bits_per_component(&self) -> u8 {
+        self.bits
+    }
+
+    #[must_use]
     pub fn samples(&self) -> &[u8] {
         &self.samples
     }
@@ -86,19 +94,35 @@ impl ClassicImage<'_> {
         if x >= self.width || y >= self.height {
             return None;
         }
-        let offset = usize::try_from(u64::from(y) * u64::from(self.width) + u64::from(x))
-            .ok()?
-            .checked_mul(self.color_space.channels())?;
-        let red = *self.samples.get(offset)?;
+        let row_start = usize::try_from(y).ok()?.checked_mul(self.row_bytes)?;
+        let row = self.samples.get(row_start..row_start + self.row_bytes)?;
+        let first = usize::try_from(x).ok()?.checked_mul(self.color_space.channels())?;
+        let red = sample_to_rgb8(row, first, self.bits)?;
         let (green, blue) = match self.color_space {
             ImageColorSpace::DeviceGray => (red, red),
             ImageColorSpace::DeviceRgb => (
-                *self.samples.get(offset + 1)?,
-                *self.samples.get(offset + 2)?,
+                sample_to_rgb8(row, first + 1, self.bits)?,
+                sample_to_rgb8(row, first + 2, self.bits)?,
             ),
         };
         Some(PdfRgb8 { red, green, blue })
     }
+}
+
+// Read only within the validated row, never through padding into its
+// successor. Scale the full sample range with integer round-to-nearest.
+fn sample_to_rgb8(row: &[u8], index: usize, bits: u8) -> Option<u8> {
+    let bits = usize::from(bits);
+    let position = index.checked_mul(bits)?;
+    let offset = position / 8;
+    let value = if bits == 16 {
+        u32::from(u16::from_be_bytes([*row.get(offset)?, *row.get(offset + 1)?]))
+    } else {
+        let shift = 8 - bits - position % 8;
+        (u32::from(*row.get(offset)?) >> shift) & ((1u32 << bits) - 1)
+    };
+    let maximum = (1u32 << bits) - 1;
+    u8::try_from((value * 255 + maximum / 2) / maximum).ok()
 }
 
 fn dimension(dictionary: &PdfDictionary, key: &[u8]) -> Result<u32, ImageXObjectError> {
@@ -152,7 +176,7 @@ pub(crate) fn image_reference(
 // @dev-id TO-PDF-IMAGE-002
 // @purpose Decode a selected image with strict sample geometry.
 // @reason Never allocate using unchecked dimensions or ignore image effects.
-// @contract Only opaque 8-bit Gray/RGB with default decode and no interpolation.
+// @contract Opaque Gray/RGB, supported sample depths and exact predictor geometry.
 pub(crate) fn read_indexed_image<'a>(
     index: &DictionaryIndex<'a>,
     reference: PdfObjectReference,
@@ -200,28 +224,31 @@ pub(crate) fn read_indexed_image<'a>(
             return Err(ImageXObjectError::UnsupportedImageFeature);
         }
     }
-    if !matches!(
-        dictionary.get(b"BitsPerComponent".as_slice()),
-        Some(PdfValue::Integer(8))
-    ) {
-        return Err(ImageXObjectError::UnsupportedBits);
-    }
+    let bits = match dictionary.get(b"BitsPerComponent".as_slice()) {
+        Some(PdfValue::Integer(value @ (1 | 2 | 4 | 8 | 16))) => {
+            u8::try_from(*value).map_err(|_| ImageXObjectError::UnsupportedBits)?
+        }
+        _ => return Err(ImageXObjectError::UnsupportedBits),
+    };
     let color_space = match dictionary.get(b"ColorSpace".as_slice()) {
         Some(PdfValue::Name(name)) if name == b"DeviceGray" => ImageColorSpace::DeviceGray,
         Some(PdfValue::Name(name)) if name == b"DeviceRGB" => ImageColorSpace::DeviceRgb,
         _ => return Err(ImageXObjectError::UnsupportedColorSpace),
     };
-    if dictionary
-        .get(b"DecodeParms".as_slice())
-        .is_some_and(|value| *value != PdfValue::Null)
-    {
-        return Err(ImageXObjectError::UnsupportedParameters);
-    }
-    let expected = usize::try_from(pixels)
-        .ok()
-        .and_then(|count| count.checked_mul(color_space.channels()))
+    let columns = usize::try_from(width).map_err(|_| ImageXObjectError::PixelLimit)?;
+    let rows = usize::try_from(height).map_err(|_| ImageXObjectError::PixelLimit)?;
+    let channels = color_space.channels();
+    let row_bytes = columns
+        .checked_mul(channels)
+        .and_then(|count| count.checked_mul(usize::from(bits)))
+        .map(|count| count.div_ceil(8))
         .ok_or(ImageXObjectError::PixelLimit)?;
-    let samples = decode_stream_bytes(dictionary, stream.bytes, budget, expected)
+    let expected = row_bytes.checked_mul(rows).ok_or(ImageXObjectError::PixelLimit)?;
+    if expected > crate::config::MAX_DECODED_CONTENT_BYTES {
+        return Err(ImageXObjectError::PixelLimit);
+    }
+    let limit = image_decode_limit(dictionary, columns, rows, channels, bits, expected)?;
+    let samples = decode_stream_bytes(dictionary, stream.bytes, budget, limit)
         .map_err(ImageXObjectError::Filter)?;
     if samples.len() != expected {
         return Err(ImageXObjectError::SampleLength);
@@ -231,14 +258,63 @@ pub(crate) fn read_indexed_image<'a>(
         width,
         height,
         color_space,
+        bits,
+        row_bytes,
         samples,
     })
 }
 
+// @dev-id TO-PDF-IMAGE-003
+// Validate predictor parameters against the image rather than accepting
+// a differently shaped stream with the same final byte count. Restrict
+// non-null parameters to a single Flate or LZW stage. PNG row tags
+// require one extra byte per row before the predictor compacts in place.
+fn image_decode_limit(
+    dictionary: &PdfDictionary,
+    columns: usize,
+    rows: usize,
+    channels: usize,
+    bits: u8,
+    expected: usize,
+) -> Result<usize, ImageXObjectError> {
+    let parameters = match dictionary.get(b"DecodeParms".as_slice()) {
+        None | Some(PdfValue::Null) => return Ok(expected),
+        Some(PdfValue::Dictionary(parameters)) => parameters,
+        _ => return Err(ImageXObjectError::UnsupportedParameters),
+    };
+    if !matches!(dictionary.get(b"Filter".as_slice()), Some(PdfValue::Name(name)) if name == b"FlateDecode" || name == b"LZWDecode")
+    {
+        return Err(ImageXObjectError::UnsupportedParameters);
+    }
+    let integer = |key: &[u8], default| match parameters.get(key) {
+        None => Ok(default),
+        Some(PdfValue::Integer(value)) => {
+            usize::try_from(*value).map_err(|_| ImageXObjectError::UnsupportedParameters)
+        }
+        _ => Err(ImageXObjectError::UnsupportedParameters),
+    };
+    let predictor = integer(b"Predictor", 1)?;
+    if predictor == 1 {
+        return Ok(expected);
+    }
+    if integer(b"Columns", 1)? != columns
+        || integer(b"Colors", 1)? != channels
+        || integer(b"BitsPerComponent", 8)? != usize::from(bits)
+    {
+        return Err(ImageXObjectError::UnsupportedParameters);
+    }
+    match predictor {
+        2 => Ok(expected),
+        10..=15 => expected.checked_add(rows).ok_or(ImageXObjectError::PixelLimit),
+        _ => Err(ImageXObjectError::UnsupportedParameters),
+    }
+}
+
 /// Read one named image from the nearest classic page Resources.
-/// Supports opaque 8-bit DeviceGray/DeviceRGB with default Decode, raw
-/// samples and existing lossless filters without non-null DecodeParms.
-/// No JPEG, predictors, masks, interpolation, Form XObjects or painting.
+/// Supports opaque 1/2/4/8/16-bit DeviceGray/DeviceRGB with default Decode,
+/// raw samples and bounded lossless filters. A single Flate or LZW stage
+/// can use matching TIFF/PNG predictor parameters.
+/// No JPEG, masks, interpolation, Form XObjects or painting.
 ///
 /// # Errors
 /// Rejects invalid page/resource references, unsupported image features,
