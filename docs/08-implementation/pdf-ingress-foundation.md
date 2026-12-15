@@ -1015,3 +1015,25 @@ Unicode (7) and CMap (8) tests PASS; Rust quality Format failed,
 38 exact hunks applied in parent. Activated ToUnicode integration
 98edd35 after verified prior runtime checks. New candidate exact
 SHA compile/fmt/clippy/tests NOT RUN. No merge/release.
+
+## P-PDF.30F.2 - TrueType geometry metadata and glyph locations
+
+GOAL: compose the existing sfnt directory with required head, maxp,
+loca and glyf tables. Validate the fixed head/maxp versions and lengths,
+head magic, units per em, ordered signed bounds, glyph data format,
+nonzero glyph count and exact location entry count. Support short
+(doubled offsets) and long byte offsets; require ordered in-bounds
+locations and zero initial offset in this strict profile. Empty glyphs
+are allowed; trailing unused glyf bytes never become glyph data.
+Expose exact borrowed glyph slices and inert declared maxp limits.
+No glyph header/outline parsing or hint execution yet. Per-table
+checksums remain an explicit separate check. No new dependencies.
+
+REFERENCES: OpenType head, maxp and loca specifications:
+https://learn.microsoft.com/en-us/typography/opentype/spec/head
+https://learn.microsoft.com/en-us/typography/opentype/spec/maxp
+https://learn.microsoft.com/en-us/typography/opentype/spec/loca
+
+ACCEPTANCE: eight synthetic integration tests. Prior active 98edd35
+workspace-ci 49472837746 Rust checks pending at review. Directory
+and face candidate compile/fmt/clippy/tests NOT RUN. No merge/release.

@@ -32,6 +32,7 @@ mod stroke;
 mod text_layout;
 mod trailer;
 mod truetype;
+mod truetype_face;
 mod vector_path;
 mod viewport;
 mod xref;
@@ -94,6 +95,7 @@ pub use text_layout::{
 };
 pub use trailer::{ClassicTrailerError, read_classic_trailer};
 pub use truetype::{TrueTypeDirectory, TrueTypeError, TrueTypeTable, parse_truetype_directory};
+pub use truetype_face::{TrueTypeBounds, TrueTypeFace, TrueTypeFaceError, TrueTypeHead, TrueTypeLocationFormat, TrueTypeMaxProfile, read_truetype_face};
 pub use vector_path::{ClassicVectorError, VectorPathError, read_classic_vector_page};
 pub use viewport::{ClassicViewportError, PdfViewport, ViewportError, read_classic_page_viewport};
 pub use xref::{ClassicXrefError, read_classic_xref};
