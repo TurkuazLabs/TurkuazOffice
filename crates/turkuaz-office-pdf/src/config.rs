@@ -111,3 +111,8 @@ pub const MAX_PAGE_FONT_RESOURCES: usize = 64;
 pub(crate) const MAX_GLYPH_NAME_BYTES: usize = 127;
 /// Maximum Difference entries: one reset and one name for each byte code.
 pub(crate) const MAX_FONT_DIFFERENCE_ITEMS: usize = 512;
+
+/// Simple font width units per text-space unit.
+pub(crate) const SIMPLE_FONT_WIDTH_SCALE: f64 = 1000.0;
+/// Strict number of character slots in a simple font.
+pub(crate) const SIMPLE_FONT_CODE_COUNT: usize = 256;

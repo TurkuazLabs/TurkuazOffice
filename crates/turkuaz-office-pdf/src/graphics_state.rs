@@ -42,7 +42,7 @@ pub(crate) fn checked(value: f64) -> Result<f64, GraphicsStateError> {
     }
 }
 
-fn number(value: &PdfValue) -> Result<f64, GraphicsStateError> {
+pub(crate) fn number(value: &PdfValue) -> Result<f64, GraphicsStateError> {
     let value = match value {
         PdfValue::Integer(value) => {
             // All accepted integers fit i32 and convert exactly to f64.

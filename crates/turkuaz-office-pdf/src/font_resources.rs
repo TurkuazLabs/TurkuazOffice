@@ -129,11 +129,19 @@ pub fn read_classic_page_fonts(
     page_index: usize,
 ) -> Result<ClassicPageFonts, FontResourceError> {
     let (tree, index) = read_tree_indexed(envelope).map_err(FontResourceError::Tree)?;
+    read_fonts_indexed(&tree, &index, page_index)
+}
+
+pub(crate) fn read_fonts_indexed(
+    tree: &crate::model::ClassicPageTree,
+    index: &DictionaryIndex<'_>,
+    page_index: usize,
+) -> Result<ClassicPageFonts, FontResourceError> {
     let page = *tree
         .pages
         .get(page_index)
         .ok_or(FontResourceError::PageOutOfRange)?;
-    let Some((owner, mut resources)) = nearest_resources(&index, page)? else {
+    let Some((owner, mut resources)) = nearest_resources(index, page)? else {
         return Ok(ClassicPageFonts {
             page,
             resource_owner: None,
@@ -143,13 +151,13 @@ pub fn read_classic_page_fonts(
     let fonts = match resources.remove(b"Font".as_slice()) {
         None | Some(PdfValue::Null) => Vec::new(),
         Some(value) => {
-            let bindings = dictionary(&index, value, FontResourceError::InvalidFontMap)?;
+            let bindings = dictionary(index, value, FontResourceError::InvalidFontMap)?;
             if bindings.len() > MAX_PAGE_FONT_RESOURCES {
                 return Err(FontResourceError::FontLimit);
             }
             bindings
                 .into_iter()
-                .map(|(name, value)| font(&index, name, value))
+                .map(|(name, value)| font(index, name, value))
                 .collect::<Result<Vec<_>, _>>()?
         }
     };

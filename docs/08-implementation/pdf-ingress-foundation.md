@@ -867,3 +867,22 @@ Format; applied four exact rustfmt hunks from job 152285378928.
 Simplified equivalent nested optional dictionary checks in the font
 resource and encoding modules. Clippy and exact candidate tests
 remain unverified. No merge/release.
+
+## P-PDF.30C - Simple font metrics and horizontal advance
+
+GOAL: interpret explicit FirstChar/LastChar/Widths for Type1 and
+TrueType simple fonts. Bound byte codes to 256 slots, require exact
+array length, retain fractional and explicit zero widths, reject
+invalid/negative metrics. Use FontDescriptor MissingWidth (default
+zero). Resolve a single-hop indirect descriptor only in the same
+validated page resource context; reuse the existing indexed font
+reader. Calculate bounded text-space advance from width, font size,
+character spacing, byte-32 word spacing and percentage scaling.
+No guessed built-in metrics, indirect Widths arrays, composite
+fonts or glyph rendering yet. No new external dependencies.
+
+ACCEPTANCE: eight synthetic integration tests. Prior exact SHA
+eb5bbf2 Ubuntu six font resource tests PASS, Windows pending at
+initial review; prior four format hunks already applied to parent.
+New metrics and encoding candidate compile/fmt/clippy/tests NOT RUN.
+Consolidated manual acceptance remains deferred. No merge/release.

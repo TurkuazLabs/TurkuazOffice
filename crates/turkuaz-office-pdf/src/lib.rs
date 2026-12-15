@@ -14,6 +14,7 @@ mod content_stream;
 mod dash;
 mod direct_value;
 mod font_encoding;
+mod font_metrics;
 mod font_resources;
 mod graphics_state;
 mod lzw;
@@ -54,6 +55,9 @@ pub use content_instruction::{
 pub use content_stream::{ClassicContentError, read_classic_page_contents};
 pub use direct_value::DirectValueError;
 pub use font_encoding::{FontEncodingError, SimpleFontEncoding, read_simple_font_encoding};
+pub use font_metrics::{
+    FontMetricsError, SimpleFontMetrics, read_classic_page_font_metrics, read_simple_font_metrics,
+};
 pub use font_resources::{
     ClassicFontResource, ClassicPageFonts, FontResourceError, read_classic_page_fonts,
 };
