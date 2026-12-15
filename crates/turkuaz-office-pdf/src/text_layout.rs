@@ -9,7 +9,9 @@ use crate::catalog::DictionaryIndex;
 use crate::config::{MAX_PAGE_TEXT_GLYPHS, SIMPLE_FONT_WIDTH_SCALE};
 use crate::content_instruction::{ClassicInstructionError, read_classic_page_instructions};
 use crate::font_metrics::{FontMetricsError, SimpleFontMetrics, metrics};
-use crate::font_resources::{ClassicFontResource, FontResourceError, read_fonts_indexed};
+use crate::font_resources::{
+    ClassicFontResource, ClassicPageFonts, FontResourceError, read_fonts_indexed,
+};
 use crate::graphics_state::{GraphicsStateError, StateMachine, checked, concatenate, number, numbers};
 use crate::model::{
     ClassicContentInstruction, PdfAffineMatrix, PdfDeviceColor, PdfEnvelope, PdfObjectReference,
@@ -364,6 +366,13 @@ pub fn read_classic_text_page(
     envelope: &PdfEnvelope,
     page_index: usize,
 ) -> Result<ClassicTextPage, ClassicTextError> {
+    read_text_page_with_fonts(envelope, page_index).map(|(page, _)| page)
+}
+
+pub(crate) fn read_text_page_with_fonts(
+    envelope: &PdfEnvelope,
+    page_index: usize,
+) -> Result<(ClassicTextPage, ClassicPageFonts), ClassicTextError> {
     let page = read_classic_page_instructions(envelope, page_index)
         .map_err(ClassicTextError::Instruction)?;
     let (tree, index) = read_tree_indexed(envelope)
@@ -385,9 +394,10 @@ pub fn read_classic_text_page(
         return Err(ClassicTextError::UnbalancedStack);
     }
     let glyphs = machine.glyphs;
-    Ok(ClassicTextPage {
+    let page = ClassicTextPage {
         page: page.page,
-        font_names: fonts.fonts.into_iter().map(|font| font.name).collect(),
+        font_names: fonts.fonts.iter().map(|font| font.name.clone()).collect(),
         glyphs,
-    })
+    };
+    Ok((page, fonts))
 }

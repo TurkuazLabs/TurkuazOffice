@@ -1393,3 +1393,33 @@ fn text_layout_enforces_aggregate_glyph_and_numeric_limits() {
     let pdf = text_fixture(&[b"BT /F1 1000000000 Tf 1000000000 Tz (A) Tj ET"]);
     assert!(matches!(read_classic_text_page(&pdf, 0), Err(ClassicTextError::State { error: TextLayoutError::Graphics(GraphicsStateError::NumericLimit), .. })));
 }
+
+#[test]
+fn unicode_page_extracts_turkish_and_keeps_glyph_byte_ranges() {
+    use turkuaz_office_pdf::read_classic_unicode_page;
+
+    let pdf = fixture_with_geometry(
+        &[b"BT /F1 12 Tf <41424344454647> Tj ET"],
+        "/Resources << /Font << /F1 << /Subtype /Type1 /FirstChar 65 /LastChar 71 /Widths [500 500 500 500 500 500 500] /Encoding << /BaseEncoding /WinAnsiEncoding /Differences [65 /Gbreve /gbreve /Idotaccent /dotlessi /Scedilla /scedilla /f_i] >> >> >> >>",
+    );
+    let page = read_classic_unicode_page(&pdf, 0).unwrap();
+    assert_eq!(page.text, "ĞğİıŞşfi");
+    assert_eq!(page.layout.glyphs.len(), 7);
+    assert_eq!(page.utf8_ranges, [0..2, 2..4, 4..6, 6..8, 8..10, 10..12, 12..14]);
+    assert_eq!(&page.text[page.utf8_ranges[6].clone()], "fi");
+    assert_eq!(page.layout.glyphs[6].matrix.0[4], 36.0);
+}
+
+#[test]
+fn unicode_page_rejects_unmapped_code_instead_of_guessing() {
+    use turkuaz_office_pdf::{UnicodePageError, read_classic_unicode_page};
+
+    let pdf = fixture_with_geometry(
+        &[b"BT /F1 10 Tf <4100> Tj ET"],
+        "/Resources << /Font << /F1 << /Subtype /Type1 /FirstChar 65 /LastChar 65 /Widths [500] /Encoding /WinAnsiEncoding >> >> >>",
+    );
+    assert_eq!(
+        read_classic_unicode_page(&pdf, 0),
+        Err(UnicodePageError::UnmappedCode { glyph_index: 1, code: 0 })
+    );
+}

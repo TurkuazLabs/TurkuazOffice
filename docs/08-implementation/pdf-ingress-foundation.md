@@ -923,3 +923,23 @@ NOT RUN. Manual acceptance deferred. No merge/release.
 
 P-PDF.30D candidate rebased on MacRoman regression correction
 445c240. Keep inactive until corrected baseline CI is confirmed.
+
+## P-PDF.30E - Bounded glyph-name Unicode fallback
+
+GOAL: map explicit simple-font glyph names to Unicode using the
+WinAnsi/MacRoman name subset and Turkish extensions, conventional
+suffix/underscore handling, uniXXXX and uXXXXX scalars. Preserve
+ligatures as their mapped values, reject invalid scalars and never
+guess unknown codes. Cache each used font map once; reuse text
+layout and resolved font resources without repeating traversal.
+Produce source-order UTF-8 text with one byte range per positioned
+glyph. Bound output to 4 MiB and retain the 100k glyph limit.
+An explicit ToUnicode map is rejected until its parser is implemented;
+no silent fallback, no inferred reading order or whitespace.
+No new dependencies; named values checked against local fontTools
+AGL reference values during development (no runtime dependency).
+
+ACCEPTANCE: five font Unicode tests and two page-level extraction
+tests. Prior exact SHA 445c240 workspace-ci 49470848974 pending
+during development. Candidate exact SHA compile/fmt/clippy/tests
+NOT RUN. No actual glyph rendering or release.

@@ -119,3 +119,6 @@ pub(crate) const SIMPLE_FONT_CODE_COUNT: usize = 256;
 
 /// Maximum positioned glyph records per selected page.
 pub(crate) const MAX_PAGE_TEXT_GLYPHS: usize = 100_000;
+
+/// Maximum UTF-8 text output per selected page, independent of glyph count.
+pub(crate) const MAX_PAGE_UNICODE_BYTES: usize = 4 * 1024 * 1024;
