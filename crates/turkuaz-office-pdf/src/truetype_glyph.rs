@@ -288,6 +288,8 @@ pub fn read_truetype_simple_glyph(
     face: &TrueTypeFace<'_>,
     glyph_id: u16,
 ) -> Result<TrueTypeSimpleGlyph, TrueTypeGlyphError> {
-    let bytes = face.glyph_data(glyph_id).map_err(TrueTypeGlyphError::Face)?;
+    let bytes = face
+        .glyph_data(glyph_id)
+        .map_err(TrueTypeGlyphError::Face)?;
     parse_truetype_simple_glyph(bytes)
 }

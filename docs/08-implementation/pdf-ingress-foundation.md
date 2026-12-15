@@ -1141,3 +1141,8 @@ fractional midpoints, degenerate and empty contours. Previous active
 16 cmap/metrics tests PASS per OS; Format failed, 21 hunks applied
 in 85c20de. Activated simple-glyph candidate 85c20de. New outline
 candidate compile/fmt/clippy/tests NOT RUN. No merge/release.
+
+P-PDF.30F.5B review: active 85c20de workspace-ci 49476855944
+Windows/Ubuntu simple glyph tests 9/9 PASS per OS. Format failed;
+applied 13 rustfmt hunks from job 152310444169. Clippy not run.
+New outline candidate tests NOT RUN. No merge/release.
