@@ -652,8 +652,14 @@ fn page_fonts_reject_invalid_resource_and_font_shapes() {
         ("42", FontResourceError::InvalidResources),
         ("<< /Font [] >>", FontResourceError::InvalidFontMap),
         ("<< /Font << /F 42 >> >>", FontResourceError::InvalidFont),
-        ("<< /Font << /F << /Subtype 4 >> >> >>", FontResourceError::InvalidFont),
-        ("<< /Font << /F << /Type /Page /Subtype /Type1 >> >> >>", FontResourceError::InvalidFont),
+        (
+            "<< /Font << /F << /Subtype 4 >> >> >>",
+            FontResourceError::InvalidFont,
+        ),
+        (
+            "<< /Font << /F << /Type /Page /Subtype /Type1 >> >> >>",
+            FontResourceError::InvalidFont,
+        ),
     ] {
         let page = format!("<< /Type /Page /Parent 2 0 R /Resources {resources} >>\nendobj\n");
         let pdf = envelope(&[CATALOG, PAGES, &page], "");
@@ -670,11 +676,17 @@ fn page_fonts_reject_wrong_generation_and_out_of_range_page() {
     let pdf = envelope(&[CATALOG, PAGES, page, font], "");
     assert_eq!(
         read_classic_page_fonts(&pdf, 0),
-        Err(FontResourceError::Object(ClassicCatalogError::InvalidReference(
-            PdfObjectReference { object_number: 4, generation: 1 }
-        )))
+        Err(FontResourceError::Object(
+            ClassicCatalogError::InvalidReference(PdfObjectReference {
+                object_number: 4,
+                generation: 1
+            })
+        ))
     );
-    assert_eq!(read_classic_page_fonts(&pdf, 1), Err(FontResourceError::PageOutOfRange));
+    assert_eq!(
+        read_classic_page_fonts(&pdf, 1),
+        Err(FontResourceError::PageOutOfRange)
+    );
 }
 
 #[test]
@@ -686,7 +698,11 @@ fn page_fonts_enforce_binding_limit_before_resolving_references() {
     for number in 0..=MAX_PAGE_FONT_RESOURCES {
         write!(entries, "/F{number} 99 0 R ").unwrap();
     }
-    let page = format!("<< /Type /Page /Parent 2 0 R /Resources << /Font << {entries} >> >> >>\nendobj\n");
+    let page =
+        format!("<< /Type /Page /Parent 2 0 R /Resources << /Font << {entries} >> >> >>\nendobj\n");
     let pdf = envelope(&[CATALOG, PAGES, &page], "");
-    assert_eq!(read_classic_page_fonts(&pdf, 0), Err(FontResourceError::FontLimit));
+    assert_eq!(
+        read_classic_page_fonts(&pdf, 0),
+        Err(FontResourceError::FontLimit)
+    );
 }

@@ -65,13 +65,13 @@ fn nearest_resources(
         let mut current = index
             .dictionary_at(node)
             .map_err(FontResourceError::Object)?;
-        if let Some(value) = current.remove(b"Resources".as_slice()) {
-            if value != PdfValue::Null {
-                return Ok(Some((
-                    node,
-                    dictionary(index, value, FontResourceError::InvalidResources)?,
-                )));
-            }
+        if let Some(value) = current.remove(b"Resources".as_slice())
+            && value != PdfValue::Null
+        {
+            return Ok(Some((
+                node,
+                dictionary(index, value, FontResourceError::InvalidResources)?,
+            )));
         }
         match current.get(b"Parent".as_slice()) {
             Some(PdfValue::Reference(parent)) => node = *parent,
@@ -92,10 +92,11 @@ fn font(
         _ => None,
     };
     let dictionary = dictionary(index, value, FontResourceError::InvalidFont)?;
-    if let Some(value) = dictionary.get(b"Type".as_slice()) {
-        if !matches!(value, PdfValue::Name(name) if name == b"Font") {
-            return Err(FontResourceError::InvalidFont);
-        }
+    if dictionary
+        .get(b"Type".as_slice())
+        .is_some_and(|value| !matches!(value, PdfValue::Name(name) if name == b"Font"))
+    {
+        return Err(FontResourceError::InvalidFont);
     }
     let Some(PdfValue::Name(subtype)) = dictionary.get(b"Subtype".as_slice()) else {
         return Err(FontResourceError::InvalidFont);

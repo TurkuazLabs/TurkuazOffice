@@ -162,10 +162,11 @@ pub fn read_simple_font_encoding(
         None | Some(PdfValue::Null) => Err(FontEncodingError::MissingEncoding),
         Some(PdfValue::Name(name)) => SimpleFontEncoding::predefined(name),
         Some(PdfValue::Dictionary(dictionary)) => {
-            if let Some(kind) = dictionary.get(b"Type".as_slice()) {
-                if !matches!(kind, PdfValue::Name(name) if name == b"Encoding") {
-                    return Err(FontEncodingError::InvalidEncoding);
-                }
+            if dictionary
+                .get(b"Type".as_slice())
+                .is_some_and(|kind| !matches!(kind, PdfValue::Name(name) if name == b"Encoding"))
+            {
+                return Err(FontEncodingError::InvalidEncoding);
             }
             let Some(PdfValue::Name(base)) = dictionary.get(b"BaseEncoding".as_slice()) else {
                 return Err(FontEncodingError::InvalidEncoding);

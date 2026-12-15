@@ -861,3 +861,9 @@ gbreve, dotlessi and scedilla; actual glyph/Unicode support follows.
 Prior active eb5bbf2 CI 49469307927 pending during development.
 Candidate compile/fmt/clippy/tests NOT RUN. Consolidated desktop
 acceptance remains deferred per owner request. No merge/release.
+
+P-PDF.30B review: prior exact SHA eb5bbf2 Rust quality failed
+Format; applied four exact rustfmt hunks from job 152285378928.
+Simplified equivalent nested optional dictionary checks in the font
+resource and encoding modules. Clippy and exact candidate tests
+remain unverified. No merge/release.
