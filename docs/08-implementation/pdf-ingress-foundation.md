@@ -1091,3 +1091,25 @@ Active 64f2edb workspace-ci 49475122031 Ubuntu directory/face tests
 16 PASS, Windows pending at initial review. Rust quality Format
 failed; 26 hunks fixed in parent. New cmap and metrics candidate
 compile/fmt/clippy/tests NOT RUN. No merge/release.
+
+## P-PDF.30F.5A - TrueType simple glyph records
+
+GOAL: decode bounded simple glyf records from the exact loca slice.
+Read ordered inclusive contour endpoints, expand packed flags and
+decode signed short/long coordinate deltas into on/off-curve design
+points. Preserve overlap metadata and instruction length; skip all
+hint bytecode without executing it. Support empty glyphs and zero
+contour records. Enforce independent limits (256 KiB record,
+16384 points, 4096 contours, 32768 instruction bytes), checked
+coordinate sums, bounding-box containment and at most three zero
+padding bytes. No allocations from untrusted maxp maxima.
+Composite outlines, implicit quadratic midpoint expansion,
+hinting, variation and actual painting remain separate steps.
+Reference: https://learn.microsoft.com/en-us/typography/opentype/spec/glyf
+No new dependencies.
+
+ACCEPTANCE: nine synthetic tests including exact face-level slicing,
+malformed/truncated flags and deltas, budget and padding checks.
+Prior 94849da workspace-ci 49475893090 Rust checks pending at review.
+New simple-glyph candidate build/fmt/clippy/tests NOT RUN.
+Manual acceptance remains consolidated. No merge/release.

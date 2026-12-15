@@ -34,6 +34,7 @@ mod trailer;
 mod truetype;
 mod truetype_cmap;
 mod truetype_face;
+mod truetype_glyph;
 mod truetype_metrics;
 mod vector_path;
 mod viewport;
@@ -104,6 +105,10 @@ pub use truetype_cmap::{
 pub use truetype_face::{
     TrueTypeBounds, TrueTypeFace, TrueTypeFaceError, TrueTypeHead, TrueTypeLocationFormat,
     TrueTypeMaxProfile, read_truetype_face,
+};
+pub use truetype_glyph::{
+    TrueTypeGlyphError, TrueTypeGlyphPoint, TrueTypeSimpleGlyph, parse_truetype_simple_glyph,
+    read_truetype_simple_glyph,
 };
 pub use truetype_metrics::{
     TrueTypeHorizontalHeader, TrueTypeHorizontalMetric, TrueTypeHorizontalMetrics,
