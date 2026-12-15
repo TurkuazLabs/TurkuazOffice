@@ -943,3 +943,10 @@ ACCEPTANCE: five font Unicode tests and two page-level extraction
 tests. Prior exact SHA 445c240 workspace-ci 49470848974 pending
 during development. Candidate exact SHA compile/fmt/clippy/tests
 NOT RUN. No actual glyph rendering or release.
+
+P-PDF.30E static review: all 231 distinct names used by the two
+predefined encoding tables and Turkish extensions have a Unicode
+mapping; 95 ASCII and 96 Latin-1 table slots verified. Corrected
+unknown-glyph negative fixture to avoid the reserved u prefix.
+This is static coverage, not a Rust test result. Baseline Rust
+quality PASS; Windows/Ubuntu runtime tests pending.

@@ -53,7 +53,7 @@ fn unicode_rejects_invalid_names_surrogates_and_out_of_range_scalars() {
     for name in ["", ".notdef", "A__B", "uni123", "uni00ff", "u110000", "uniD800", "uniD83DDE00"] {
         assert!(glyph_name_to_unicode(name.as_bytes()).is_err(), "{name}");
     }
-    assert_eq!(glyph_name_to_unicode(b"unknown"), Err(GlyphUnicodeError::UnknownGlyph));
+    assert_eq!(glyph_name_to_unicode(b"customglyph"), Err(GlyphUnicodeError::UnknownGlyph));
     assert_eq!(glyph_name_to_unicode(&[0xff]), Err(GlyphUnicodeError::InvalidName));
     assert_eq!(glyph_name_to_unicode(&[b'A'; 128]), Err(GlyphUnicodeError::NameLimit));
 }
