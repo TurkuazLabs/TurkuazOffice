@@ -193,8 +193,8 @@ pub fn read_classic_page_font_metrics(
 ) -> Result<SimpleFontMetrics, FontMetricsError> {
     let (tree, index) = read_tree_indexed(envelope)
         .map_err(|error| FontMetricsError::Resources(FontResourceError::Tree(error)))?;
-    let page = read_fonts_indexed(&tree, &index, page_index)
-        .map_err(FontMetricsError::Resources)?;
+    let page =
+        read_fonts_indexed(&tree, &index, page_index).map_err(FontMetricsError::Resources)?;
     let font = page
         .fonts
         .iter()

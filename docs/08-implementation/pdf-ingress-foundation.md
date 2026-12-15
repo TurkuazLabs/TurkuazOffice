@@ -886,3 +886,7 @@ eb5bbf2 Ubuntu six font resource tests PASS, Windows pending at
 initial review; prior four format hunks already applied to parent.
 New metrics and encoding candidate compile/fmt/clippy/tests NOT RUN.
 Consolidated manual acceptance remains deferred. No merge/release.
+
+P-PDF.30C review: exact SHA cb9a8f4 Rust quality failed Format;
+applied 18 exact rustfmt hunks from job 152287910379. Rust tests
+pending at review; no Clippy PASS claim. No merge/release.

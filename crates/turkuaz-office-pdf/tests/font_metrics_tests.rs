@@ -29,20 +29,21 @@ fn font(first: i64, last: i64, widths: Vec<PdfValue>) -> ClassicFontResource {
 fn descriptor(font: &mut ClassicFontResource, width: PdfValue) {
     font.dictionary.insert(
         b"FontDescriptor".to_vec(),
-        PdfValue::Dictionary(PdfDictionary::from([(
-            b"MissingWidth".to_vec(),
-            width,
-        )])),
+        PdfValue::Dictionary(PdfDictionary::from([(b"MissingWidth".to_vec(), width)])),
     );
 }
 
 #[test]
 fn metrics_preserve_explicit_zero_fractional_and_missing_widths() {
-    let mut font = font(65, 67, vec![
-        PdfValue::Integer(600),
-        PdfValue::Integer(0),
-        PdfValue::Real("512.5".into()),
-    ]);
+    let mut font = font(
+        65,
+        67,
+        vec![
+            PdfValue::Integer(600),
+            PdfValue::Integer(0),
+            PdfValue::Real("512.5".into()),
+        ],
+    );
     descriptor(&mut font, PdfValue::Integer(250));
     let metrics = read_simple_font_metrics(&font).unwrap();
     assert_eq!(metrics.explicit_width(65), Some(600.0));
@@ -74,7 +75,10 @@ fn metrics_reject_invalid_ranges_and_array_lengths() {
         assert_eq!(read_simple_font_metrics(&font), Err(expected));
     }
     let font = font(0, 0, vec![PdfValue::Integer(600), PdfValue::Integer(600)]);
-    assert_eq!(read_simple_font_metrics(&font), Err(FontMetricsError::InvalidWidths));
+    assert_eq!(
+        read_simple_font_metrics(&font),
+        Err(FontMetricsError::InvalidWidths)
+    );
 }
 
 #[test]
@@ -86,11 +90,17 @@ fn metrics_reject_negative_non_numeric_and_excessive_values() {
         PdfValue::Null,
     ] {
         let font = font(65, 65, vec![value]);
-        assert_eq!(read_simple_font_metrics(&font), Err(FontMetricsError::InvalidMetric));
+        assert_eq!(
+            read_simple_font_metrics(&font),
+            Err(FontMetricsError::InvalidMetric)
+        );
     }
     let mut font = font(65, 65, vec![PdfValue::Integer(500)]);
     descriptor(&mut font, PdfValue::Integer(-1));
-    assert_eq!(read_simple_font_metrics(&font), Err(FontMetricsError::InvalidMetric));
+    assert_eq!(
+        read_simple_font_metrics(&font),
+        Err(FontMetricsError::InvalidMetric)
+    );
 }
 
 #[test]
@@ -98,25 +108,51 @@ fn metrics_advance_applies_character_word_spacing_and_scaling() {
     let mut font = font(32, 32, vec![PdfValue::Integer(500)]);
     descriptor(&mut font, PdfValue::Integer(500));
     let metrics = read_simple_font_metrics(&font).unwrap();
-    assert_eq!(metrics.horizontal_advance(32, 20.0, 1.0, 3.0, 50.0), Ok(7.0));
-    assert_eq!(metrics.horizontal_advance(65, 20.0, 1.0, 3.0, 50.0), Ok(5.5));
-    assert_eq!(metrics.horizontal_advance(160, 20.0, 1.0, 3.0, 50.0), Ok(5.5));
-    assert_eq!(metrics.horizontal_advance(32, 20.0, 1.0, 3.0, -100.0), Ok(-14.0));
-    assert_eq!(metrics.horizontal_advance(32, f64::NAN, 0.0, 0.0, 100.0), Err(FontMetricsError::NumericLimit));
-    assert_eq!(metrics.horizontal_advance(32, 1.0e9, 0.0, 0.0, 1.0e9), Err(FontMetricsError::NumericLimit));
+    assert_eq!(
+        metrics.horizontal_advance(32, 20.0, 1.0, 3.0, 50.0),
+        Ok(7.0)
+    );
+    assert_eq!(
+        metrics.horizontal_advance(65, 20.0, 1.0, 3.0, 50.0),
+        Ok(5.5)
+    );
+    assert_eq!(
+        metrics.horizontal_advance(160, 20.0, 1.0, 3.0, 50.0),
+        Ok(5.5)
+    );
+    assert_eq!(
+        metrics.horizontal_advance(32, 20.0, 1.0, 3.0, -100.0),
+        Ok(-14.0)
+    );
+    assert_eq!(
+        metrics.horizontal_advance(32, f64::NAN, 0.0, 0.0, 100.0),
+        Err(FontMetricsError::NumericLimit)
+    );
+    assert_eq!(
+        metrics.horizontal_advance(32, 1.0e9, 0.0, 0.0, 1.0e9),
+        Err(FontMetricsError::NumericLimit)
+    );
 }
 
 #[test]
 fn metrics_reject_implicit_widths_and_unsupported_font_subtypes() {
     let mut font = font(65, 65, vec![PdfValue::Integer(600)]);
     let _ = font.dictionary.remove(b"Widths".as_slice());
-    assert_eq!(read_simple_font_metrics(&font), Err(FontMetricsError::MissingWidths));
+    assert_eq!(
+        read_simple_font_metrics(&font),
+        Err(FontMetricsError::MissingWidths)
+    );
     font.subtype = b"Type0".to_vec();
-    assert_eq!(read_simple_font_metrics(&font), Err(FontMetricsError::UnsupportedFont));
+    assert_eq!(
+        read_simple_font_metrics(&font),
+        Err(FontMetricsError::UnsupportedFont)
+    );
 }
 
 fn fixture(generation: u16) -> Vec<u8> {
-    let font = format!("<< /Type /Font /Subtype /TrueType /FirstChar 65 /LastChar 65 /Widths [600] /FontDescriptor 5 {generation} R >>\nendobj\n");
+    let font = format!(
+        "<< /Type /Font /Subtype /TrueType /FirstChar 65 /LastChar 65 /Widths [600] /FontDescriptor 5 {generation} R >>\nendobj\n"
+    );
     let objects = [
         "<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
         "<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n",
@@ -132,7 +168,11 @@ fn fixture(generation: u16) -> Vec<u8> {
         body.push_str(object);
     }
     let offset = body.len();
-    write!(body, "xref\n{xref}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{offset}\n%%EOF\n").unwrap();
+    write!(
+        body,
+        "xref\n{xref}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{offset}\n%%EOF\n"
+    )
+    .unwrap();
     body.into_bytes()
 }
 
@@ -143,9 +183,15 @@ fn page_metrics_resolve_indirect_descriptor_in_same_envelope() {
     let metrics = read_classic_page_font_metrics(&pdf, 0, b"F1").unwrap();
     assert_eq!(metrics.width(65), 600.0);
     assert_eq!(metrics.width(66), 300.0);
-    assert_eq!(read_classic_page_font_metrics(&pdf, 0, b"F2"), Err(FontMetricsError::UnknownFont));
+    assert_eq!(
+        read_classic_page_font_metrics(&pdf, 0, b"F2"),
+        Err(FontMetricsError::UnknownFont)
+    );
     let fonts = turkuaz_office_pdf::read_classic_page_fonts(&pdf, 0).unwrap();
-    assert_eq!(read_simple_font_metrics(&fonts.fonts[0]), Err(FontMetricsError::UnsupportedDescriptor));
+    assert_eq!(
+        read_simple_font_metrics(&fonts.fonts[0]),
+        Err(FontMetricsError::UnsupportedDescriptor)
+    );
 }
 
 #[test]
@@ -154,8 +200,11 @@ fn page_metrics_reject_descriptor_generation_mismatch() {
     let pdf = read_pdf_envelope(bytes.as_slice()).unwrap();
     assert_eq!(
         read_classic_page_font_metrics(&pdf, 0, b"F1"),
-        Err(FontMetricsError::Object(ClassicCatalogError::InvalidReference(
-            PdfObjectReference { object_number: 5, generation: 1 }
-        )))
+        Err(FontMetricsError::Object(
+            ClassicCatalogError::InvalidReference(PdfObjectReference {
+                object_number: 5,
+                generation: 1
+            })
+        ))
     );
 }

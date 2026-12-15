@@ -72,9 +72,10 @@ impl SimpleFontEncoding {
     }
 
     fn apply_rows(&mut self, start: usize, rows: &[&str]) {
-        for (slot, name) in self.names[start..].iter_mut().zip(
-            rows.iter().flat_map(|row| row.split_ascii_whitespace()),
-        ) {
+        for (slot, name) in self.names[start..]
+            .iter_mut()
+            .zip(rows.iter().flat_map(|row| row.split_ascii_whitespace()))
+        {
             *slot = (name != UNDEFINED).then(|| name.as_bytes().to_vec());
         }
     }
