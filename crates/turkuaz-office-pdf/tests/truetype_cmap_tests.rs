@@ -33,7 +33,10 @@ fn bmp() -> Vec<u8> {
     // A..C -> 1..3; Turkish Gbreve through glyph array -> 7, missing.
     // Sentinel -> 0. Range offset is relative to its own word.
     let mut bytes = Vec::new();
-    for value in [4, 44, 0, 6, 0, 0, 0, 67, 0x011f, 0xffff, 0, 65, 0x011e, 0xffff, 0xffc0, 2, 1, 0, 4, 0, 5, 0] {
+    for value in [
+        4, 44, 0, 6, 0, 0, 0, 67, 0x011f, 0xffff, 0, 65, 0x011e, 0xffff, 0xffc0, 2, 1, 0, 4, 0, 5,
+        0,
+    ] {
         push16(&mut bytes, value);
     }
     bytes
@@ -86,17 +89,26 @@ fn full_unicode_has_precedence_without_silent_fallback() {
     assert_eq!(map.glyph_id('A'), Some(8));
     assert_eq!(map.glyph_id('B'), None);
     let bytes = table(&[(3, 1, bmp()), (3, 10, full(&[(65, 65, 10)]))]);
-    assert_eq!(parse_truetype_cmap(&bytes, 10), Err(TrueTypeCmapError::InvalidGlyphId));
+    assert_eq!(
+        parse_truetype_cmap(&bytes, 10),
+        Err(TrueTypeCmapError::InvalidGlyphId)
+    );
 }
 
 #[test]
 fn format4_rejects_nonmonotonic_segments_and_missing_sentinel() {
     let mut bytes = bmp();
     bytes[24..26].copy_from_slice(&66u16.to_be_bytes());
-    assert_eq!(parse_truetype_cmap(&table(&[(3, 1, bytes)]), 10), Err(TrueTypeCmapError::InvalidSegment));
+    assert_eq!(
+        parse_truetype_cmap(&table(&[(3, 1, bytes)]), 10),
+        Err(TrueTypeCmapError::InvalidSegment)
+    );
     let mut bytes = bmp();
     bytes[26..28].copy_from_slice(&0xfffeu16.to_be_bytes());
-    assert_eq!(parse_truetype_cmap(&table(&[(3, 1, bytes)]), 10), Err(TrueTypeCmapError::InvalidSegment));
+    assert_eq!(
+        parse_truetype_cmap(&table(&[(3, 1, bytes)]), 10),
+        Err(TrueTypeCmapError::InvalidSegment)
+    );
 }
 
 #[test]
@@ -104,9 +116,15 @@ fn format4_rejects_invalid_relative_offsets_and_glyph_ids() {
     for offset in [1u16, 2, 0xfffe] {
         let mut bytes = bmp();
         bytes[36..38].copy_from_slice(&offset.to_be_bytes());
-        assert_eq!(parse_truetype_cmap(&table(&[(3, 1, bytes)]), 10), Err(TrueTypeCmapError::InvalidRangeOffset));
+        assert_eq!(
+            parse_truetype_cmap(&table(&[(3, 1, bytes)]), 10),
+            Err(TrueTypeCmapError::InvalidRangeOffset)
+        );
     }
-    assert_eq!(parse_truetype_cmap(&table(&[(3, 1, bmp())]), 7), Err(TrueTypeCmapError::InvalidGlyphId));
+    assert_eq!(
+        parse_truetype_cmap(&table(&[(3, 1, bmp())]), 7),
+        Err(TrueTypeCmapError::InvalidGlyphId)
+    );
 }
 
 #[test]
@@ -118,31 +136,58 @@ fn format12_rejects_invalid_scalars_and_overlapping_groups() {
         vec![(65, 66, 1), (66, 67, 3)],
     ] {
         let bytes = table(&[(0, 4, full(&groups))]);
-        assert_eq!(parse_truetype_cmap(&bytes, 10), Err(TrueTypeCmapError::InvalidGroup));
+        assert_eq!(
+            parse_truetype_cmap(&bytes, 10),
+            Err(TrueTypeCmapError::InvalidGroup)
+        );
     }
     let bytes = table(&[(3, 10, full(&[(65, 66, u32::MAX)]))]);
-    assert_eq!(parse_truetype_cmap(&bytes, 10), Err(TrueTypeCmapError::InvalidGlyphId));
+    assert_eq!(
+        parse_truetype_cmap(&bytes, 10),
+        Err(TrueTypeCmapError::InvalidGlyphId)
+    );
 }
 
 #[test]
 fn cmap_rejects_invalid_records_unsupported_encodings_and_limits() {
     let mut bytes = table(&[(3, 1, bmp())]);
     bytes[8..12].copy_from_slice(&4u32.to_be_bytes());
-    assert_eq!(parse_truetype_cmap(&bytes, 10), Err(TrueTypeCmapError::InvalidOffset));
-    assert_eq!(parse_truetype_cmap(&table(&[(3, 0, bmp())]), 10), Err(TrueTypeCmapError::UnsupportedEncoding));
-    assert_eq!(parse_truetype_cmap(&[0, 0, 1, 1], 10), Err(TrueTypeCmapError::RecordLimit));
+    assert_eq!(
+        parse_truetype_cmap(&bytes, 10),
+        Err(TrueTypeCmapError::InvalidOffset)
+    );
+    assert_eq!(
+        parse_truetype_cmap(&table(&[(3, 0, bmp())]), 10),
+        Err(TrueTypeCmapError::UnsupportedEncoding)
+    );
+    assert_eq!(
+        parse_truetype_cmap(&[0, 0, 1, 1], 10),
+        Err(TrueTypeCmapError::RecordLimit)
+    );
     let mut bytes = full(&[]);
     bytes[12..16].copy_from_slice(&65_537u32.to_be_bytes());
-    assert_eq!(parse_truetype_cmap(&table(&[(3, 10, bytes)]), 10), Err(TrueTypeCmapError::GroupLimit));
+    assert_eq!(
+        parse_truetype_cmap(&table(&[(3, 10, bytes)]), 10),
+        Err(TrueTypeCmapError::GroupLimit)
+    );
 }
 
 #[test]
 fn cmap_rejects_truncated_subtables_and_zero_count() {
     let mut bytes = bmp();
     bytes.pop();
-    assert_eq!(parse_truetype_cmap(&table(&[(3, 1, bytes)]), 10), Err(TrueTypeCmapError::InvalidLength));
+    assert_eq!(
+        parse_truetype_cmap(&table(&[(3, 1, bytes)]), 10),
+        Err(TrueTypeCmapError::InvalidLength)
+    );
     let mut bytes = full(&[(65, 65, 1)]);
     bytes.pop();
-    assert_eq!(parse_truetype_cmap(&table(&[(3, 10, bytes)]), 10), Err(TrueTypeCmapError::InvalidLength));
-    assert_eq!(parse_truetype_cmap(&table(&[(3, 1, bmp())]), 0), Err(TrueTypeCmapError::InvalidHeader));
+    assert_eq!(
+        parse_truetype_cmap(&table(&[(3, 10, bytes)]), 10),
+        Err(TrueTypeCmapError::InvalidLength)
+    );
+    assert_eq!(
+        parse_truetype_cmap(&table(&[(3, 1, bmp())]), 0),
+        Err(TrueTypeCmapError::InvalidHeader)
+    );
 }

@@ -1113,3 +1113,9 @@ malformed/truncated flags and deltas, budget and padding checks.
 Prior 94849da workspace-ci 49475893090 Rust checks pending at review.
 New simple-glyph candidate build/fmt/clippy/tests NOT RUN.
 Manual acceptance remains consolidated. No merge/release.
+
+P-PDF.30F.5A review: active 94849da Rust quality failed Format;
+applied 21 rustfmt hunks from job 152307253854, preserving
+new glyph exports. Frontend, web and WASM PASS; prior Rust runtime
+checks pending at review. New candidate Rust tests NOT RUN; local
+Rust toolchain unavailable. No merge/release.

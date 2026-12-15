@@ -99,8 +99,7 @@ pub use text_layout::{
 pub use trailer::{ClassicTrailerError, read_classic_trailer};
 pub use truetype::{TrueTypeDirectory, TrueTypeError, TrueTypeTable, parse_truetype_directory};
 pub use truetype_cmap::{
-    TrueTypeCmap, TrueTypeCmapError, TrueTypeCmapFormat, parse_truetype_cmap,
-    read_truetype_cmap,
+    TrueTypeCmap, TrueTypeCmapError, TrueTypeCmapFormat, parse_truetype_cmap, read_truetype_cmap,
 };
 pub use truetype_face::{
     TrueTypeBounds, TrueTypeFace, TrueTypeFaceError, TrueTypeHead, TrueTypeLocationFormat,

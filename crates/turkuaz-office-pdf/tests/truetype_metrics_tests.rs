@@ -37,18 +37,48 @@ fn horizontal_metrics_preserve_signed_header_and_bearings() {
     assert_eq!(h.min_left_side_bearing, -30);
     assert_eq!(h.caret_slope_rise, 1);
     assert_eq!(metrics.glyph_count(), 4);
-    assert_eq!(metrics.glyph_metric(0).unwrap(), TrueTypeHorizontalMetric { advance_width: 500, left_side_bearing: -30 });
-    assert_eq!(metrics.glyph_metric(1).unwrap(), TrueTypeHorizontalMetric { advance_width: 600, left_side_bearing: 20 });
+    assert_eq!(
+        metrics.glyph_metric(0).unwrap(),
+        TrueTypeHorizontalMetric {
+            advance_width: 500,
+            left_side_bearing: -30
+        }
+    );
+    assert_eq!(
+        metrics.glyph_metric(1).unwrap(),
+        TrueTypeHorizontalMetric {
+            advance_width: 600,
+            left_side_bearing: 20
+        }
+    );
 }
 
 #[test]
 fn horizontal_metrics_reuse_last_advance_without_reusing_bearing() {
     let bytes = table();
     let metrics = parse_truetype_horizontal_metrics(&header(2, 600), &bytes, 4).unwrap();
-    assert_eq!(metrics.glyph_metric(2).unwrap(), TrueTypeHorizontalMetric { advance_width: 600, left_side_bearing: -1 });
-    assert_eq!(metrics.glyph_metric(3).unwrap(), TrueTypeHorizontalMetric { advance_width: 600, left_side_bearing: 0 });
-    assert_eq!(metrics.glyph_metric(4), Err(TrueTypeMetricsError::GlyphOutOfRange));
-    assert_eq!(metrics.glyph_metric(u16::MAX), Err(TrueTypeMetricsError::GlyphOutOfRange));
+    assert_eq!(
+        metrics.glyph_metric(2).unwrap(),
+        TrueTypeHorizontalMetric {
+            advance_width: 600,
+            left_side_bearing: -1
+        }
+    );
+    assert_eq!(
+        metrics.glyph_metric(3).unwrap(),
+        TrueTypeHorizontalMetric {
+            advance_width: 600,
+            left_side_bearing: 0
+        }
+    );
+    assert_eq!(
+        metrics.glyph_metric(4),
+        Err(TrueTypeMetricsError::GlyphOutOfRange)
+    );
+    assert_eq!(
+        metrics.glyph_metric(u16::MAX),
+        Err(TrueTypeMetricsError::GlyphOutOfRange)
+    );
 }
 
 #[test]
@@ -63,34 +93,58 @@ fn horizontal_metrics_allow_zero_width_and_all_explicit_records() {
 #[test]
 fn horizontal_metrics_reject_invalid_header_shape_and_format() {
     let bytes = table();
-    assert_eq!(parse_truetype_horizontal_metrics(&header(2, 600)[..35], &bytes, 4), Err(TrueTypeMetricsError::InvalidHeaderLength));
+    assert_eq!(
+        parse_truetype_horizontal_metrics(&header(2, 600)[..35], &bytes, 4),
+        Err(TrueTypeMetricsError::InvalidHeaderLength)
+    );
     let mut h = header(2, 600);
     h[3] = 1;
-    assert_eq!(parse_truetype_horizontal_metrics(&h, &bytes, 4), Err(TrueTypeMetricsError::UnsupportedVersion));
+    assert_eq!(
+        parse_truetype_horizontal_metrics(&h, &bytes, 4),
+        Err(TrueTypeMetricsError::UnsupportedVersion)
+    );
     h[3] = 0;
     h[31] = 1;
-    assert_eq!(parse_truetype_horizontal_metrics(&h, &bytes, 4), Err(TrueTypeMetricsError::InvalidReservedField));
+    assert_eq!(
+        parse_truetype_horizontal_metrics(&h, &bytes, 4),
+        Err(TrueTypeMetricsError::InvalidReservedField)
+    );
     h[31] = 0;
     h[33] = 1;
-    assert_eq!(parse_truetype_horizontal_metrics(&h, &bytes, 4), Err(TrueTypeMetricsError::UnsupportedMetricFormat));
+    assert_eq!(
+        parse_truetype_horizontal_metrics(&h, &bytes, 4),
+        Err(TrueTypeMetricsError::UnsupportedMetricFormat)
+    );
 }
 
 #[test]
 fn horizontal_metrics_reject_inconsistent_counts_and_table_lengths() {
     let bytes = table();
-    assert_eq!(parse_truetype_horizontal_metrics(&header(2, 600), &bytes, 0), Err(TrueTypeMetricsError::InvalidGlyphCount));
+    assert_eq!(
+        parse_truetype_horizontal_metrics(&header(2, 600), &bytes, 0),
+        Err(TrueTypeMetricsError::InvalidGlyphCount)
+    );
     for count in [0, 5, u16::MAX] {
-        assert_eq!(parse_truetype_horizontal_metrics(&header(count, 600), &bytes, 4), Err(TrueTypeMetricsError::InvalidMetricCount));
+        assert_eq!(
+            parse_truetype_horizontal_metrics(&header(count, 600), &bytes, 4),
+            Err(TrueTypeMetricsError::InvalidMetricCount)
+        );
     }
     for length in [0, 11, 13] {
-        assert_eq!(parse_truetype_horizontal_metrics(&header(2, 600), &vec![0; length], 4), Err(TrueTypeMetricsError::InvalidMetricsLength));
+        assert_eq!(
+            parse_truetype_horizontal_metrics(&header(2, 600), &vec![0; length], 4),
+            Err(TrueTypeMetricsError::InvalidMetricsLength)
+        );
     }
 }
 
 #[test]
 fn horizontal_metrics_check_maximum_advance() {
     for max in [599, 601] {
-        assert_eq!(parse_truetype_horizontal_metrics(&header(2, max), &table(), 4), Err(TrueTypeMetricsError::InvalidAdvanceMaximum));
+        assert_eq!(
+            parse_truetype_horizontal_metrics(&header(2, max), &table(), 4),
+            Err(TrueTypeMetricsError::InvalidAdvanceMaximum)
+        );
     }
 }
 
@@ -120,7 +174,8 @@ fn sfnt(include_metrics: bool) -> Vec<u8> {
         let offset = u32::try_from(bytes.len()).unwrap();
         bytes[start..start + 4].copy_from_slice(&tag);
         bytes[start + 8..start + 12].copy_from_slice(&offset.to_be_bytes());
-        bytes[start + 12..start + 16].copy_from_slice(&u32::try_from(data.len()).unwrap().to_be_bytes());
+        bytes[start + 12..start + 16]
+            .copy_from_slice(&u32::try_from(data.len()).unwrap().to_be_bytes());
         bytes.extend_from_slice(&data);
     }
     bytes
@@ -139,5 +194,8 @@ fn horizontal_metrics_use_same_face_glyph_count() {
 fn horizontal_metrics_reject_missing_tables_without_guessing() {
     let bytes = sfnt(false);
     let face = read_truetype_face(&bytes).unwrap();
-    assert_eq!(read_truetype_horizontal_metrics(&face), Err(TrueTypeMetricsError::MissingTable(*b"hhea")));
+    assert_eq!(
+        read_truetype_horizontal_metrics(&face),
+        Err(TrueTypeMetricsError::MissingTable(*b"hhea"))
+    );
 }

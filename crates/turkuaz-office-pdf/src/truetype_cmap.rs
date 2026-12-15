@@ -91,7 +91,10 @@ fn short(bytes: &[u8], offset: usize) -> u16 {
 
 fn long(bytes: &[u8], offset: usize) -> u32 {
     u32::from_be_bytes([
-        bytes[offset], bytes[offset + 1], bytes[offset + 2], bytes[offset + 3],
+        bytes[offset],
+        bytes[offset + 1],
+        bytes[offset + 2],
+        bytes[offset + 3],
     ])
 }
 
@@ -109,7 +112,9 @@ fn format4(bytes: &[u8], glyph_count: u16) -> Result<Mapping, TrueTypeCmapError>
         return Err(TrueTypeCmapError::InvalidLength);
     }
     let length = usize::from(short(bytes, 2));
-    let bytes = bytes.get(..length).ok_or(TrueTypeCmapError::InvalidLength)?;
+    let bytes = bytes
+        .get(..length)
+        .ok_or(TrueTypeCmapError::InvalidLength)?;
     if length < FORMAT4_HEADER || !length.is_multiple_of(2) {
         return Err(TrueTypeCmapError::InvalidLength);
     }
@@ -195,7 +200,8 @@ fn format12(bytes: &[u8], glyph_count: u16) -> Result<Mapping, TrueTypeCmapError
         {
             return Err(TrueTypeCmapError::InvalidGroup);
         }
-        let final_id = glyph.checked_add(last - first)
+        let final_id = glyph
+            .checked_add(last - first)
             .ok_or(TrueTypeCmapError::InvalidGlyphId)?;
         if final_id >= u32::from(glyph_count) {
             return Err(TrueTypeCmapError::InvalidGlyphId);
@@ -239,7 +245,9 @@ pub fn parse_truetype_cmap(
         return Err(TrueTypeCmapError::RecordLimit);
     }
     let end = CMAP_HEADER + count * ENCODING_RECORD;
-    let records = bytes.get(CMAP_HEADER..end).ok_or(TrueTypeCmapError::InvalidHeader)?;
+    let records = bytes
+        .get(CMAP_HEADER..end)
+        .ok_or(TrueTypeCmapError::InvalidHeader)?;
     let mut chosen = None;
     let mut best = 0;
     for record in records.chunks_exact(ENCODING_RECORD) {
@@ -247,7 +255,9 @@ pub fn parse_truetype_cmap(
         if offset < end {
             return Err(TrueTypeCmapError::InvalidOffset);
         }
-        let subtable = bytes.get(offset..).filter(|slice| slice.len() >= 2)
+        let subtable = bytes
+            .get(offset..)
+            .filter(|slice| slice.len() >= 2)
             .ok_or(TrueTypeCmapError::InvalidOffset)?;
         let format = short(subtable, 0);
         let priority = rank(short(record, 0), short(record, 2), format);
@@ -270,6 +280,9 @@ pub fn parse_truetype_cmap(
 /// # Errors
 /// Rejects missing or malformed supported Unicode cmap data.
 pub fn read_truetype_cmap(face: &TrueTypeFace<'_>) -> Result<TrueTypeCmap, TrueTypeCmapError> {
-    let table = face.directory().table(*b"cmap").ok_or(TrueTypeCmapError::MissingTable)?;
+    let table = face
+        .directory()
+        .table(*b"cmap")
+        .ok_or(TrueTypeCmapError::MissingTable)?;
     parse_truetype_cmap(table, face.profile().glyph_count)
 }
