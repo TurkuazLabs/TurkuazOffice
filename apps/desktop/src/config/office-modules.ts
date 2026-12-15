@@ -9,6 +9,7 @@ export const OFFICE_MODULES = {
   home: "home",
   writer: "writer",
   sheet: "sheet",
+  pdf: "pdf",
 } as const;
 
 export type OfficeModule = (typeof OFFICE_MODULES)[keyof typeof OFFICE_MODULES];

@@ -14,6 +14,7 @@ import { OFFICE_MODULES, type OfficeModule } from "./config/office-modules";
 import "./config/ui-tokens.css";
 import { DesktopLaunchTool } from "./tools/desktop-launch.tool";
 import "./views/app.css";
+import { PdfShell } from "./views/pdf-shell";
 import { SheetShell } from "./views/sheet-shell";
 import { StartCenter } from "./views/start-center";
 import { WriterShell } from "./views/writer-shell";
@@ -50,11 +51,19 @@ async function bootstrapDesktopSuite(): Promise<void> {
             onHome={() => openModule(OFFICE_MODULES.home)}
           />
         </Match>
+        <Match when={activeModule() === OFFICE_MODULES.pdf}>
+          <PdfShell
+            service={APP_CONTAINER.pdfViewerService}
+            language={APP_CONTAINER.languageService}
+            onHome={() => openModule(OFFICE_MODULES.home)}
+          />
+        </Match>
         <Match when={true}>
           <StartCenter
             language={APP_CONTAINER.languageService}
             onOpenWriter={() => openModule(OFFICE_MODULES.writer)}
             onOpenSheet={() => openModule(OFFICE_MODULES.sheet)}
+            onOpenPdf={() => openModule(OFFICE_MODULES.pdf)}
           />
         </Match>
       </Switch>

@@ -1,0 +1,81 @@
+/*
+Dosya Yolu: REPO_ROOT/apps/desktop/src/views/pdf-shell.css
+Amac: PDF goruntuleyici yerlesimini ortak tema tokenlariyla kurar
+Modul - FileType: View - CSS
+Version: 0.1.0
+Aciklama: Scrollable preview and shared light/dark palette
+Bagimli Oldugu Katman: View -> Config
+*/
+
+.start-center__module-card--pdf {
+  background: var(--to-bg-surface);
+  border-inline-start: var(--to-space-1) solid var(--to-pdf-accent);
+}
+
+.pdf-shell {
+  display: grid;
+  grid-template-rows: 36px auto minmax(0, 1fr) auto;
+  height: 100vh;
+  color: var(--to-text-primary);
+  background: var(--to-bg-app);
+}
+
+.pdf-shell .office-titlebar strong {
+  color: var(--to-pdf-accent);
+}
+
+.pdf-shell__toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--to-space-2);
+  padding: var(--to-space-2) var(--to-space-4);
+  background: var(--to-bg-toolbar);
+  border-bottom: 1px solid var(--to-border-soft);
+}
+
+.pdf-shell__toolbar button {
+  padding: var(--to-space-2);
+  border: 1px solid var(--to-border-soft);
+  border-radius: var(--to-radius-sm);
+  background: var(--to-bg-surface);
+  color: var(--to-text-primary);
+}
+
+.pdf-shell__toolbar button:enabled:hover {
+  background: var(--to-bg-toolbar-hover);
+}
+
+.pdf-shell button:disabled {
+  opacity: 0.55;
+}
+
+.pdf-shell button:focus-visible,
+.pdf-shell input:focus-visible {
+  outline: 2px solid var(--to-border-focus);
+}
+
+.pdf-shell__counter {
+  font-variant-numeric: tabular-nums;
+}
+
+.pdf-shell__canvas {
+  overflow: auto;
+  padding: var(--to-space-5);
+  text-align: center;
+  color: var(--to-text-secondary);
+}
+
+.pdf-shell__canvas img {
+  display: block;
+  max-width: none;
+  margin-inline: auto;
+  box-shadow: var(--to-shadow-page);
+}
+
+.pdf-shell__status {
+  padding: var(--to-space-2) var(--to-space-4);
+  border-top: 1px solid var(--to-border-soft);
+  background: var(--to-bg-surface);
+  color: var(--to-text-secondary);
+}

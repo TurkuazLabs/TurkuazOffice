@@ -8,6 +8,7 @@
 pub mod docx_dto;
 pub mod error_dto;
 pub mod file_session_dto;
+pub mod pdf_viewer_dto;
 pub mod writer_dto;
 
 pub mod recent_file_dto;

@@ -31,6 +31,7 @@ tauri = { version = "2.11.5", features = ["config-json5"] }
 tauri-plugin-dialog = "=2.7.3"
 turkuaz-office-writer = { path = "../../../crates/turkuaz-office-writer" }
 turkuaz-office-sheet = { path = "../../../crates/turkuaz-office-sheet" }
+turkuaz-office-pdf = { path = "../../../crates/turkuaz-office-pdf" }
 turkuaz-office-format-adapters = { path = "../../../crates/turkuaz-office-format-adapters" }
 
 [lints]

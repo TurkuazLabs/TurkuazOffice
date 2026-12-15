@@ -10,6 +10,9 @@ use std::sync::Mutex;
 use tauri::Manager;
 
 use controllers::desktop_launch_controller::desktop_get_launch_module;
+use controllers::pdf_desktop_controller::{
+    pdf_close_document, pdf_get_document, pdf_open_document, pdf_render_page,
+};
 use controllers::sheet_desktop_controller::{
     sheet_clear_cell, sheet_create_chart, sheet_create_conditional_format, sheet_create_document,
     sheet_create_table, sheet_get_cell_format, sheet_get_chart_data,
@@ -30,6 +33,7 @@ use controllers::writer_desktop_controller::{
     writer_replace_range_with_styled_runs, writer_restore_recovery_snapshot, writer_save_document,
     writer_split_paragraph, writer_take_startup_file, writer_undo,
 };
+use services::pdf_desktop_service::PdfDesktopService;
 use services::sheet_desktop_service::SheetDesktopService;
 use services::writer_desktop_service::WriterDesktopService;
 use tools::desktop_launch_tool::DesktopLaunchTool;
@@ -47,6 +51,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(Mutex::new(WriterDesktopService::new()))
         .manage(Mutex::new(SheetDesktopService::new()))
+        .manage(Mutex::new(PdfDesktopService::new()))
         .setup(|app| {
             let launch_module = DesktopLaunchTool::from_environment();
             if let Some(window) = app.get_webview_window("main") {
@@ -56,6 +61,10 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             desktop_get_launch_module,
+            pdf_open_document,
+            pdf_get_document,
+            pdf_render_page,
+            pdf_close_document,
             sheet_create_document,
             sheet_create_table,
             sheet_create_chart,
