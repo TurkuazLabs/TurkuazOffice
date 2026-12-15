@@ -1,11 +1,13 @@
 # Dosya Yolu: REPO_ROOT/tools/test-distribution-inventory.py
 # Amac: Paket envanteri butunluk ve kapsam sinirlarini test eder
 # Modul - FileType: Test - Python
-# Version: 0.1.0
+# Version: 0.1.1
 # Aciklama: Sentetik dosya ve arsiv fixture testleri
 # Bagimli Oldugu Katman: Test -> Tool
 
 import importlib.util
+import hashlib
+import struct
 import json
 from pathlib import Path
 import tempfile
@@ -33,9 +35,11 @@ class DistributionTests(unittest.TestCase):
         self.sbom.write_text(json.dumps({"bomFormat": "CycloneDX", "components": []}))
         self.package = self.root / "fixture.tzpkg"
 
-    def native_fixture(self, payload=b"fixture", extra=False):
+    def native_fixture(self, payload=b"fixture", extra=False, version="0.3.1"):
         with zipfile.ZipFile(self.package, "w") as archive:
-            archive.writestr("turkuaz-package.json", "{}")
+            archive.writestr("turkuaz-package.json", json.dumps({
+                "formatVersion": 2, "packageId": "com.turkuazlabs.office",
+                "version": version, "entryPoint": "turkuaz-office-desktop.exe"}))
             archive.writestr("payload/turkuaz-office-desktop.exe", payload)
             if extra:
                 archive.writestr("unexpected.txt", "fixture")
@@ -54,18 +58,47 @@ class DistributionTests(unittest.TestCase):
 
     def test_native_payload(self):
         self.native_fixture()
-        self.assertEqual(inventory.verify_native_payload(self.package, self.payload)["payload_sha256"],
+        self.assertEqual(inventory.verify_native_payload(self.package, self.payload, "0.3.1")["payload_sha256"],
                          inventory.digest(self.payload))
 
     def test_native_digest_mismatch(self):
         self.native_fixture(payload=b"corrupt")
         with self.assertRaisesRegex(ValueError, "digest mismatch"):
-            inventory.verify_native_payload(self.package, self.payload)
+            inventory.verify_native_payload(self.package, self.payload, "0.3.1")
 
     def test_unexpected_archive_entry(self):
         self.native_fixture(extra=True)
         with self.assertRaisesRegex(ValueError, "Unexpected native archive"):
-            inventory.verify_native_payload(self.package, self.payload)
+            inventory.verify_native_payload(self.package, self.payload, "0.3.1")
+
+    def test_native_metadata_mismatch(self):
+        self.native_fixture(version="0.0.0")
+        with self.assertRaisesRegex(ValueError, "metadata mismatch"):
+            inventory.verify_native_payload(self.package, self.payload, "0.3.1")
+
+    def setup_fixture(self, wrong_digest=False, magic=b"TZLOCAL1"):
+        self.native_fixture()
+        data = self.package.read_bytes()
+        expected = bytes(32) if wrong_digest else hashlib.sha256(data).digest()
+        setup = self.root / "setup.exe"
+        setup.write_bytes(b"MZfixture" + data + struct.pack("<8sQ32s", magic, len(data), expected))
+        return setup
+
+    def test_setup_overlay(self):
+        setup = self.setup_fixture()
+        result = inventory.verify_unsigned_setup(setup, self.package)
+        self.assertEqual(result["payload_sha256"], inventory.digest(self.package))
+        self.assertEqual(result["publisher_authentication"], "NOT_VERIFIED")
+
+    def test_setup_digest_mismatch(self):
+        setup = self.setup_fixture(wrong_digest=True)
+        with self.assertRaisesRegex(ValueError, "digest mismatch"):
+            inventory.verify_unsigned_setup(setup, self.package)
+
+    def test_unsupported_setup_footer(self):
+        setup = self.setup_fixture(magic=b"TZLOCAL2")
+        with self.assertRaisesRegex(ValueError, "Invalid unsigned setup footer"):
+            inventory.verify_unsigned_setup(setup, self.package)
 
     def test_empty_directory(self):
         self.payload.unlink()

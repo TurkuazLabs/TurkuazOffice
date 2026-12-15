@@ -1,7 +1,7 @@
 # Dosya Yolu: REPO_ROOT/tools/collect-distribution-inventory.py
 # Amac: Gercek preview paketi ve taranan dosyalari SHA256 ile baglar
 # Modul - FileType: Tool - Python
-# Version: 0.1.0
+# Version: 0.1.1
 # Aciklama: Paket dosya envanteri, SBOM kapsam siniri ve build kimligi
 # Bagimli Oldugu Katman: CI -> Tool
 
@@ -11,9 +11,13 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import struct
 import zipfile
 
 MAX_PACKAGE_METADATA_BYTES = 65536
+LOCAL_SETUP_MAGIC = b"TZLOCAL1"
+LOCAL_SETUP_FOOTER = struct.Struct("<8sQ32s")
+COPY_BYTES = 64 * 1024
 
 
 def digest(path):
@@ -42,7 +46,7 @@ def file_inventory(root):
     return sorted(records, key=lambda record: record["path"])
 
 
-def verify_native_payload(package, payload):
+def verify_native_payload(package, payload, product_version):
     with zipfile.ZipFile(package) as archive:
         files = [entry for entry in archive.infolist() if not entry.is_dir()]
         names = sorted(entry.filename for entry in files)
@@ -51,6 +55,11 @@ def verify_native_payload(package, payload):
         meta = archive.getinfo("turkuaz-package.json")
         if not 0 < meta.file_size <= MAX_PACKAGE_METADATA_BYTES:
             raise ValueError("Invalid native archive metadata size")
+        metadata = json.loads(archive.read(meta))
+        if (metadata.get("formatVersion"), metadata.get("packageId"),
+                metadata.get("version"), metadata.get("entryPoint")) != (
+                    2, "com.turkuazlabs.office", product_version, "turkuaz-office-desktop.exe"):
+            raise ValueError("Native archive metadata mismatch")
         exe = archive.getinfo("payload/turkuaz-office-desktop.exe")
         if exe.file_size != payload.stat().st_size:
             raise ValueError("Native archive payload size mismatch")
@@ -60,6 +69,38 @@ def verify_native_payload(package, payload):
             raise ValueError("Native archive payload digest mismatch")
         return {"archive_sha256": digest(package), "payload_sha256": embedded_digest,
                 "entries": [{"path": e.filename, "size_bytes": e.file_size} for e in files]}
+
+
+def verify_unsigned_setup(setup, package):
+    # Contract of the pinned installer build-native-setup without wizard options.
+    # This is integrity evidence only, not Authenticode or publisher authentication.
+    size = setup.stat().st_size
+    package_size = package.stat().st_size
+    if not 0 < package_size < size - LOCAL_SETUP_FOOTER.size:
+        raise ValueError("Invalid local setup package size")
+    with setup.open("rb") as stream:
+        if stream.read(2) != b"MZ":
+            raise ValueError("Invalid setup executable header")
+        stream.seek(-LOCAL_SETUP_FOOTER.size, os.SEEK_END)
+        magic, length, expected = LOCAL_SETUP_FOOTER.unpack(stream.read(LOCAL_SETUP_FOOTER.size))
+        offset = size - LOCAL_SETUP_FOOTER.size - length
+        if magic != LOCAL_SETUP_MAGIC or length != package_size or offset < 2:
+            raise ValueError("Invalid unsigned setup footer")
+        stream.seek(offset)
+        remaining = length
+        hasher = hashlib.sha256()
+        while remaining:
+            chunk = stream.read(min(remaining, COPY_BYTES))
+            if not chunk:
+                raise ValueError("Truncated embedded package")
+            hasher.update(chunk)
+            remaining -= len(chunk)
+        actual = hasher.hexdigest()
+        if actual != expected.hex() or actual != digest(package):
+            raise ValueError("Embedded setup package digest mismatch")
+    return {"format": LOCAL_SETUP_MAGIC.decode("ascii"), "payload_offset": offset,
+            "payload_size_bytes": length, "payload_sha256": actual,
+            "publisher_authentication": "NOT_VERIFIED"}
 
 
 def collect(package, scan_root, sbom, locks):
@@ -93,8 +134,10 @@ def main():
     report = collect(args.package, args.scan_root, args.sbom, args.lock)
     if bool(args.native_package) != bool(args.native_payload):
         parser.error("Native package and payload must be provided together")
+    product_version = json.loads(Path("apps/desktop/package.json").read_text(encoding="utf-8"))["version"]
     if args.native_package:
-        report["native_archive"] = verify_native_payload(args.native_package, args.native_payload)
+        report["native_archive"] = verify_native_payload(args.native_package, args.native_payload, product_version)
+        report["unsigned_setup_overlay"] = verify_unsigned_setup(args.package, args.native_package)
         report["installer_source_sha"] = subprocess.check_output(
             ["git", "-C", "turkuaz-installer-source", "rev-parse", "HEAD"], text=True).strip()
         if report["installer_source_sha"] != "10101dee8b6efe4775f5cf72aa05f3a3da934bfa":
@@ -105,7 +148,7 @@ def main():
     report["run_id"] = os.environ["GITHUB_RUN_ID"]
     report["run_attempt"] = os.environ["GITHUB_RUN_ATTEMPT"]
     report["scanner"] = "syft 1.44.0"
-    report["product_version"] = json.loads(Path("apps/desktop/package.json").read_text(encoding="utf-8"))["version"]
+    report["product_version"] = product_version
     args.output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(f"Package inventory: {len(report['scan_files'])} file records; "
           f"{report['sbom']['component_count']} scanner-visible components; static coverage UNKNOWN")
