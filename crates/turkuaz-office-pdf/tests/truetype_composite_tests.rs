@@ -12,10 +12,15 @@ use flate2::{Compression, write::ZlibEncoder};
 use turkuaz_office_pdf::{
     ClassicContentError, ClassicPageGeometry, ContentFilterError, EmbeddedTrueTypeError,
     FontEncodingError, PdfEnvelope, PdfObjectReference, PdfPathSegment, PdfPoint, PdfRectangle,
-    PdfRgb8, PdfViewport, RasterError, TrueTypeCmapError, TrueTypeCodeError, TrueTypeCompositeError,
-    TrueTypeFaceError, TrueTypeHorizontalMetric, TrueTypeMetricsError, TrueTypeRasterError,
-    rasterize_truetype_glyph, read_classic_embedded_truetype, read_classic_mapped_truetype,
-    read_pdf_envelope, read_truetype_face, read_truetype_measured_outline, read_truetype_outline,
+    PdfRgb8, PdfViewport, RasterError, TrueTypeCmapError, TrueTypeCodeError,
+    TrueTypeCompositeError, TrueTypeFaceError, TrueTypeHorizontalMetric, TrueTypeMetricsError,
+    TrueTypeRasterError, rasterize_truetype_glyph, read_classic_embedded_truetype,
+    read_classic_mapped_truetype, read_pdf_envelope, read_truetype_face,
+    read_truetype_measured_outline, read_truetype_outline,
+};
+
+use turkuaz_office_pdf::{
+    ClassicTextRasterError, TextGlyphRasterError, rasterize_classic_text_page,
 };
 
 fn header(count: i16) -> Vec<u8> {
@@ -55,11 +60,7 @@ fn fixture_with_metrics(glyphs: &[Vec<u8>], include_metrics: bool) -> Vec<u8> {
     fixture_with_cmap(glyphs, include_metrics, None)
 }
 
-fn fixture_with_cmap(
-    glyphs: &[Vec<u8>],
-    include_metrics: bool,
-    cmap: Option<Vec<u8>>,
-) -> Vec<u8> {
+fn fixture_with_cmap(glyphs: &[Vec<u8>], include_metrics: bool, cmap: Option<Vec<u8>>) -> Vec<u8> {
     let mut glyf = Vec::new();
     let mut loca = vec![0; 4];
     for glyph in glyphs {
@@ -608,22 +609,37 @@ fn embedded_pdf(
     payload: &[u8],
     stream_entries: &str,
 ) -> PdfEnvelope {
+    embedded_pdf_with_content(subtype, descriptor, descriptor_object, payload, stream_entries, b"")
+}
+
+fn embedded_pdf_with_content(
+    subtype: &str,
+    descriptor: &str,
+    descriptor_object: &str,
+    payload: &[u8],
+    stream_entries: &str,
+    content: &[u8],
+) -> PdfEnvelope {
     let page = format!(
-        "<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 << /Subtype /{subtype} {descriptor} >> >> >> >>\nendobj\n"
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 64 48] /Contents 6 0 R /Resources << /Font << /F1 << /Subtype /{subtype} {descriptor} >> >> >> >>\nendobj\n"
     );
-    let mut stream = format!("<< /Length {} {stream_entries} >>\nstream\n", payload.len())
-        .into_bytes();
+    let mut stream =
+        format!("<< /Length {} {stream_entries} >>\nstream\n", payload.len()).into_bytes();
     stream.extend_from_slice(payload);
     stream.extend_from_slice(b"\nendstream\nendobj\n");
+    let mut content_stream = format!("<< /Length {} >>\nstream\n", content.len()).into_bytes();
+    content_stream.extend_from_slice(content);
+    content_stream.extend_from_slice(b"\nendstream\nendobj\n");
     let objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>\nendobj\n".to_vec(),
         b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n".to_vec(),
         page.into_bytes(),
         format!("{descriptor_object}\nendobj\n").into_bytes(),
         stream,
+        content_stream,
     ];
     let mut body = b"%PDF-1.7\n".to_vec();
-    let mut records = String::from("0 6\n0000000000 65535 f \n");
+    let mut records = String::from("0 7\n0000000000 65535 f \n");
     for (index, object) in objects.iter().enumerate() {
         writeln!(records, "{:010} 00000 n ", body.len()).unwrap();
         body.extend_from_slice(format!("{} 0 obj\n", index + 1).as_bytes());
@@ -631,7 +647,7 @@ fn embedded_pdf(
     }
     let offset = body.len();
     body.extend_from_slice(
-        format!("xref\n{records}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{offset}\n%%EOF\n")
+        format!("xref\n{records}trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n{offset}\n%%EOF\n")
             .as_bytes(),
     );
     read_pdf_envelope(body.as_slice()).unwrap()
@@ -699,9 +715,15 @@ fn embedded_truetype_rejects_missing_resource_or_wrong_subtype() {
 #[test]
 fn embedded_truetype_rejects_invalid_and_conflicting_descriptors() {
     for (descriptor, error) in [
-        ("<< /Type /Font >>", EmbeddedTrueTypeError::InvalidDescriptor),
+        (
+            "<< /Type /Font >>",
+            EmbeddedTrueTypeError::InvalidDescriptor,
+        ),
         ("<< >>", EmbeddedTrueTypeError::MissingFontProgram),
-        ("<< /FontFile2 5 >>", EmbeddedTrueTypeError::InvalidFontProgram),
+        (
+            "<< /FontFile2 5 >>",
+            EmbeddedTrueTypeError::InvalidFontProgram,
+        ),
         (
             "<< /FontFile2 5 0 R /FontFile3 5 0 R >>",
             EmbeddedTrueTypeError::ConflictingFontPrograms,
@@ -722,7 +744,13 @@ fn embedded_truetype_rejects_invalid_and_conflicting_descriptors() {
 fn embedded_truetype_rejects_invalid_length_and_decode_overrun() {
     let bytes = fixture(&[rectangle_glyph()]);
     for entry in ["", "/Length1 -1", "/Length1 16777217"] {
-        let pdf = embedded_pdf("TrueType", "/FontDescriptor 4 0 R", DESCRIPTOR, &bytes, entry);
+        let pdf = embedded_pdf(
+            "TrueType",
+            "/FontDescriptor 4 0 R",
+            DESCRIPTOR,
+            &bytes,
+            entry,
+        );
         assert_eq!(
             read_classic_embedded_truetype(&pdf, 0, b"F1"),
             Err(EmbeddedTrueTypeError::InvalidLength1)
@@ -748,7 +776,9 @@ fn embedded_truetype_rejects_invalid_length_and_decode_overrun() {
     );
     assert_eq!(
         read_classic_embedded_truetype(&pdf, 0, b"F1"),
-        Err(EmbeddedTrueTypeError::Filter(ContentFilterError::OutputLimit))
+        Err(EmbeddedTrueTypeError::Filter(
+            ContentFilterError::OutputLimit
+        ))
     );
 }
 
@@ -763,7 +793,9 @@ fn embedded_truetype_rejects_external_stream_and_invalid_reference() {
     );
     assert!(matches!(
         read_classic_embedded_truetype(&pdf, 0, b"F1"),
-        Err(EmbeddedTrueTypeError::Stream(ClassicContentError::ExternalStream(_)))
+        Err(EmbeddedTrueTypeError::Stream(
+            ClassicContentError::ExternalStream(_)
+        ))
     ));
     let pdf = embedded_pdf(
         "TrueType",
@@ -774,7 +806,9 @@ fn embedded_truetype_rejects_external_stream_and_invalid_reference() {
     );
     assert!(matches!(
         read_classic_embedded_truetype(&pdf, 0, b"F1"),
-        Err(EmbeddedTrueTypeError::Stream(ClassicContentError::Object(_)))
+        Err(EmbeddedTrueTypeError::Stream(ClassicContentError::Object(
+            _
+        )))
     ));
 }
 
@@ -807,16 +841,46 @@ fn mapped_fixture(platform: u16, encoding: u16, malformed: bool) -> Vec<u8> {
     }
     // Four format 4 segments: A -> 1, Gbreve -> 2, Idotaccent -> 3,
     // and the required sentinel. Delta arithmetic is modulo 65536.
-    let a_delta = if malformed { 100 } else { 1u16.wrapping_sub(65) };
+    let a_delta = if malformed {
+        100
+    } else {
+        1u16.wrapping_sub(65)
+    };
     for word in [
-        4, 48, 0, 8, 8, 2, 0, 65, 0x011e, 0x0130, 0xffff, 0, 65, 0x011e,
-        0x0130, 0xffff, a_delta, 2u16.wrapping_sub(0x011e), 3u16.wrapping_sub(0x0130),
-        1, 0, 0, 0, 0,
+        4,
+        48,
+        0,
+        8,
+        8,
+        2,
+        0,
+        65,
+        0x011e,
+        0x0130,
+        0xffff,
+        0,
+        65,
+        0x011e,
+        0x0130,
+        0xffff,
+        a_delta,
+        2u16.wrapping_sub(0x011e),
+        3u16.wrapping_sub(0x0130),
+        1,
+        0,
+        0,
+        0,
+        0,
     ] {
         cmap.extend_from_slice(&word.to_be_bytes());
     }
     fixture_with_cmap(
-        &[vec![], rectangle_glyph(), rectangle_glyph(), rectangle_glyph()],
+        &[
+            vec![],
+            rectangle_glyph(),
+            rectangle_glyph(),
+            rectangle_glyph(),
+        ],
         false,
         Some(cmap),
     )
@@ -900,7 +964,10 @@ fn mapped_truetype_requires_explicit_supported_encoding() {
     let bytes = mapped_fixture(3, 1, false);
     for (encoding, error) in [
         ("", FontEncodingError::MissingEncoding),
-        ("/Encoding /MacExpertEncoding", FontEncodingError::UnsupportedEncoding),
+        (
+            "/Encoding /MacExpertEncoding",
+            FontEncodingError::UnsupportedEncoding,
+        ),
     ] {
         let pdf = mapped_pdf(&bytes, encoding, "/Flags 32");
         assert_eq!(
@@ -917,7 +984,9 @@ fn mapped_truetype_requires_exact_microsoft_unicode_cmap() {
         let pdf = mapped_pdf(&bytes, "/Encoding /WinAnsiEncoding", "/Flags 32");
         assert_eq!(
             read_classic_mapped_truetype(&pdf, 0, b"F1"),
-            Err(TrueTypeCodeError::Cmap(TrueTypeCmapError::UnsupportedEncoding))
+            Err(TrueTypeCodeError::Cmap(
+                TrueTypeCmapError::UnsupportedEncoding
+            ))
         );
     }
     let bytes = mapped_fixture(3, 1, true);
@@ -926,4 +995,102 @@ fn mapped_truetype_requires_exact_microsoft_unicode_cmap() {
         read_classic_mapped_truetype(&pdf, 0, b"F1"),
         Err(TrueTypeCodeError::Cmap(TrueTypeCmapError::InvalidGlyphId))
     );
+}
+
+fn text_pdf(content: &[u8]) -> PdfEnvelope {
+    let bytes = mapped_fixture(3, 1, false);
+    embedded_pdf_with_content(
+        "TrueType",
+        "/FontDescriptor 4 0 R /Encoding /WinAnsiEncoding /FirstChar 65 /LastChar 66 /Widths [25 30]",
+        "<< /Type /FontDescriptor /FontFile2 5 0 R /Flags 32 >>",
+        &bytes,
+        &format!("/Length1 {}", bytes.len()),
+        content,
+    )
+}
+
+#[test]
+fn text_raster_paints_multiple_glyphs_using_pdf_widths() {
+    let pdf = text_pdf(b"BT /F1 1000 Tf 4 4 Td (AA) Tj ET");
+    let raster = rasterize_classic_text_page(&pdf, 0, 72.0, 1.0).unwrap();
+    assert_eq!(raster.dimensions(), (64, 48));
+    assert_eq!(raster.pixel(4, 34), Some(gray(0)));
+    assert_eq!(raster.pixel(23, 43), Some(gray(0)));
+    assert_eq!(raster.pixel(24, 43), Some(gray(255)));
+    assert_eq!(raster.pixel(29, 34), Some(gray(0)));
+    assert_eq!(raster.pixel(48, 43), Some(gray(0)));
+    assert_eq!(raster.pixel(49, 43), Some(gray(255)));
+}
+
+#[test]
+fn text_raster_preserves_fill_colors_and_source_order() {
+    let pdf = text_pdf(b"1 0 0 rg BT /F1 1000 Tf 4 4 Td (A) Tj ET 0 0 1 rg BT /F1 1000 Tf 14 4 Td (A) Tj ET");
+    let raster = rasterize_classic_text_page(&pdf, 0, 72.0, 1.0).unwrap();
+    assert_eq!(
+        raster.pixel(4, 34),
+        Some(PdfRgb8 { red: 255, green: 0, blue: 0 })
+    );
+    assert_eq!(
+        raster.pixel(14, 34),
+        Some(PdfRgb8 { red: 0, green: 0, blue: 255 })
+    );
+}
+
+#[test]
+fn text_raster_respects_horizontal_scaling_and_rise() {
+    let pdf = text_pdf(b"BT /F1 500 Tf 200 Tz 4 Ts 4 4 Td (A) Tj ET");
+    let raster = rasterize_classic_text_page(&pdf, 0, 72.0, 1.0).unwrap();
+    assert_eq!(raster.pixel(4, 35), Some(gray(0)));
+    assert_eq!(raster.pixel(23, 39), Some(gray(0)));
+    assert_eq!(raster.pixel(24, 39), Some(gray(255)));
+    assert_eq!(raster.pixel(4, 40), Some(gray(255)));
+}
+
+#[test]
+fn text_raster_invisible_text_advances_without_mapping() {
+    let pdf = text_pdf(b"BT /F1 1000 Tf 4 4 Td 3 Tr (B) Tj 0 Tr (A) Tj ET");
+    let raster = rasterize_classic_text_page(&pdf, 0, 72.0, 1.0).unwrap();
+    assert_eq!(raster.pixel(4, 34), Some(gray(255)));
+    assert_eq!(raster.pixel(34, 34), Some(gray(0)));
+}
+
+#[test]
+fn text_raster_rejects_visible_unmapped_and_stroke_text() {
+    let pdf = text_pdf(b"BT /F1 1000 Tf 4 4 Td (AB) Tj ET");
+    assert!(matches!(
+        rasterize_classic_text_page(&pdf, 0, 72.0, 1.0),
+        Err(ClassicTextRasterError::Glyph {
+            glyph_index: 1,
+            error: TextGlyphRasterError::UnmappedCode(b'B'),
+            ..
+        })
+    ));
+    let pdf = text_pdf(b"BT /F1 1000 Tf 1 Tr (A) Tj ET");
+    assert!(matches!(
+        rasterize_classic_text_page(&pdf, 0, 72.0, 1.0),
+        Err(ClassicTextRasterError::Glyph {
+            error: TextGlyphRasterError::UnsupportedRenderMode,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn text_raster_rejects_mixed_paths_without_partial_output() {
+    let pdf = text_pdf(b"0 0 10 10 re f BT /F1 1000 Tf (A) Tj ET");
+    assert!(matches!(
+        rasterize_classic_text_page(&pdf, 0, 72.0, 1.0),
+        Err(ClassicTextRasterError::Layout(_))
+    ));
+}
+
+#[test]
+fn text_raster_empty_page_and_fractional_antialias() {
+    let pdf = text_pdf(b"");
+    let raster = rasterize_classic_text_page(&pdf, 0, 72.0, 1.0).unwrap();
+    assert!(raster.pixels().iter().all(|&pixel| pixel == gray(255)));
+    let pdf = text_pdf(b"BT /F1 1000 Tf 4.5 4 Td (A) Tj ET");
+    let raster = rasterize_classic_text_page(&pdf, 0, 72.0, 1.0).unwrap();
+    assert_eq!(raster.pixel(4, 34), Some(gray(128)));
+    assert_eq!(raster.pixel(5, 34), Some(gray(0)));
 }

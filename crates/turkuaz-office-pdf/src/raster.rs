@@ -8,17 +8,22 @@
 use crate::color::{ColorConversionError, PdfRgb8, device_color_to_rgb8};
 use crate::config::{
     ANTIALIAS_GRID, CURVE_FLATNESS_PIXELS, HAIRLINE_WIDTH_PIXELS, MAX_CURVE_SUBDIVISION_DEPTH,
-    MAX_GRAPHICS_NUMBER, MAX_PROJECTED_COORDINATE, MAX_RASTER_EDGES, MAX_RASTER_PIXELS,
-    MAX_RASTER_WORK, MAX_VECTOR_SEGMENTS,
+    MAX_DECODED_CONTENT_BYTES, MAX_GRAPHICS_NUMBER, MAX_PROJECTED_COORDINATE, MAX_RASTER_EDGES,
+    MAX_RASTER_PIXELS, MAX_RASTER_WORK, MAX_VECTOR_SEGMENTS,
 };
+use crate::content_filter::Budget;
 use crate::dash::split_linear_dashes;
+use crate::embedded_font::{MappedTrueTypeFont, TrueTypeCodeError, read_indexed_mapped_truetype};
 use crate::model::{
     ClassicPathPaint, PdfAffineMatrix, PdfEnvelope, PdfFillRule, PdfObjectReference, PdfPaintMode,
     PdfPathSegment, PdfPoint,
 };
 use crate::stroke::stroke_polygons;
-use crate::truetype_composite::{TrueTypeCompositeError, read_truetype_outline};
-use crate::truetype_face::TrueTypeFace;
+use crate::text_layout::{ClassicTextError, read_text_page_with_fonts};
+use crate::truetype_composite::{
+    TrueTypeCompositeError, read_bounded_truetype_outline, read_truetype_outline,
+};
+use crate::truetype_face::{TrueTypeFace, TrueTypeFaceError};
 use crate::vector_path::{ClassicVectorError, read_classic_vector_page};
 use crate::viewport::{
     ClassicViewportError, PdfViewport, ViewportError, read_classic_page_viewport,
@@ -766,5 +771,152 @@ pub fn rasterize_truetype_glyph(
     )
     .map_err(TrueTypeRasterError::Raster)?;
     resolve_samples(&mut page, width, height, &mut work).map_err(TrueTypeRasterError::Raster)?;
+    Ok(page)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextGlyphRasterError {
+    Font(TrueTypeCodeError),
+    UnsupportedRenderMode,
+    UnmappedCode(u8),
+    Outline(TrueTypeCompositeError),
+    Raster(RasterError),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClassicTextRasterError {
+    Layout(ClassicTextError),
+    Face(TrueTypeFaceError),
+    Viewport(ClassicViewportError),
+    Raster(RasterError),
+    Glyph {
+        glyph_index: usize,
+        stream: PdfObjectReference,
+        byte_offset: usize,
+        error: TextGlyphRasterError,
+    },
+}
+
+// @dev-id TO-PDF-TEXT-RASTER-001
+// @purpose Paint positioned text in source order into one shared sample buffer.
+// @reason Preserve PDF advances, affine transforms, colors and overlap.
+// @contract Fill and invisible text only; reject unsupported paints atomically.
+/// Render the supported text-only classic page subset with embedded
+/// nonsymbolic TrueType fonts. Fill text uses the full positioned em
+/// matrix and nonzero winding. Invisible text advances but is not painted.
+/// PDF widths remain authoritative. Font programs and face contexts are
+/// loaded once per visible binding; all glyph expansion and raster work
+/// shares one page budget. No stroke text, mixed path painting, clipping
+/// modes, system font fallback, hints, or transparency.
+///
+/// # Errors
+/// Returns layout, viewport, resource, unsupported mode, missing glyph,
+/// invalid geometry, allocation or work errors without a partial bitmap.
+pub fn rasterize_classic_text_page(
+    envelope: &PdfEnvelope,
+    page_index: usize,
+    dpi: f64,
+    zoom: f64,
+) -> Result<PdfRasterPage, ClassicTextRasterError> {
+    let viewport = read_classic_page_viewport(envelope, page_index, dpi, zoom)
+        .map_err(ClassicTextRasterError::Viewport)?;
+    let (width, height) = viewport.pixel_dimensions();
+    let sampled = viewport.supersampled(ANTIALIAS_GRID).map_err(|error| {
+        ClassicTextRasterError::Viewport(ClassicViewportError::Viewport(error))
+    })?;
+    let (sw, sh) = sampled.pixel_dimensions();
+    if u64::from(sw) * u64::from(sh) > MAX_RASTER_PIXELS {
+        return Err(ClassicTextRasterError::Raster(RasterError::AllocationLimit));
+    }
+    let (layout, fonts, index) =
+        read_text_page_with_fonts(envelope, page_index).map_err(ClassicTextRasterError::Layout)?;
+    let mut programs: Vec<Option<MappedTrueTypeFont<'_>>> =
+        (0..fonts.fonts.len()).map(|_| None).collect();
+    let mut budget = Budget::new();
+    let mut remaining = MAX_DECODED_CONTENT_BYTES;
+    let mut work = Work(MAX_RASTER_WORK);
+    for (glyph_index, glyph) in layout.glyphs.iter().enumerate() {
+        let wrap = |error| ClassicTextRasterError::Glyph {
+            glyph_index,
+            stream: glyph.stream,
+            byte_offset: glyph.byte_offset,
+            error,
+        };
+        if glyph.render_mode == 3 {
+            continue;
+        }
+        if glyph.render_mode != 0 {
+            return Err(wrap(TextGlyphRasterError::UnsupportedRenderMode));
+        }
+        let slot = &mut programs[glyph.font_index];
+        if slot.is_none() {
+            let font = read_indexed_mapped_truetype(
+                &fonts.fonts[glyph.font_index],
+                &index,
+                &mut budget,
+            )
+            .map_err(|error| wrap(TextGlyphRasterError::Font(error)))?;
+            let size = font.program.bytes().len();
+            remaining = remaining.checked_sub(size).ok_or_else(|| {
+                wrap(TextGlyphRasterError::Raster(RasterError::AllocationLimit))
+            })?;
+            *slot = Some(font);
+        }
+    }
+    let faces = programs
+        .iter()
+        .map(|program| program.as_ref().map(|font| font.program.face()).transpose())
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(ClassicTextRasterError::Face)?;
+    let mut page =
+        white_page(layout.page, &sampled, &mut work).map_err(ClassicTextRasterError::Raster)?;
+    for (glyph_index, glyph) in layout.glyphs.iter().enumerate() {
+        if glyph.render_mode == 3 {
+            continue;
+        }
+        let wrap = |error| ClassicTextRasterError::Glyph {
+            glyph_index,
+            stream: glyph.stream,
+            byte_offset: glyph.byte_offset,
+            error,
+        };
+        let id = programs[glyph.font_index]
+            .as_ref()
+            .and_then(|font| font.glyph_id(glyph.code))
+            .ok_or_else(|| wrap(TextGlyphRasterError::UnmappedCode(glyph.code)))?;
+        let face = faces[glyph.font_index]
+            .as_ref()
+            .ok_or_else(|| wrap(TextGlyphRasterError::Raster(RasterError::InvalidPath)))?;
+        let mut matrix = glyph.matrix;
+        let units = f64::from(face.head().units_per_em);
+        for value in &mut matrix.0[..4] {
+            *value /= units;
+        }
+        let raster_error = |error| wrap(TextGlyphRasterError::Raster(error));
+        sampled
+            .project_user_point(matrix, PdfPoint { x: 0.0, y: 0.0 })
+            .map_err(|error| raster_error(RasterError::Projection(error)))?;
+        let (segments, cost) = read_bounded_truetype_outline(
+            face,
+            id,
+            usize::try_from(work.0).unwrap_or(usize::MAX),
+        )
+        .map_err(|error| wrap(TextGlyphRasterError::Outline(error)))?;
+        work.charge(u64::try_from(cost).map_err(|_| raster_error(RasterError::WorkLimit))?)
+            .map_err(raster_error)?;
+        let edges = polygon_edges(&segments, matrix, &sampled, &mut work).map_err(raster_error)?;
+        let color = device_color_to_rgb8(glyph.fill)
+            .map_err(|error| raster_error(RasterError::Color(error)))?;
+        fill_edges(
+            &mut page,
+            &sampled,
+            &edges,
+            PdfFillRule::NonZero,
+            color,
+            &mut work,
+        )
+        .map_err(raster_error)?;
+    }
+    resolve_samples(&mut page, width, height, &mut work).map_err(ClassicTextRasterError::Raster)?;
     Ok(page)
 }

@@ -1302,3 +1302,26 @@ Corrected the fixture to body.as_slice() in the follow-up.
 Windows was pending at review. Neither embedded nor mapped-font
 tests are verified until a new candidate passes. No runtime
 parser behavior or CI gate was changed.
+
+P-PDF.30F.9/10 review: commit 6706399 workspace-ci 49504171600.
+Windows and Ubuntu workspace runtime PASS; composite suite 41/41
+on each OS, including 7 embedded and 6 mapped font tests.
+Rust quality Format failed; 16 exact hunks applied from job
+152402089524. Clippy NOT RUN. Community preview and reachability PASS.
+
+## P-PDF.30F.11 - Text-only classic page raster bridge
+
+GOAL: paint supported positioned text into one shared 2x2 sample
+canvas in original source order. Use PDF text matrix and widths,
+divide its linear em coefficients by unitsPerEm, apply viewport and
+nonzero winding. Fill mode 0 and invisible mode 3 only. Reject stroke
+text, clipping, mixed paths and unsupported fonts without partial
+output. Keep existing path-only APIs unchanged. Load font programs
+and face contexts once per visible binding. Bound retained font data
+and share decoder work and page raster/outline work; charge each
+outline visit including empty leaves. No system fallback or hinting.
+
+ACCEPTANCE: seven synthetic PDF tests for widths, paint order, colors,
+horizontal scale/rise, invisible text, missing glyph, stroke and mixed
+path rejection, empty page and fractional samples. Candidate local
+build/fmt/clippy/tests NOT RUN (no Rust toolchain). No merge/release.

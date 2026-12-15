@@ -272,7 +272,7 @@ impl Expansion<'_, '_> {
         if bytes.len() > MAX_TTF_GLYPH_BYTES {
             return Err(TrueTypeCompositeError::InputLimit);
         }
-        self.charge(bytes.len())?;
+        self.charge(bytes.len() + 1)?;
         self.stack.push(id);
         let result = if bytes.starts_with(&[0xff, 0xff]) {
             self.composite(id, bytes)
@@ -398,18 +398,19 @@ fn expand(
     face: &TrueTypeFace<'_>,
     glyph_id: u16,
     resolve_metrics: bool,
-) -> Result<(Vec<PdfPathSegment>, u16), TrueTypeCompositeError> {
+    work_limit: usize,
+) -> Result<(Vec<PdfPathSegment>, u16, usize), TrueTypeCompositeError> {
     let mut expansion = Expansion {
         face,
         stack: Vec::new(),
         visits: MAX_TTF_COMPONENT_VISITS,
-        work: MAX_TTF_OUTLINE_WORK,
+        work: work_limit,
         output: Vec::new(),
         points: Vec::new(),
         resolve_metrics,
     };
     let source = expansion.visit(glyph_id)?;
-    Ok((expansion.output, source))
+    Ok((expansion.output, source, work_limit - expansion.work))
 }
 
 /// Resolve simple or composite glyphs to closed cubic paths.
@@ -427,7 +428,17 @@ pub fn read_truetype_outline(
     face: &TrueTypeFace<'_>,
     glyph_id: u16,
 ) -> Result<Vec<PdfPathSegment>, TrueTypeCompositeError> {
-    expand(face, glyph_id, false).map(|(segments, _)| segments)
+    expand(face, glyph_id, false, MAX_TTF_OUTLINE_WORK).map(|(segments, _, _)| segments)
+}
+
+// Share the page-wide outline work budget without relaxing per-glyph limits.
+pub(crate) fn read_bounded_truetype_outline(
+    face: &TrueTypeFace<'_>,
+    glyph_id: u16,
+    remaining: usize,
+) -> Result<(Vec<PdfPathSegment>, usize), TrueTypeCompositeError> {
+    expand(face, glyph_id, false, remaining.min(MAX_TTF_OUTLINE_WORK))
+        .map(|(segments, _, work)| (segments, work))
 }
 
 /// Resolve geometry and effective unhinted horizontal metrics together.
@@ -444,7 +455,7 @@ pub fn read_truetype_measured_outline(
     face: &TrueTypeFace<'_>,
     glyph_id: u16,
 ) -> Result<TrueTypeMeasuredOutline, TrueTypeCompositeError> {
-    let (segments, metric_source) = expand(face, glyph_id, true)?;
+    let (segments, metric_source, _) = expand(face, glyph_id, true, MAX_TTF_OUTLINE_WORK)?;
     let metric = read_truetype_horizontal_metrics(face)
         .and_then(|metrics| metrics.glyph_metric(metric_source))
         .map_err(TrueTypeCompositeError::Metrics)?;

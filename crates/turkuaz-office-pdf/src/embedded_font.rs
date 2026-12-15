@@ -91,7 +91,11 @@ pub(crate) fn read_indexed_embedded_truetype<'a>(
     }
     if [b"FontFile".as_slice(), b"FontFile3".as_slice()]
         .iter()
-        .any(|key| descriptor.get(*key).is_some_and(|value| *value != PdfValue::Null))
+        .any(|key| {
+            descriptor
+                .get(*key)
+                .is_some_and(|value| *value != PdfValue::Null)
+        })
     {
         return Err(EmbeddedTrueTypeError::ConflictingFontPrograms);
     }
@@ -141,8 +145,8 @@ pub fn read_classic_embedded_truetype<'a>(
 ) -> Result<EmbeddedTrueTypeFont<'a>, EmbeddedTrueTypeError> {
     let (tree, index) = read_tree_indexed(envelope)
         .map_err(|error| EmbeddedTrueTypeError::Resources(FontResourceError::Tree(error)))?;
-    let fonts = read_fonts_indexed(&tree, &index, page_index)
-        .map_err(EmbeddedTrueTypeError::Resources)?;
+    let fonts =
+        read_fonts_indexed(&tree, &index, page_index).map_err(EmbeddedTrueTypeError::Resources)?;
     let font = fonts
         .fonts
         .iter()
@@ -229,7 +233,9 @@ pub fn read_classic_mapped_truetype<'a>(
     resource_name: &[u8],
 ) -> Result<MappedTrueTypeFont<'a>, TrueTypeCodeError> {
     let (tree, index) = read_tree_indexed(envelope).map_err(|error| {
-        TrueTypeCodeError::Embedded(EmbeddedTrueTypeError::Resources(FontResourceError::Tree(error)))
+        TrueTypeCodeError::Embedded(EmbeddedTrueTypeError::Resources(FontResourceError::Tree(
+            error,
+        )))
     })?;
     let fonts = read_fonts_indexed(&tree, &index, page_index)
         .map_err(|error| TrueTypeCodeError::Embedded(EmbeddedTrueTypeError::Resources(error)))?;
@@ -237,6 +243,8 @@ pub fn read_classic_mapped_truetype<'a>(
         .fonts
         .iter()
         .find(|font| font.name == resource_name)
-        .ok_or(TrueTypeCodeError::Embedded(EmbeddedTrueTypeError::FontNotFound))?;
+        .ok_or(TrueTypeCodeError::Embedded(
+            EmbeddedTrueTypeError::FontNotFound,
+        ))?;
     read_indexed_mapped_truetype(font, &index, &mut Budget::new())
 }
