@@ -6,6 +6,10 @@
 // Bagimli Oldugu Katman: Config
 
 export const IPC_COMMANDS = {
+  pdfOpenDocument: "pdf_open_document",
+  pdfGetDocument: "pdf_get_document",
+  pdfRenderPage: "pdf_render_page",
+  pdfCloseDocument: "pdf_close_document",
   sheetCreateDocument: "sheet_create_document",
   sheetGetDocument: "sheet_get_document",
   sheetGetEvaluatedCell: "sheet_get_evaluated_cell",

@@ -12,6 +12,7 @@ interface StartCenterProps {
   readonly language: LanguageService;
   readonly onOpenWriter: () => void;
   readonly onOpenSheet: () => void;
+  readonly onOpenPdf: () => void;
 }
 
 export function StartCenter(props: StartCenterProps) {
@@ -81,13 +82,14 @@ export function StartCenter(props: StartCenterProps) {
             </span>
           </article>
 
-          <article class="start-center__module-card start-center__module-card--disabled">
+          <button type="button" class="start-center__module-card start-center__module-card--pdf" onClick={props.onOpenPdf}>
             <SuiteIcon kind="pdf" size={54} decorative />
             <span class="start-center__module-copy">
               <strong>{props.language.text("startCenterPdf")}</strong>
-              <span>{props.language.text("startCenterComingSoon")}</span>
+              <span>{props.language.text("startCenterPdfDescription")}</span>
             </span>
-          </article>
+            <span class="start-center__module-arrow" aria-hidden="true">›</span>
+          </button>
         </section>
 
         <section class="start-center__section">

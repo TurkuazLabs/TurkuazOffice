@@ -5,6 +5,8 @@
 // # Aciklama: Writer ve Sheet controller, repo, service, formula helper, dialog ve Tauri IPC bagimliliklarini merkezi enjekte eder
 // Bagimli Oldugu Katman: Config
 
+import { PdfViewerService } from "../services/pdf-viewer.service";
+import { TauriPdfTool } from "../tools/tauri-pdf.tool";
 import { SheetController } from "../controllers/sheet.controller";
 import { WriterController } from "../controllers/writer.controller";
 import { ClipboardService } from "../services/clipboard.service";
@@ -79,6 +81,7 @@ const clipboardService = new ClipboardService(
 const keyboardShortcutService = new KeyboardShortcutService();
 
 export const APP_CONTAINER = {
+  pdfViewerService: new PdfViewerService(new TauriPdfTool()),
   sheetController: new SheetController(
     sheetSessionService,
     sheetKeyboardShortcutService,

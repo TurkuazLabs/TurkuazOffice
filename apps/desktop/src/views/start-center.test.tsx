@@ -15,7 +15,7 @@ import { StartCenter } from "./start-center";
 
 let dispose: (() => void) | null = null;
 
-function mount(onOpenWriter = vi.fn(), onOpenSheet = vi.fn()) {
+function mount(onOpenWriter = vi.fn(), onOpenSheet = vi.fn(), onOpenPdf = vi.fn()) {
   const root = document.createElement("div");
   document.body.append(root);
   dispose = render(
@@ -24,11 +24,12 @@ function mount(onOpenWriter = vi.fn(), onOpenSheet = vi.fn()) {
         language={new LanguageService("tr-TR")}
         onOpenWriter={onOpenWriter}
         onOpenSheet={onOpenSheet}
+        onOpenPdf={onOpenPdf}
       />
     ),
     root,
   );
-  return { root, onOpenWriter, onOpenSheet };
+  return { root, onOpenWriter, onOpenSheet, onOpenPdf };
 }
 
 afterEach(() => {
@@ -38,6 +39,14 @@ afterEach(() => {
 });
 
 describe("StartCenter", () => {
+  it("opens PDF through its existing application card", () => {
+    const { root, onOpenPdf, onOpenWriter, onOpenSheet } = mount();
+    root.querySelector<HTMLButtonElement>(".start-center__module-card--pdf")?.click();
+    expect(onOpenPdf).toHaveBeenCalledTimes(1);
+    expect(onOpenWriter).not.toHaveBeenCalled();
+    expect(onOpenSheet).not.toHaveBeenCalled();
+  });
+
   it("opens Writer and Sheet through their own launch cards", () => {
     const { root, onOpenWriter, onOpenSheet } = mount();
     const writer = root.querySelector<HTMLButtonElement>(".start-center__module-card--writer");

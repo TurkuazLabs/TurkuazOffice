@@ -791,3 +791,20 @@ Native dialog/IPC smoke NOT RUN. Prior e739ef2 189 PDF tests per OS
 PASS; three exact format corrections and desktop service activated
 at 36b37be. New candidate build/fmt/clippy/tests NOT RUN.
 No merge/release.
+
+## P-PDF.28B.2 - SolidJS desktop preview surface
+
+GOAL: activate the existing Start Center PDF card and compose a
+read-only PDF shell using the shared titlebar and theme tokens.
+Use binary Tauri response -> validated PNG signature -> data URL
+under the unchanged CSP. Single-flight session service coordinates
+open/cancel, bounded page navigation, zoom, AA, close and home.
+Clear stale preview on render failure, preserve existing session
+on cancelled/failed open. Add UTF-8 Turkish and English labels.
+No arbitrary file path, new dependency, file association, export
+write or permission change. Native and GUI smoke remain required.
+
+ACCEPTANCE: four frontend service tests and one Start Center
+dispatch test. Prior active 36b37be workspace-ci 49467080918 was
+pending during development; native IPC candidate c471597 and this
+frontend candidate remain unverified. No merge/release.

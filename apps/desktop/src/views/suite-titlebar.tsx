@@ -9,11 +9,12 @@ import type { LanguageService } from "../language/language-service";
 import { SuiteIcon, type SuiteIconKind } from "./suite-icon";
 
 interface SuiteTitlebarProps {
-  readonly moduleIcon: Extract<SuiteIconKind, "writer" | "sheet">;
+  readonly moduleIcon: Extract<SuiteIconKind, "writer" | "sheet" | "pdf">;
   readonly moduleName: string;
   readonly documentName: string;
   readonly language: LanguageService;
   readonly onHome?: () => void;
+  readonly homeDisabled?: boolean;
 }
 
 export function SuiteTitlebar(props: SuiteTitlebarProps) {
@@ -31,6 +32,7 @@ export function SuiteTitlebar(props: SuiteTitlebarProps) {
           type="button"
           class="office-titlebar__home"
           onClick={props.onHome}
+          disabled={props.homeDisabled}
           title={props.language.text("backToStartCenter")}
         >
           <SuiteIcon kind="home" size={18} decorative />
