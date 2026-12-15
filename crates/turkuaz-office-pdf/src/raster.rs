@@ -2,21 +2,23 @@
 // Amac: Sinirli PDF poligon dolgularini RGB8 piksel tamponuna cizer
 // Modul - FileType: Service - Rust
 // Version: 0.2.0
-// Aciklama: Opaque scanline fill with bounded adaptive cubic flattening
+// Aciklama: Opaque scanline fill, cubic flattening and static TrueType glyph preview
 // Bagimli Oldugu Katman: Service -> Model -> Config
 
 use crate::color::{ColorConversionError, PdfRgb8, device_color_to_rgb8};
 use crate::config::{
     ANTIALIAS_GRID, CURVE_FLATNESS_PIXELS, HAIRLINE_WIDTH_PIXELS, MAX_CURVE_SUBDIVISION_DEPTH,
-    MAX_PROJECTED_COORDINATE, MAX_RASTER_EDGES, MAX_RASTER_PIXELS, MAX_RASTER_WORK,
-    MAX_VECTOR_SEGMENTS,
+    MAX_GRAPHICS_NUMBER, MAX_PROJECTED_COORDINATE, MAX_RASTER_EDGES, MAX_RASTER_PIXELS,
+    MAX_RASTER_WORK, MAX_VECTOR_SEGMENTS,
 };
 use crate::dash::split_linear_dashes;
 use crate::model::{
-    ClassicPathPaint, PdfEnvelope, PdfFillRule, PdfObjectReference, PdfPaintMode, PdfPathSegment,
-    PdfPoint,
+    ClassicPathPaint, PdfAffineMatrix, PdfEnvelope, PdfFillRule, PdfObjectReference, PdfPaintMode,
+    PdfPathSegment, PdfPoint,
 };
 use crate::stroke::stroke_polygons;
+use crate::truetype_composite::{TrueTypeCompositeError, read_truetype_outline};
+use crate::truetype_face::TrueTypeFace;
 use crate::vector_path::{ClassicVectorError, read_classic_vector_page};
 use crate::viewport::{
     ClassicViewportError, PdfViewport, ViewportError, read_classic_page_viewport,
@@ -50,6 +52,13 @@ pub enum ClassicRasterError {
         byte_offset: usize,
         error: RasterError,
     },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TrueTypeRasterError {
+    InvalidFontSize,
+    Outline(TrueTypeCompositeError),
+    Raster(RasterError),
 }
 
 /// Row-major opaque RGB8 pixels, top-left origin.
@@ -149,7 +158,8 @@ fn flatten_cubic(
 }
 
 fn polygon_edges(
-    paint: &ClassicPathPaint,
+    segments: &[PdfPathSegment],
+    matrix: PdfAffineMatrix,
     viewport: &PdfViewport,
     work: &mut Work,
 ) -> Result<Vec<Edge>, RasterError> {
@@ -158,10 +168,10 @@ fn polygon_edges(
     let mut start = None;
     let project = |point| {
         viewport
-            .project_user_point(paint.state.matrix, point)
+            .project_user_point(matrix, point)
             .map_err(RasterError::Projection)
     };
-    for segment in &paint.segments {
+    for segment in segments {
         match *segment {
             PdfPathSegment::Move(point) => {
                 if let (Some(last), Some(first)) = (current, start) {
@@ -441,7 +451,7 @@ fn render_paint(
     work.charge(u64::try_from(paint.segments.len()).map_err(|_| RasterError::WorkLimit)?)?;
     if let PdfPaintMode::Fill(rule) | PdfPaintMode::FillStroke(rule) = paint.mode {
         let color = device_color_to_rgb8(paint.state.fill).map_err(RasterError::Color)?;
-        let edges = polygon_edges(paint, viewport, work)?;
+        let edges = polygon_edges(&paint.segments, paint.state.matrix, viewport, work)?;
         fill_edges(page, viewport, &edges, rule, color, work)?;
     }
     if matches!(
@@ -629,33 +639,16 @@ fn rasterize(
             .supersampled(sample_grid)
             .map_err(|error| ClassicRasterError::Viewport(ClassicViewportError::Viewport(error)))?
     };
+    // Check the sample budget before reading page content.
     let (width, height) = viewport.pixel_dimensions();
-    let count = u64::from(width) * u64::from(height);
-    if count > MAX_RASTER_PIXELS {
+    if u64::from(width) * u64::from(height) > MAX_RASTER_PIXELS {
         return Err(ClassicRasterError::Raster(RasterError::AllocationLimit));
     }
     let vector =
         read_classic_vector_page(envelope, page_index).map_err(ClassicRasterError::Vector)?;
-    let count_usize = usize::try_from(count)
-        .map_err(|_| ClassicRasterError::Raster(RasterError::AllocationLimit))?;
-    let mut pixels = Vec::new();
-    pixels
-        .try_reserve_exact(count_usize)
-        .map_err(|_| ClassicRasterError::Raster(RasterError::AllocationFailed))?;
-    let white = PdfRgb8 {
-        red: 255,
-        green: 255,
-        blue: 255,
-    };
-    pixels.resize(count_usize, white);
-    let mut page = PdfRasterPage {
-        page: vector.page,
-        width,
-        height,
-        pixels,
-    };
     let mut work = Work(MAX_RASTER_WORK);
-    work.charge(count).map_err(ClassicRasterError::Raster)?;
+    let mut page = white_page(vector.page, &viewport, &mut work)
+        .map_err(ClassicRasterError::Raster)?;
     for paint in &vector.paints {
         render_paint(
             &mut page,
@@ -675,5 +668,103 @@ fn rasterize(
         resolve_samples(&mut page, output_width, output_height, &mut work)
             .map_err(ClassicRasterError::Raster)?;
     }
+    Ok(page)
+}
+
+fn white_page(
+    reference: PdfObjectReference,
+    viewport: &PdfViewport,
+    work: &mut Work,
+) -> Result<PdfRasterPage, RasterError> {
+    let (width, height) = viewport.pixel_dimensions();
+    let count = u64::from(width) * u64::from(height);
+    if count > MAX_RASTER_PIXELS {
+        return Err(RasterError::AllocationLimit);
+    }
+    work.charge(count)?;
+    let count = usize::try_from(count).map_err(|_| RasterError::AllocationLimit)?;
+    let mut pixels = Vec::new();
+    pixels
+        .try_reserve_exact(count)
+        .map_err(|_| RasterError::AllocationFailed)?;
+    pixels.resize(
+        count,
+        PdfRgb8 {
+            red: 255,
+            green: 255,
+            blue: 255,
+        },
+    );
+    Ok(PdfRasterPage {
+        page: reference,
+        width,
+        height,
+        pixels,
+    })
+}
+
+// @dev-id TO-PDF-TTF-RASTER-001
+// @purpose Paint a validated static glyph using the existing PDF scanline core.
+// @reason Keep cubic, clipping, antialias and resource policies in one renderer.
+// @contract Font origin is in default user space; no hinting or text advance.
+/// Render one unhinted TrueType glyph in black on a white viewport canvas.
+/// The baseline origin is supplied in default PDF user coordinates; font size
+/// is in the same units per em. The viewport applies rotation, DPI and zoom.
+/// Uses nonzero winding and the existing 2x2 antialiasing sample budget.
+/// Raw outline coordinates are used without side-bearing or phantom-point
+/// adjustments. Empty glyphs produce a white canvas. No PDF font resolution,
+/// text shaping, hint execution, transparent compositing or page text painting.
+///
+/// # Errors
+/// Rejects invalid size/origin, malformed outlines, excessive sample
+/// allocation, coordinate projection, edge or work limits.
+pub fn rasterize_truetype_glyph(
+    face: &TrueTypeFace<'_>,
+    glyph_id: u16,
+    viewport: &PdfViewport,
+    font_size: f64,
+    origin: PdfPoint,
+) -> Result<PdfRasterPage, TrueTypeRasterError> {
+    let scale = font_size / f64::from(face.head().units_per_em);
+    if !font_size.is_finite() || font_size > MAX_GRAPHICS_NUMBER || scale <= 0.0 {
+        return Err(TrueTypeRasterError::InvalidFontSize);
+    }
+    let matrix = PdfAffineMatrix([scale, 0.0, 0.0, scale, origin.x, origin.y]);
+    // Validate placement even for an empty outline.
+    viewport
+        .project_user_point(matrix, PdfPoint { x: 0.0, y: 0.0 })
+        .map_err(|error| TrueTypeRasterError::Raster(RasterError::Projection(error)))?;
+    let (width, height) = viewport.pixel_dimensions();
+    let sampled = viewport
+        .supersampled(ANTIALIAS_GRID)
+        .map_err(|error| TrueTypeRasterError::Raster(RasterError::Projection(error)))?;
+    let (sample_width, sample_height) = sampled.pixel_dimensions();
+    if u64::from(sample_width) * u64::from(sample_height) > MAX_RASTER_PIXELS {
+        return Err(TrueTypeRasterError::Raster(RasterError::AllocationLimit));
+    }
+    let segments = read_truetype_outline(face, glyph_id).map_err(TrueTypeRasterError::Outline)?;
+    let mut work = Work(MAX_RASTER_WORK);
+    let segment_count = u64::try_from(segments.len())
+        .map_err(|_| TrueTypeRasterError::Raster(RasterError::WorkLimit))?;
+    work.charge(segment_count)
+        .map_err(TrueTypeRasterError::Raster)?;
+    let edges = polygon_edges(&segments, matrix, &sampled, &mut work)
+        .map_err(TrueTypeRasterError::Raster)?;
+    let mut page = white_page(viewport.page(), &sampled, &mut work)
+        .map_err(TrueTypeRasterError::Raster)?;
+    fill_edges(
+        &mut page,
+        &sampled,
+        &edges,
+        PdfFillRule::NonZero,
+        PdfRgb8 {
+            red: 0,
+            green: 0,
+            blue: 0,
+        },
+        &mut work,
+    )
+    .map_err(TrueTypeRasterError::Raster)?;
+    resolve_samples(&mut page, width, height, &mut work).map_err(TrueTypeRasterError::Raster)?;
     Ok(page)
 }

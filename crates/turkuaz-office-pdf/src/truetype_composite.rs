@@ -302,11 +302,7 @@ impl Expansion<'_, '_> {
         Ok(())
     }
 
-    fn composite(
-        &mut self,
-        glyph_id: u16,
-        bytes: &[u8],
-    ) -> Result<u16, TrueTypeCompositeError> {
+    fn composite(&mut self, glyph_id: u16, bytes: &[u8]) -> Result<u16, TrueTypeCompositeError> {
         let mut cursor = Cursor(bytes);
         let _ = cursor.signed()?;
         let x_min = cursor.signed()?;

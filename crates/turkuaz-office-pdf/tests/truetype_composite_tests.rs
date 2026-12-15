@@ -6,8 +6,10 @@
 // Bagimli Oldugu Katman: Test -> Service
 
 use turkuaz_office_pdf::{
-    PdfPathSegment, PdfPoint, TrueTypeCompositeError, TrueTypeFaceError, TrueTypeHorizontalMetric,
-    TrueTypeMetricsError, read_truetype_face, read_truetype_measured_outline, read_truetype_outline,
+    ClassicPageGeometry, PdfObjectReference, PdfPathSegment, PdfPoint, PdfRectangle, PdfRgb8,
+    PdfViewport, RasterError, TrueTypeCompositeError, TrueTypeFaceError, TrueTypeHorizontalMetric,
+    TrueTypeMetricsError, TrueTypeRasterError, rasterize_truetype_glyph, read_truetype_face,
+    read_truetype_measured_outline, read_truetype_outline,
 };
 
 fn header(count: i16) -> Vec<u8> {
@@ -424,5 +426,161 @@ fn measured_outline_requires_metrics_and_preserves_cycle_checks() {
     assert_eq!(
         read_truetype_measured_outline(&face, 0),
         Err(TrueTypeCompositeError::Cycle)
+    );
+}
+
+fn rectangle_glyph() -> Vec<u8> {
+    let mut glyph = header(1);
+    // Four on-curve points: (0,0), (20,0), (20,10), (0,10).
+    glyph.extend_from_slice(&[0, 3, 0, 0, 0x31, 0x33, 0x35, 0x23, 20, 20, 10]);
+    glyph
+}
+
+fn glyph_viewport(width: f64, height: f64, rotation: u16, dpi: f64) -> PdfViewport {
+    let bounds = PdfRectangle {
+        left: 0.0,
+        bottom: 0.0,
+        right: width,
+        top: height,
+    };
+    let geometry = ClassicPageGeometry {
+        page: PdfObjectReference {
+            object_number: 1,
+            generation: 0,
+        },
+        media_box: bounds,
+        crop_box: bounds,
+        rotation_degrees: rotation,
+        user_unit: 1.0,
+        width_points: width,
+        height_points: height,
+    };
+    PdfViewport::new(&geometry, dpi, 1.0).unwrap()
+}
+
+fn gray(value: u8) -> PdfRgb8 {
+    PdfRgb8 {
+        red: value,
+        green: value,
+        blue: value,
+    }
+}
+
+#[test]
+fn glyph_raster_maps_design_units_to_pixels_at_baseline() {
+    let bytes = fixture(&[rectangle_glyph()]);
+    let face = read_truetype_face(&bytes).unwrap();
+    let viewport = glyph_viewport(32.0, 24.0, 0, 72.0);
+    let raster =
+        rasterize_truetype_glyph(&face, 0, &viewport, 1000.0, PdfPoint { x: 4.0, y: 4.0 })
+            .unwrap();
+    assert_eq!(raster.dimensions(), (32, 24));
+    assert_eq!(raster.page, viewport.page());
+    assert_eq!(raster.pixel(4, 10), Some(gray(0)));
+    assert_eq!(raster.pixel(23, 19), Some(gray(0)));
+    assert_eq!(raster.pixel(24, 19), Some(gray(255)));
+    assert_eq!(raster.pixel(4, 20), Some(gray(255)));
+    assert_eq!(raster.pixels().iter().filter(|&&p| p == gray(0)).count(), 200);
+}
+
+#[test]
+fn glyph_raster_antialiases_fractional_baseline_offsets() {
+    let bytes = fixture(&[rectangle_glyph()]);
+    let face = read_truetype_face(&bytes).unwrap();
+    let viewport = glyph_viewport(32.0, 24.0, 0, 72.0);
+    let raster =
+        rasterize_truetype_glyph(&face, 0, &viewport, 1000.0, PdfPoint { x: 4.5, y: 4.0 })
+            .unwrap();
+    assert_eq!(raster.pixel(4, 10), Some(gray(128)));
+    assert_eq!(raster.pixel(5, 10), Some(gray(0)));
+    assert_eq!(raster.pixel(24, 10), Some(gray(128)));
+    assert_eq!(raster.pixel(25, 10), Some(gray(255)));
+}
+
+#[test]
+fn glyph_raster_respects_font_size_and_viewport_dpi() {
+    let bytes = fixture(&[rectangle_glyph()]);
+    let face = read_truetype_face(&bytes).unwrap();
+    let viewport = glyph_viewport(32.0, 24.0, 0, 144.0);
+    let raster =
+        rasterize_truetype_glyph(&face, 0, &viewport, 500.0, PdfPoint { x: 2.0, y: 2.0 })
+            .unwrap();
+    assert_eq!(raster.dimensions(), (64, 48));
+    assert_eq!(raster.pixel(4, 34), Some(gray(0)));
+    assert_eq!(raster.pixel(23, 43), Some(gray(0)));
+    assert_eq!(raster.pixel(24, 43), Some(gray(255)));
+}
+
+#[test]
+fn glyph_raster_reuses_composite_geometry_and_viewport_rotation() {
+    let bytes = fixture(&[rectangle_glyph(), translated(0, 10, 5)]);
+    let face = read_truetype_face(&bytes).unwrap();
+    let viewport = glyph_viewport(40.0, 24.0, 90, 72.0);
+    let raster =
+        rasterize_truetype_glyph(&face, 1, &viewport, 1000.0, PdfPoint { x: 0.0, y: 0.0 })
+            .unwrap();
+    assert_eq!(raster.dimensions(), (24, 40));
+    assert_eq!(raster.pixel(5, 10), Some(gray(0)));
+    assert_eq!(raster.pixel(14, 29), Some(gray(0)));
+    assert_eq!(raster.pixel(15, 29), Some(gray(255)));
+}
+
+#[test]
+fn glyph_raster_handles_empty_and_partially_clipped_glyphs() {
+    let bytes = fixture(&[vec![], rectangle_glyph()]);
+    let face = read_truetype_face(&bytes).unwrap();
+    let viewport = glyph_viewport(12.0, 12.0, 0, 72.0);
+    let origin = PdfPoint { x: -5.0, y: -5.0 };
+    let empty = rasterize_truetype_glyph(&face, 0, &viewport, 1000.0, origin).unwrap();
+    assert!(empty.pixels().iter().all(|&pixel| pixel == gray(255)));
+    let clipped = rasterize_truetype_glyph(&face, 1, &viewport, 1000.0, origin).unwrap();
+    assert_eq!(clipped.pixel(0, 7), Some(gray(0)));
+    assert_eq!(clipped.pixel(11, 11), Some(gray(0)));
+    assert_eq!(clipped.pixel(0, 6), Some(gray(255)));
+    assert_eq!(
+        clipped.pixels().iter().filter(|&&p| p == gray(0)).count(),
+        60
+    );
+}
+
+#[test]
+fn glyph_raster_rejects_invalid_sizes_placement_and_outline() {
+    let bytes = fixture(&[vec![], translated(1, 0, 0)]);
+    let face = read_truetype_face(&bytes).unwrap();
+    let viewport = glyph_viewport(32.0, 24.0, 0, 72.0);
+    let origin = PdfPoint { x: 0.0, y: 0.0 };
+    for size in [0.0, -1.0, f64::NAN, f64::INFINITY, 1.0e12] {
+        assert_eq!(
+            rasterize_truetype_glyph(&face, 0, &viewport, size, origin),
+            Err(TrueTypeRasterError::InvalidFontSize)
+        );
+    }
+    assert!(matches!(
+        rasterize_truetype_glyph(
+            &face,
+            0,
+            &viewport,
+            1000.0,
+            PdfPoint {
+                x: f64::NAN,
+                y: 0.0,
+            },
+        ),
+        Err(TrueTypeRasterError::Raster(RasterError::Projection(_)))
+    ));
+    assert_eq!(
+        rasterize_truetype_glyph(&face, 1, &viewport, 1000.0, origin),
+        Err(TrueTypeRasterError::Outline(TrueTypeCompositeError::Cycle))
+    );
+}
+
+#[test]
+fn glyph_raster_rejects_sample_allocation_before_rendering() {
+    let bytes = fixture(&[rectangle_glyph()]);
+    let face = read_truetype_face(&bytes).unwrap();
+    let viewport = glyph_viewport(3000.0, 3000.0, 0, 72.0);
+    assert_eq!(
+        rasterize_truetype_glyph(&face, 0, &viewport, 1000.0, PdfPoint { x: 0.0, y: 0.0 }),
+        Err(TrueTypeRasterError::Raster(RasterError::AllocationLimit))
     );
 }

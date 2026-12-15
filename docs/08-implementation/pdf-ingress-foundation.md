@@ -1219,3 +1219,30 @@ metrics, nested selection, point placement, ambiguous source,
 unsupported transform, missing tables and cycles. Candidate
 compile/fmt/clippy/tests NOT RUN locally (Rust toolchain unavailable).
 No merge/release. Manual acceptance consolidated.
+
+P-PDF.30F.7 review: active 996ce03 workspace-ci 49489984227
+Windows and Ubuntu composite tests 21/21 PASS per OS, including
+seven measured-outline tests. Web, frontend, WASM, reachability and
+community preview PASS. Rust quality Format failed; both exact
+hunks from job 152354026064 applied here. Clippy NOT RUN.
+
+## P-PDF.30F.8 - Static TrueType glyph raster bridge
+
+GOAL: rasterize one resolved simple or composite glyph into an opaque
+RGB8 viewport canvas using the existing PDF polygon fill, adaptive cubic
+subdivision, nonzero winding and 2x2 supersampling. Convert design units
+to default user space by font size / unitsPerEm and explicit baseline
+origin; reuse viewport DPI, rotation, crop and zoom. Share allocation,
+edge and raster work limits with the existing page renderer. Reject
+nonfinite or invalid placements even for empty glyphs. No additional
+raster engine, no new dependencies, no font fallback or PDF text
+integration yet. Raw outline origin is retained; no side-bearing or
+phantom adjustment, hinting, variation or shaping. Output is a glyph
+preview, not a composited PDF page.
+
+ACCEPTANCE: seven synthetic tests cover exact filled pixels,
+fractional antialiasing, font size and DPI, composite rotation, empty
+and clipped glyphs, invalid input/cycles and sample budget rejection.
+Existing page raster tests must remain passing. Candidate local
+build/fmt/clippy/tests NOT RUN (no Rust toolchain); remote evidence
+pending. Manual acceptance consolidated. No merge/release.

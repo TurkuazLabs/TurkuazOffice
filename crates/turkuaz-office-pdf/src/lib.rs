@@ -91,8 +91,9 @@ pub use page_geometry::PageGeometryError;
 pub use page_tree::{ClassicPageTreeError, read_classic_page_layout, read_classic_page_tree};
 pub use png::{PngEncodeError, encode_raster_png};
 pub use raster::{
-    ClassicRasterError, PdfRasterPage, RasterError, rasterize_classic_antialiased_page,
-    rasterize_classic_fill_page, rasterize_classic_path_page,
+    ClassicRasterError, PdfRasterPage, RasterError, TrueTypeRasterError,
+    rasterize_classic_antialiased_page, rasterize_classic_fill_page, rasterize_classic_path_page,
+    rasterize_truetype_glyph,
 };
 pub use service::{PdfInputError, read_pdf_envelope};
 pub use text_layout::{
