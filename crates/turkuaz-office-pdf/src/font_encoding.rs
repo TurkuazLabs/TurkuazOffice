@@ -38,7 +38,7 @@ const WIN_ANSI: [&str; 8] = [
 ];
 const MAC_ROMAN: [&str; 8] = [
     "Adieresis Aring Ccedilla Eacute Ntilde Odieresis Udieresis aacute agrave acircumflex adieresis atilde aring ccedilla eacute egrave",
-    "ecircumflex edieresis iacute igrave icircumflex idieresis ntilde oacute ograve ocircumflex otilde uacute ugrave ucircumflex udieresis",
+    "ecircumflex edieresis iacute igrave icircumflex idieresis ntilde oacute ograve ocircumflex odieresis otilde uacute ugrave ucircumflex udieresis",
     "dagger degree cent sterling section bullet paragraph germandbls registered copyright trademark acute dieresis - AE Oslash",
     "- plusminus - - yen mu - - - - - ordfeminine ordmasculine - ae oslash",
     "questiondown exclamdown logicalnot - florin - - guillemotleft guillemotright ellipsis space Agrave Atilde Otilde OE oe",

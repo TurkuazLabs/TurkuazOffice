@@ -60,6 +60,9 @@ fn mac_roman_preserves_pdf_subset_and_distinct_high_slots() {
         read_simple_font_encoding(&font("TrueType", Some(name("MacRomanEncoding")))).unwrap();
     assert_eq!(encoding.glyph_name(127), None);
     assert_eq!(encoding.glyph_name(128), Some(b"Adieresis".as_slice()));
+    assert_eq!(encoding.glyph_name(0x9a), Some(b"odieresis".as_slice()));
+    assert_eq!(encoding.glyph_name(0x9f), Some(b"udieresis".as_slice()));
+    assert_eq!(encoding.glyph_name(0xa0), Some(b"dagger".as_slice()));
     assert_eq!(encoding.glyph_name(0xad), None);
     assert_eq!(encoding.glyph_name(0xde), Some(b"fi".as_slice()));
     assert_eq!(encoding.glyph_name(0xff), Some(b"caron".as_slice()));

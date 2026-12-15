@@ -890,3 +890,12 @@ Consolidated manual acceptance remains deferred. No merge/release.
 P-PDF.30C review: exact SHA cb9a8f4 Rust quality failed Format;
 applied 18 exact rustfmt hunks from job 152287910379. Rust tests
 pending at review; no Clippy PASS claim. No merge/release.
+
+P-PDF.30B regression correction: exact SHA cb9a8f4 Ubuntu unit test
+predefined_rows_have_exact_slot_counts failed (15 != 16). The
+MacRoman 0x90 row lacked odieresis at 0x9A, shifting subsequent
+codes. Corrected the row and checked all 22 static table rows
+against locally installed ReportLab reference encoding data.
+Added assertions for 0x9A, 0x9F and 0xA0 to the existing integration
+test. Rust runtime regression remains NOT RUN for this correction.
+No merge/release.
