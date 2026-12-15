@@ -60,9 +60,8 @@ fn destination(bytes: &[u8]) -> Result<String, ToUnicodeError> {
     if bytes.is_empty() || !bytes.len().is_multiple_of(2) {
         return Err(ToUnicodeError::InvalidUtf16);
     }
-    let units = bytes
-        .chunks_exact(2)
-        .map(|pair| u16::from_be_bytes([pair[0], pair[1]]));
+    let (pairs, _) = bytes.as_chunks::<2>();
+    let units = pairs.iter().map(|pair| u16::from_be_bytes(*pair));
     char::decode_utf16(units)
         .map(|value| value.map_err(|_| ToUnicodeError::InvalidUtf16))
         .collect()

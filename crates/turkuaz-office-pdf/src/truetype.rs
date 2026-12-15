@@ -140,7 +140,7 @@ pub fn parse_truetype_directory(bytes: &[u8]) -> Result<TrueTypeDirectory<'_>, T
         .ok_or(TrueTypeError::TruncatedDirectory)?;
     let mut tables: Vec<TrueTypeTable> = Vec::with_capacity(count);
     let mut regions = Vec::with_capacity(count);
-    for record in directory.chunks_exact(RECORD_BYTES) {
+    for record in directory.as_chunks::<RECORD_BYTES>().0 {
         let tag = [record[0], record[1], record[2], record[3]];
         if !valid_tag(tag) {
             return Err(TrueTypeError::InvalidTag);

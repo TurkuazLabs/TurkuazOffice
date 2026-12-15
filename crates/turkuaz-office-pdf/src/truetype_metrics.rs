@@ -160,10 +160,8 @@ pub fn parse_truetype_horizontal_metrics<'a>(
     if hmtx.len() != expected {
         return Err(TrueTypeMetricsError::InvalidMetricsLength);
     }
-    let max = hmtx[..explicit_bytes]
-        .chunks_exact(LONG_METRIC_BYTES)
-        .map(|record| unsigned(record, 0))
-        .max();
+    let (records, _) = hmtx[..explicit_bytes].as_chunks::<LONG_METRIC_BYTES>();
+    let max = records.iter().map(|record| unsigned(record, 0)).max();
     if max != Some(header.advance_width_max) {
         return Err(TrueTypeMetricsError::InvalidAdvanceMaximum);
     }

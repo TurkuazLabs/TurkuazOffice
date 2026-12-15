@@ -123,7 +123,7 @@ fn append_component(component: &str, output: &mut String) -> Result<(), GlyphUni
         if hex.is_empty() || hex.len() % 4 != 0 {
             return Err(GlyphUnicodeError::InvalidName);
         }
-        for group in hex.as_bytes().chunks_exact(4) {
+        for group in hex.as_bytes().as_chunks::<4>().0 {
             let group = std::str::from_utf8(group).map_err(|_| GlyphUnicodeError::InvalidName)?;
             output.push(hex_scalar(group)?);
         }

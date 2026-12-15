@@ -189,7 +189,7 @@ fn format12(bytes: &[u8], glyph_count: u16) -> Result<Mapping, TrueTypeCmapError
         return Err(TrueTypeCmapError::InvalidLength);
     }
     let mut groups: Vec<Group> = Vec::with_capacity(count);
-    for record in bytes[FORMAT12_HEADER..length].chunks_exact(GROUP_BYTES) {
+    for record in bytes[FORMAT12_HEADER..length].as_chunks::<GROUP_BYTES>().0 {
         let first = long(record, 0);
         let last = long(record, 4);
         let glyph = long(record, 8);
@@ -258,7 +258,7 @@ fn parse_selected_cmap(
         .ok_or(TrueTypeCmapError::InvalidHeader)?;
     let mut chosen = None;
     let mut best = 0;
-    for record in records.chunks_exact(ENCODING_RECORD) {
+    for record in records.as_chunks::<ENCODING_RECORD>().0 {
         let offset = size(long(record, 4))?;
         if offset < end {
             return Err(TrueTypeCmapError::InvalidOffset);
