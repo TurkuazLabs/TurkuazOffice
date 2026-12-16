@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/04-operations/release-distribution.md
 Amac: Windows Linux ve gelecek platformlar icin build, signing, updater ve paket dagitim sinirlarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.7
+Version: 0.2.8
 Aciklama: Release artifactlarinin izlenebilir ve dogrulanabilir olmasini saglayan operasyon politikasi
 Bagimli Oldugu Katman: Documentation
 -->
@@ -37,6 +37,7 @@ RPM/Flatpak/Snap sonraki distribution ihtiyacina gore acilir.
 - Test belgesi gecici izole profil altinda olusturulur; tam Unicode metin, ZIP girdileri, CRC, manifest kimligi/revizyonu, yeniden acilan arayuz metni ve degismeyen SHA256 denetlenir. Sentetik testler gercek GUI kabul kaniti degildir.
 - GTK Save, izole HOME klasorune gider; AT-SPI, dogrulanmis Office PID ve Save File dialogu icinde gorunur Name etiketli alani bulur, focus ve dosya adini dogrular, yalniz etkin Save dugmesini calistirir. Open Location tam yolu kullanir. CI native dialog dili sabitlenir. X11 pencere sahipligi ve executable kimligi dogrulanir. Beklenmeyen bagli dialog onaylanmaz. Hata anindaki ekran goruntusu ve pencere agaci artifacta eklenir.
 - Kayit ve tekrar acilis sonrasinda gorunen tum Writer paragraf metinleri TKO test icerigiyle birebir eslesmelidir; tekrar eden veya fazla paragraf kabul edilmez. Yeni belge bos ve onceki dosya yolundan ayrilmis olmalidir. DOM durum JSON kayitlari ve ekran goruntuleri basarisiz adimda da saklanir.
+- Open dialogu yalniz yeni, gorunur, dogrulanmis Office PID'sine ait ve tam Open File baslikli pencere olarak kabul edilir. Transient owner yoksa PID ve baslik zorunludur; farkli owner ve birden fazla eslesme reddedilir. Dialog bulunamazsa pencere agaci, PID/owner ozellikleri ve ekran goruntusu saklanir.
 - Kaydedilen test TKO ve ekran goruntuleri ayni CI artifactinda saklanir. Bu Linux testi Windows GUI, FUSE, Sheet kalicilik veya production onayi yerine gecmez.
 
 ## Signing

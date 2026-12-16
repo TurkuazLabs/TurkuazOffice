@@ -1,14 +1,14 @@
 # Dosya Yolu: REPO_ROOT/tools/test_writer_native_workflow.py
 # Amac: Native dialog seciminin guvenli pencere kontratini test eder
 # Modul - FileType: Test - Python
-# Version: 0.1.4
+# Version: 0.1.5
 # Aciklama: Sentetik X11 sahiplik ve belirsizlik negatif fixture testleri
 # Bagimli Oldugu Katman: Test -> Tool
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 from writer_native_workflow import (transient_owner, owned_dialog, enter_path, chooser_closed,
-                                    expected_writer_state, MARKER)
+                                    expected_writer_state, MARKER, find_open_dialog)
 
 
 class DialogTests(unittest.TestCase):
@@ -30,6 +30,32 @@ class DialogTests(unittest.TestCase):
             owned_dialog({3, 4}, set(), 256, lambda _: 'window id # 0x100')
 
 
+    def test_open_accepts_unowned_same_process(self):
+        self.assertEqual(find_open_dialog({2, 3}, {2}, 256, 123,
+                         lambda _: 'WM_TRANSIENT_FOR: not found.',
+                         lambda _: 'Open File', lambda _: 123), 3)
+
+    def test_open_rejects_other_process(self):
+        self.assertIsNone(find_open_dialog({3}, set(), 256, 123,
+                          lambda _: 'WM_TRANSIENT_FOR: not found.',
+                          lambda _: 'Open File', lambda _: 456))
+
+    def test_open_rejects_other_parent(self):
+        self.assertIsNone(find_open_dialog({3}, set(), 256, 123,
+                          lambda _: 'window id # 0x200',
+                          lambda _: 'Open File', lambda _: 123))
+
+    def test_open_rejects_wrong_title_and_old_window(self):
+        self.assertIsNone(find_open_dialog({2, 3}, {2}, 256, 123,
+                          lambda _: 'WM_TRANSIENT_FOR: not found.',
+                          lambda window: 'Open File' if window == 2 else 'Warning', lambda _: 123))
+
+    def test_open_rejects_ambiguous_matches(self):
+        with self.assertRaisesRegex(ValueError, 'Ambiguous'):
+            find_open_dialog({3, 4}, set(), 256, 123,
+                             lambda _: 'WM_TRANSIENT_FOR: not found.',
+                             lambda _: 'Open File', lambda _: 123)
+
     def exercise_path(self, mode, focus=3, dialog_pid=123):
         sent = []
 
@@ -38,6 +64,8 @@ class DialogTests(unittest.TestCase):
                 return 'WM_TRANSIENT_FOR(WINDOW): window id # 0x100'
             if args[1] == 'getwindowfocus':
                 return str(focus)
+            if args[1] == 'getwindowname':
+                return 'Open File'
             if args[1] == 'getwindowpid':
                 return str(dialog_pid)
             sent.append(args[1:])
@@ -68,6 +96,10 @@ class DialogTests(unittest.TestCase):
     def test_wrong_dialog_process_rejected(self):
         with self.assertRaisesRegex(ValueError, 'process mismatch'):
             self.exercise_path('save', dialog_pid=456)
+
+    def test_open_wrong_process_input_rejected(self):
+        with self.assertRaisesRegex(ValueError, 'ownership or focus changed'):
+            self.exercise_path('open', dialog_pid=456)
 
     def test_focus_changed_rejected(self):
         with self.assertRaisesRegex(ValueError, 'ownership or focus changed'):

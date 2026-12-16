@@ -1,7 +1,7 @@
 # Dosya Yolu: REPO_ROOT/tools/writer_native_workflow.py
 # Amac: Writer native dosya secicisi ile TKO save/open kabul testi
 # Modul - FileType: Test - Python
-# Version: 0.1.4
+# Version: 0.1.5
 # Aciklama: WebDriver ribbon ve X11 GTK dialogu, gercek dosya ve UI kaniti
 # Bagimli Oldugu Katman: CI -> Native WebView -> Writer
 
@@ -21,6 +21,7 @@ SAVE = 'button[aria-keyshortcuts="Control+S Meta+S"]'
 NEW = 'button[aria-keyshortcuts="Control+N Meta+N"]'
 OPEN = 'button[aria-keyshortcuts="Control+O Meta+O"]'
 MARKER = 'Turkuaz Office belge: ğüşİöç'
+OPEN_DIALOG_TITLE = 'Open File'
 TRANSIENT = re.compile(r'window id # (0x[0-9a-fA-F]+)')
 
 
@@ -50,14 +51,43 @@ def owned_dialog(windows, previous, parent, properties):
     return matches[0] if matches else None
 
 
+def open_dialog_matches(window, parent, pid, properties, title, process):
+    # Some GTK open choosers are not transient. Only trust the verified
+    # Office process and the exact native chooser title, never an arbitrary window.
+    return (title(window) == OPEN_DIALOG_TITLE and process(window) == pid and
+            transient_owner(properties(window)) in (None, parent))
+
+
+def find_open_dialog(windows, previous, parent, pid, properties, title, process):
+    matches = [window for window in windows - previous
+               if open_dialog_matches(window, parent, pid, properties, title, process)]
+    if len(matches) > 1:
+        raise ValueError('Ambiguous Writer open chooser')
+    return matches[0] if matches else None
+
+
+def window_properties(window):
+    return command('xprop', '-id', str(window), 'WM_TRANSIENT_FOR')
+
+
+def window_title(window):
+    return command('xdotool', 'getwindowname', str(window)).strip()
+
+
+def window_process(window):
+    return int(command('xdotool', 'getwindowpid', str(window)).strip())
+
+
 def enter_path(dialog, parent, path, mode, pid):
     if mode not in ('save', 'open'):
         raise ValueError('Unsupported native chooser mode')
 
     def send(*args):
-        if (dialog not in visible_windows() or
-                transient_owner(command('xprop', '-id', str(dialog), 'WM_TRANSIENT_FOR')) != parent or
-                int(command('xdotool', 'getwindowfocus').strip()) != dialog):
+        if dialog not in visible_windows():
+            raise ValueError('Native chooser no longer visible')
+        owned = (transient_owner(window_properties(dialog)) == parent if mode == 'save' else
+                 open_dialog_matches(dialog, parent, pid, window_properties, window_title, window_process))
+        if not owned or int(command('xdotool', 'getwindowfocus').strip()) != dialog:
             raise ValueError('Native chooser ownership or focus changed')
         command('xdotool', *args)
 
@@ -87,18 +117,32 @@ def chooser_closed(dialog, parent, previous):
 
 
 def select_native_file(previous, parent, path, mode, evidence, wait_for, pid):
-    # Only send keys to a new visible dialog explicitly owned by the Office window.
-    dialog = wait_for('owned GTK file chooser', lambda: owned_dialog(
-        visible_windows(), previous, parent,
-        lambda window: command('xprop', '-id', str(window), 'WM_TRANSIENT_FOR')))
     log = evidence / f'writer-{mode}-dialog.txt'
-    log.write_text(command('xprop', '-id', str(dialog), 'WM_NAME', 'WM_TRANSIENT_FOR'), encoding='utf-8')
+    log.write_text(f'mode={mode} parent={parent} pid={pid} previous={sorted(previous)}\n', encoding='utf-8')
     try:
+        if mode == 'save':
+            dialog = wait_for('owned GTK save chooser', lambda: owned_dialog(
+                visible_windows(), previous, parent, window_properties))
+        elif mode == 'open':
+            dialog = wait_for('verified GTK open chooser', lambda: find_open_dialog(
+                visible_windows(), previous, parent, pid, window_properties, window_title, window_process))
+        else:
+            raise ValueError('Unsupported native chooser mode')
+        with log.open('a', encoding='utf-8') as stream:
+            stream.write(command('xprop', '-id', str(dialog), 'WM_NAME', 'WM_TRANSIENT_FOR', '_NET_WM_PID'))
         command('xdotool', 'windowfocus', '--sync', str(dialog))
         enter_path(dialog, parent, path, mode, pid)
         wait_for('native chooser closed', lambda: chooser_closed(dialog, parent, previous))
     except Exception:
-        # Capture the isolated display before cleanup; never dismiss an unknown alert.
+        # Capture even discovery failures, including each new window's ownership.
+        # Never dismiss an unknown alert or send input to an external process.
+        try:
+            with log.open('a', encoding='utf-8') as stream:
+                for window in sorted(visible_windows() - previous):
+                    stream.write(f'\nwindow={window}\n')
+                    stream.write(command('xprop', '-id', str(window), 'WM_NAME', 'WM_TRANSIENT_FOR', '_NET_WM_PID'))
+        except (OSError, subprocess.SubprocessError):
+            pass
         for diagnostic in (
             ('xwininfo', '-root', '-tree'),
             ('scrot', '-z', '-o', str(evidence / f'writer-{mode}-dialog-failure.png')),
