@@ -1,7 +1,7 @@
 # 📄 Dosya Yolu: REPO_ROOT/.github/workflows/community-preview.yml
 # 📌 Amac: Community Writer Preview icin Windows raw EXE ve Linux DEB/AppImage paketlerini gercek CI runner'larinda uretir
 # 📌 Modul - FileType: Config - YAML
-# Version: 0.3.17
+# Version: 0.3.18
 # Aciklama: Pull request ve manuel calistirmalarda TurkuazInstaller icin ham EXE, SHA-256 checksum ve GitHub Actions artifactlari uretir
 # Bagimli Oldugu Katman: CI | Distribution
 
@@ -23,6 +23,7 @@ on:
       - "tools/test-windows-preview-install.ps1"
       - "tools/test-office-native-webview.py"
       - "tools/writer_native_workflow.py"
+      - "tools/writer_native_accessibility.py"
       - "tools/writer_tko_evidence.py"
       - "tools/test_writer_native_workflow.py"
       - "tools/test_writer_tko_evidence.py"
@@ -42,6 +43,7 @@ on:
       - "tools/test-windows-preview-install.ps1"
       - "tools/test-office-native-webview.py"
       - "tools/writer_native_workflow.py"
+      - "tools/writer_native_accessibility.py"
       - "tools/writer_tko_evidence.py"
       - "tools/test_writer_native_workflow.py"
       - "tools/test_writer_tko_evidence.py"
@@ -390,7 +392,7 @@ jobs:
             ubuntu:26.04) driver_package=webkitgtk-webdriver ;;
             *) echo "Unsupported WebDriver runner: $ID:$VERSION_ID" >&2; exit 1 ;;
           esac
-          sudo apt-get install -y "$driver_package" xvfb xauth dbus-x11 x11-utils libgles2 xdotool python3-yaml scrot
+          sudo apt-get install -y "$driver_package" xvfb xauth dbus-x11 x11-utils libgles2 xdotool python3-yaml scrot at-spi2-core
           command -v WebKitWebDriver
           cargo install tauri-driver --version 2.2.0 --locked
 
@@ -399,13 +401,14 @@ jobs:
         env:
           LC_ALL: C.UTF-8
           LANGUAGE: en
+          GTK_MODULES: gail:atk-bridge
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
           shopt -s nullglob
           debs=(target/release/bundle/deb/*.deb)
           [[ "${#debs[@]}" -eq 1 ]]
-          /usr/bin/python3 -m py_compile tools/test-office-native-webview.py tools/writer_native_workflow.py tools/writer_tko_evidence.py
+          /usr/bin/python3 -m py_compile tools/test-office-native-webview.py tools/writer_native_workflow.py tools/writer_tko_evidence.py tools/writer_native_accessibility.py
           /usr/bin/python3 tools/test_writer_tko_evidence.py
           /usr/bin/python3 tools/test_writer_native_workflow.py
           xvfb-run -a --server-args="-screen 0 1600x1000x24" dbus-run-session -- /usr/bin/python3 tools/test-office-native-webview.py \

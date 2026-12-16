@@ -1,14 +1,16 @@
 # Dosya Yolu: REPO_ROOT/tools/writer_native_workflow.py
 # Amac: Writer native dosya secicisi ile TKO save/open kabul testi
 # Modul - FileType: Test - Python
-# Version: 0.1.2
+# Version: 0.1.3
 # Aciklama: WebDriver ribbon ve X11 GTK dialogu, gercek dosya ve UI kaniti
 # Bagimli Oldugu Katman: CI -> Native WebView -> Writer
 
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import time
 
 from writer_tko_evidence import verify_document
@@ -47,7 +49,7 @@ def owned_dialog(windows, previous, parent, properties):
     return matches[0] if matches else None
 
 
-def enter_path(dialog, parent, path, mode):
+def enter_path(dialog, parent, path, mode, pid):
     if mode not in ('save', 'open'):
         raise ValueError('Unsupported native chooser mode')
 
@@ -58,17 +60,20 @@ def enter_path(dialog, parent, path, mode):
             raise ValueError('Native chooser ownership or focus changed')
         command('xdotool', *args)
 
-    # GTK Save: navigate to the isolated HOME, then enter only a basename.
-    # Open: use the location prompt with the exact absolute path.
     if mode == 'save':
+        # Navigate HOME using GTK, then address the actual Name field and Save
+        # button by accessibility rather than relying on keyboard mnemonics.
         send('key', '--clearmodifiers', 'alt+Home')
-        time.sleep(1)  # Allow the asynchronous GTK folder transition to settle.
-        send('key', '--clearmodifiers', 'alt+n')
+        time.sleep(1)
+        if int(command('xdotool', 'getwindowpid', str(dialog)).strip()) != pid:
+            raise ValueError('Native chooser process mismatch')
+        subprocess.run([sys.executable, str(Path(__file__).with_name('writer_native_accessibility.py')),
+                        '--pid', str(pid), '--filename', path.name], timeout=20, check=True)
     else:
         send('key', '--clearmodifiers', 'ctrl+l')
-    send('key', '--clearmodifiers', 'ctrl+a')
-    send('type', '--clearmodifiers', '--delay', '30', '--', path.name if mode == 'save' else str(path))
-    send('key', '--clearmodifiers', 'alt+s' if mode == 'save' else 'Return')
+        send('key', '--clearmodifiers', 'ctrl+a')
+        send('type', '--clearmodifiers', '--delay', '30', '--', str(path))
+        send('key', '--clearmodifiers', 'Return')
 
 
 def chooser_closed(dialog, parent, previous):
@@ -80,7 +85,7 @@ def chooser_closed(dialog, parent, previous):
     return dialog not in windows
 
 
-def select_native_file(previous, parent, path, mode, evidence, wait_for):
+def select_native_file(previous, parent, path, mode, evidence, wait_for, pid):
     # Only send keys to a new visible dialog explicitly owned by the Office window.
     dialog = wait_for('owned GTK file chooser', lambda: owned_dialog(
         visible_windows(), previous, parent,
@@ -89,7 +94,7 @@ def select_native_file(previous, parent, path, mode, evidence, wait_for):
     log.write_text(command('xprop', '-id', str(dialog), 'WM_NAME', 'WM_TRANSIENT_FOR'), encoding='utf-8')
     try:
         command('xdotool', 'windowfocus', '--sync', str(dialog))
-        enter_path(dialog, parent, path, mode)
+        enter_path(dialog, parent, path, mode, pid)
         wait_for('native chooser closed', lambda: chooser_closed(dialog, parent, previous))
     except Exception:
         # Capture the isolated display before cleanup; never dismiss an unknown alert.
@@ -111,8 +116,11 @@ def choose_file(session, selector, path, mode, evidence, wait_for):
                if command('xdotool', 'getwindowname', str(window)).strip() == 'Turkuaz Office']
     if len(parents) != 1:
         raise ValueError('Expected exactly one visible Office window')
+    pid = int(command('xdotool', 'getwindowpid', str(parents[0])).strip())
+    if pid <= 0 or Path(f'/proc/{pid}/exe').resolve(strict=True) != session.application:
+        raise ValueError('Office window process identity mismatch')
     with ThreadPoolExecutor(max_workers=1) as pool:
-        chooser = pool.submit(select_native_file, previous, parents[0], path, mode, evidence, wait_for)
+        chooser = pool.submit(select_native_file, previous, parents[0], path, mode, evidence, wait_for, pid)
         session.click(selector)
         chooser.result(timeout=45)
 

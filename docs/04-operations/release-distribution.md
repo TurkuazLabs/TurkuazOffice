@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/04-operations/release-distribution.md
 Amac: Windows Linux ve gelecek platformlar icin build, signing, updater ve paket dagitim sinirlarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.5
+Version: 0.2.6
 Aciklama: Release artifactlarinin izlenebilir ve dogrulanabilir olmasini saglayan operasyon politikasi
 Bagimli Oldugu Katman: Documentation
 -->
@@ -35,7 +35,7 @@ RPM/Flatpak/Snap sonraki distribution ihtiyacina gore acilir.
 - Mevcut Linux DEB WebView smoke, Writer arayuzunde gercek klavye girdisi ve ribbon Save/New/Open islemleriyle TKO dosya gidis-donusunu dogrular.
 - X11 dosya secicisine yalniz yeni ve Office ana penceresine ait transient dialog dogrulandiktan sonra girdi gonderilir. Belirsiz sahiplik test hatasidir; alternatif IPC veya dosya kayit yolu kullanilmaz.
 - Test belgesi gecici izole profil altinda olusturulur; tam Unicode metin, ZIP girdileri, CRC, manifest kimligi/revizyonu, yeniden acilan arayuz metni ve degismeyen SHA256 denetlenir. Sentetik testler gercek GUI kabul kaniti degildir.
-- GTK Save, Alt+Home ile izole HOME klasorune gider ve Name alanina yalniz dosya adini yazar; Open Location tam yolu kullanir. CI native dialog dili sabitlenir. Her girdi oncesi pencere sahipligi ve focus yeniden kontrol edilir. Beklenmeyen bagli dialog hata sayilir; onaylanmaz. Hata anindaki X11 ekran goruntusu ve pencere agaci artifacta eklenir.
+- GTK Save, izole HOME klasorune gider; AT-SPI, dogrulanmis Office PID ve Save File dialogu icinde gorunur Name etiketli alani bulur, focus ve dosya adini dogrular, yalniz etkin Save dugmesini calistirir. Open Location tam yolu kullanir. CI native dialog dili sabitlenir. X11 pencere sahipligi ve executable kimligi dogrulanir. Beklenmeyen bagli dialog onaylanmaz. Hata anindaki ekran goruntusu ve pencere agaci artifacta eklenir.
 - Kaydedilen test TKO ve ekran goruntuleri ayni CI artifactinda saklanir. Bu Linux testi Windows GUI, FUSE, Sheet kalicilik veya production onayi yerine gecmez.
 
 ## Signing

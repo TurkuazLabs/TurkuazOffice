@@ -1,7 +1,7 @@
 # Dosya Yolu: REPO_ROOT/tools/test_writer_native_workflow.py
 # Amac: Native dialog seciminin guvenli pencere kontratini test eder
 # Modul - FileType: Test - Python
-# Version: 0.1.2
+# Version: 0.1.3
 # Aciklama: Sentetik X11 sahiplik ve belirsizlik negatif fixture testleri
 # Bagimli Oldugu Katman: Test -> Tool
 import unittest
@@ -29,7 +29,7 @@ class DialogTests(unittest.TestCase):
             owned_dialog({3, 4}, set(), 256, lambda _: 'window id # 0x100')
 
 
-    def exercise_path(self, mode, focus=3):
+    def exercise_path(self, mode, focus=3, dialog_pid=123):
         sent = []
 
         def fake_command(*args):
@@ -37,27 +37,36 @@ class DialogTests(unittest.TestCase):
                 return 'WM_TRANSIENT_FOR(WINDOW): window id # 0x100'
             if args[1] == 'getwindowfocus':
                 return str(focus)
+            if args[1] == 'getwindowpid':
+                return str(dialog_pid)
             sent.append(args[1:])
             return ''
 
         with patch('writer_native_workflow.visible_windows', return_value={3}), patch(
                 'writer_native_workflow.command', side_effect=fake_command), patch(
-                'writer_native_workflow.time.sleep'):
-            enter_path(3, 256, Path('/tmp/home/Writer native belge.tko'), mode)
-        return sent
+                'writer_native_workflow.time.sleep'), patch('writer_native_workflow.subprocess.run') as run:
+            enter_path(3, 256, Path('/tmp/home/Writer native belge.tko'), mode, 123)
+        return sent, run
 
-    def test_save_home_basename_and_accept(self):
-        keys = self.exercise_path('save')
+    def test_save_home_and_accessibility_action(self):
+        keys, run = self.exercise_path('save')
+        self.assertEqual(len(keys), 1)
         self.assertEqual(keys[0][-1], 'alt+Home')
-        self.assertEqual(keys[1][-1], 'alt+n')
-        self.assertEqual(keys[3][-1], 'Writer native belge.tko')
-        self.assertEqual(keys[-1][-1], 'alt+s')
+        args = run.call_args.args[0]
+        self.assertTrue(args[1].endswith('writer_native_accessibility.py'))
+        self.assertEqual(args[2:], ['--pid', '123', '--filename', 'Writer native belge.tko'])
+        self.assertEqual(run.call_args.kwargs, {'timeout': 20, 'check': True})
 
     def test_open_location_and_accept(self):
-        keys = self.exercise_path('open')
+        keys, run = self.exercise_path('open')
         self.assertEqual(keys[0][-1], 'ctrl+l')
         self.assertEqual(keys[2][-1], '/tmp/home/Writer native belge.tko')
         self.assertEqual(keys[-1][-1], 'Return')
+        run.assert_not_called()
+
+    def test_wrong_dialog_process_rejected(self):
+        with self.assertRaisesRegex(ValueError, 'process mismatch'):
+            self.exercise_path('save', dialog_pid=456)
 
     def test_focus_changed_rejected(self):
         with self.assertRaisesRegex(ValueError, 'ownership or focus changed'):
