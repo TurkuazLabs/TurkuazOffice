@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/language/tr.ts
 // # 📌 Amac: Turkuaz Office Desktop Turkce UI metinlerini merkezi saglar
 // # 📌 Modul - FileType: Language - TypeScript
-// # Version: 0.12.0
+// # Version: 0.12.1
 // Writer recovery revision: P0.68 (shared module contract unchanged)
 // # Aciklama: Writer ve Sheet modul, ribbon, grid, Functions/Charts ve status alanlari icin ASCII Turkce label kaynagidir
 // Bagimli Oldugu Katman: Language
@@ -161,6 +161,7 @@ export const TR_LABELS: Readonly<Record<DesktopLabelKey, string>> = {
   writerReady: "Writer hazir",
   writerLoading: "Writer yukleniyor",
   writerError: "Writer islemi tamamlanamadi",
+  writerSplitClipboardRetry: "Kesme veya yapıştırma uygulanmadı. Paragraf bölme işlemi tamamlandıktan sonra tekrar deneyin.",
   revision: "Revizyon",
   paragraphs: "Paragraf",
   offlineLocal: "Yerel oturum",

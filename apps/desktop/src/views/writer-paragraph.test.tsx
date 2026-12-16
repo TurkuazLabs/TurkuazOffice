@@ -3,7 +3,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/views/writer-paragraph.test.tsx
 // # 📌 Amac: Writer Enter focus gecisinde stale blur commit tekrarini engeller
 // # 📌 Modul - FileType: Test - TSX
-// Version: 0.2.7
+// Version: 0.2.8
 // Aciklama: Enter ile split basladiginda eski contenteditable paragraf blur olsa bile ikinci kez commit edilmedigini dogrular
 // Bagimli Oldugu Katman: View -> Controller
 
@@ -176,6 +176,51 @@ describe("WriterParagraphEditor keyboard navigation", () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(root.querySelector("textarea")).toBeNull();
+  });
+
+  it.each(["cut", "paste"] as const)("reports blocked %s during split and permits retry", async (operation) => {
+    let resolveSplit!: () => void;
+    const splitPromise = new Promise<void>((resolve) => { resolveSplit = resolve; });
+    const cutSelection = vi.fn().mockResolvedValue(undefined);
+    const pasteSelection = vi.fn().mockResolvedValue(undefined);
+    const controller = {
+      registerRecoveryDraftFlusher: vi.fn().mockReturnValue(() => undefined),
+      restoreSelection: vi.fn(),
+      captureSelection: vi.fn(),
+      clearTypingStyle: vi.fn(),
+      splitParagraphFromEditor: vi.fn().mockReturnValue(splitPromise),
+      cutSelection,
+      pasteSelection,
+    } as never;
+    const root = document.createElement("div");
+    document.body.append(root);
+    const language = new LanguageService("tr-TR");
+    dispose = render(() => (
+      <WriterParagraphEditor paragraph={PARAGRAPH} controller={controller}
+        language={language} canMergeWithPrevious={false}
+        readOnly={false} renderScale={1} fontResolutions={[]} />
+    ), root);
+    const editor = root.querySelector<HTMLDivElement>(".writer-paragraph")!;
+    editor.dispatchEvent(new KeyboardEvent("keydown", {
+      key: "Enter", bubbles: true, cancelable: true,
+    }));
+    const blocked = new Event(operation, { bubbles: true, cancelable: true });
+    editor.dispatchEvent(blocked);
+    expect(blocked.defaultPrevented).toBe(true);
+    expect(cutSelection).not.toHaveBeenCalled();
+    expect(pasteSelection).not.toHaveBeenCalled();
+    expect(root.querySelector('[role="status"]')?.textContent)
+      .toBe(language.text("writerSplitClipboardRetry"));
+    expect(editor.textContent).toBe(PARAGRAPH.plainText);
+    resolveSplit();
+    await splitPromise;
+    await Promise.resolve();
+    await Promise.resolve();
+    const retry = new Event(operation, { bubbles: true, cancelable: true });
+    editor.dispatchEvent(retry);
+    expect(operation === "cut" ? cutSelection : pasteSelection)
+      .toHaveBeenCalledWith("p1", editor, retry);
+    expect(root.querySelector('[role="status"]')).toBeNull();
   });
 
   it("keeps unacknowledged buffered text available for copying after a failed replay", async () => {

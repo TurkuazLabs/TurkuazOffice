@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/language/en.ts
 // # 📌 Amac: Turkuaz Office Desktop English UI metinlerini merkezi saglar
 // # 📌 Modul - FileType: Language - TypeScript
-// Version: 0.12.0
+// Version: 0.12.1
 // Writer recovery revision: P0.68 (shared module contract unchanged)
 // Aciklama: Writer and Sheet module, ribbon, grid, file/recovery, print and status labels for en-US
 // Bagimli Oldugu Katman: Language
@@ -162,6 +162,7 @@ export const EN_LABELS: Readonly<Record<DesktopLabelKey, string>> = {
   writerReady: "Writer ready",
   writerLoading: "Writer loading",
   writerError: "Writer operation failed",
+  writerSplitClipboardRetry: "Cut or paste was not applied. Retry after the paragraph split finishes.",
   revision: "Revision",
   paragraphs: "Paragraphs",
   offlineLocal: "Local session",

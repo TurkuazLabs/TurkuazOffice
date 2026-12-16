@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/views/writer-paragraph.tsx
 // # 📌 Amac: Writer paragraph runlarini IME-aware contenteditable rich-text yuzeyinde render eder
 // # 📌 Modul - FileType: View - TSX
-// # Version: 0.2.8
+// # Version: 0.2.9
 // # Aciklama: Typography, paragraph alignment, clipboard, DOM input ve selection eventlerini Controller'a aktarir
 // Bagimli Oldugu Katman: View -> Controller -> Language
 
@@ -39,6 +39,7 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
   let pendingInput: WriterPendingSplitInput[] = [];
   const [unappliedInput, setUnappliedInput] = createSignal("");
   const [hasUnappliedInput, setHasUnappliedInput] = createSignal(false);
+  const [clipboardRetryRequired, setClipboardRetryRequired] = createSignal(false);
   let renderGeneration = 0;
   let disposed = false;
 
@@ -322,11 +323,13 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
       onCut={(event) => {
         if (splitPending) {
           event.preventDefault();
+          setClipboardRetryRequired(true);
           return;
         }
         if (props.readOnly) {
           return;
         }
+        setClipboardRetryRequired(false);
         closeTypingGroup();
         typingGroup = undefined;
         void props.controller.cutSelection(props.paragraph.id, editor, event);
@@ -334,11 +337,13 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
       onPaste={(event) => {
         if (splitPending) {
           event.preventDefault();
+          setClipboardRetryRequired(true);
           return;
         }
         if (props.readOnly) {
           return;
         }
+        setClipboardRetryRequired(false);
         closeTypingGroup();
         typingGroup = undefined;
         void props.controller.pasteSelection(props.paragraph.id, editor, event);
@@ -366,6 +371,9 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
       }}
     >
     </div>
+    <Show when={clipboardRetryRequired()}>
+      <div role="status">{props.language.text("writerSplitClipboardRetry")}</div>
+    </Show>
     <Show when={hasUnappliedInput()}>
       <div role="alert">
         <span>{props.language.text("writerError")}</span>
