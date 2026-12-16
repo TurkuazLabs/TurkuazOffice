@@ -1,7 +1,8 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/language/labels.ts
 // # 📌 Amac: Desktop UI label anahtarlarini typed kontrat olarak tanimlar
 // # 📌 Modul - FileType: Language - TypeScript
-// # Version: 0.12.1
+// # Version: 0.12.0
+// Writer clipboard retry revision: 0.12.1 (shared UI milestone unchanged)
 // Writer recovery revision: P0.68 (shared module contract unchanged)
 // # Aciklama: Writer ve Sheet modul, ribbon, grid, storage ve status kullanici metinlerini merkezi anahtarlara baglar
 // Bagimli Oldugu Katman: Language
