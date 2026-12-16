@@ -1,7 +1,7 @@
 # Dosya Yolu: REPO_ROOT/tools/writer_native_accessibility.py
-# Amac: GTK Name alanini ve kaydetme dugmesini AT-SPI ile kontrol eder
+# Amac: GTK dosya secicisinin dogrulanmis Save/Open eylemini AT-SPI ile kontrol eder
 # Modul - FileType: Test - Python
-# Version: 0.1.1
+# Version: 0.1.2
 # Aciklama: Izole CI surecinde PID, dialog, metin ve etkin dugme kontrati
 # Bagimli Oldugu Katman: Test -> AT-SPI -> GTK
 import argparse
@@ -106,7 +106,10 @@ class Accessibility:
             yield obj
             pending.extend(self.children(stack, obj))
 
-    def accept(self, pid, title, expected):
+    def accept(self, pid, title, expected, mode='save'):
+        if mode not in ('save', 'open'):
+            raise ValueError('Unsupported chooser mode')
+        button_name = 'Save' if mode == 'save' else 'Open'
         with ExitStack() as stack:
             desktop = self.own(stack, self.get_desktop(0))
             apps = [obj for obj in self.children(stack, desktop)
@@ -122,7 +125,7 @@ class Accessibility:
             entries, buttons = [], []
             for obj in self.descendants(stack, dialogs[0]):
                 role = self.string('accessible_get_role_name', obj)
-                if role == 'panel' and self.state(stack, obj, SHOWING):
+                if mode == 'save' and role == 'panel' and self.state(stack, obj, SHOWING):
                     siblings = self.children(stack, obj)
                     labels = [item for item in siblings
                               if self.string('accessible_get_role_name', item) == 'label'
@@ -132,12 +135,17 @@ class Accessibility:
                         entries.extend(item for item in siblings
                                        if self.string('accessible_get_role_name', item) == 'text'
                                        and self.state(stack, item, EDITABLE, ENABLED, SENSITIVE, SHOWING))
-                if role in ('button', 'push button') and self.string('accessible_get_name', obj) == 'Save' and self.state(stack, obj, SHOWING):
+                if (mode == 'open' and role in ('text', 'entry') and
+                        self.state(stack, obj, EDITABLE, ENABLED, SENSITIVE, SHOWING, FOCUSED)):
+                    entries.append(obj)
+                if role in ('button', 'push button') and self.string('accessible_get_name', obj) == button_name and self.state(stack, obj, SHOWING):
                     buttons.append(obj)
             if len(entries) != 1 or len(buttons) != 1:
                 return False
             entry = entries[0]
             if not self.state(stack, entry, FOCUSED):
+                if mode == 'open':
+                    return False
                 component = self.own(stack, self.accessible_get_component_iface(entry))
                 if not self.call('component_grab_focus', component):
                     raise RuntimeError('GTK Name focus rejected')
@@ -147,6 +155,8 @@ class Accessibility:
             if not 0 <= length <= 4096:
                 raise ValueError('GTK filename length outside test limit')
             if self.string('text_get_text', text, 0, length) != expected:
+                if mode == 'open':
+                    return False
                 editor = self.own(stack, self.accessible_get_editable_text_iface(entry))
                 if not self.call('editable_text_set_text_contents', editor, expected.encode('utf-8')):
                     raise RuntimeError('GTK Name edit rejected')
@@ -157,9 +167,9 @@ class Accessibility:
             indices = [i for i in range(self.call('action_get_n_actions', action))
                        if self.string('action_get_name', action, i) == 'click']
             if len(indices) != 1:
-                raise ValueError('GTK Save action is ambiguous or unavailable')
+                raise ValueError('GTK chooser action is ambiguous or unavailable')
             if not self.call('action_do_action', action, indices[0]):
-                raise RuntimeError('GTK Save action was rejected')
+                raise RuntimeError('GTK chooser action was rejected')
             return True
 
 
@@ -167,6 +177,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--pid', type=int, required=True)
     parser.add_argument('--filename', required=True)
+    parser.add_argument('--mode', choices=('save', 'open'), default='save')
     args = parser.parse_args()
     bridge = Accessibility()
     if bridge.init() != 0:
@@ -175,11 +186,12 @@ def main():
         bridge.set_timeout(2000, 2000)
         deadline = time.monotonic() + 8
         while time.monotonic() < deadline:
-            if bridge.accept(args.pid, 'Save File', args.filename):
-                print('GTK_SAVE_ENABLED_ACTION_PASS')
+            title = 'Save File' if args.mode == 'save' else 'Open File'
+            if bridge.accept(args.pid, title, args.filename, args.mode):
+                print(f'GTK_{args.mode.upper()}_ENABLED_ACTION_PASS')
                 return
             time.sleep(0.2)
-        raise RuntimeError('GTK Name field or enabled Save button not available')
+        raise RuntimeError('GTK verified text field or enabled chooser button not available')
     finally:
         bridge.exit()
 

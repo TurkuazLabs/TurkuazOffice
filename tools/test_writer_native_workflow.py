@@ -1,7 +1,7 @@
 # Dosya Yolu: REPO_ROOT/tools/test_writer_native_workflow.py
 # Amac: Native dialog seciminin guvenli pencere kontratini test eder
 # Modul - FileType: Test - Python
-# Version: 0.1.5
+# Version: 0.1.6
 # Aciklama: Sentetik X11 sahiplik ve belirsizlik negatif fixture testleri
 # Bagimli Oldugu Katman: Test -> Tool
 import unittest
@@ -90,8 +90,13 @@ class DialogTests(unittest.TestCase):
         keys, run = self.exercise_path('open')
         self.assertEqual(keys[0][-1], 'ctrl+l')
         self.assertEqual(keys[2][-1], '/tmp/home/Writer native belge.tko')
-        self.assertEqual(keys[-1][-1], 'Return')
-        run.assert_not_called()
+        self.assertEqual(len(keys), 3)
+        self.assertNotIn('Return', [key[-1] for key in keys])
+        args = run.call_args.args[0]
+        self.assertTrue(args[1].endswith('writer_native_accessibility.py'))
+        self.assertEqual(args[2:], ['--pid', '123', '--mode', 'open', '--filename',
+                                   '/tmp/home/Writer native belge.tko'])
+        self.assertEqual(run.call_args.kwargs, {'timeout': 20, 'check': True})
 
     def test_wrong_dialog_process_rejected(self):
         with self.assertRaisesRegex(ValueError, 'process mismatch'):
@@ -100,6 +105,10 @@ class DialogTests(unittest.TestCase):
     def test_open_wrong_process_input_rejected(self):
         with self.assertRaisesRegex(ValueError, 'ownership or focus changed'):
             self.exercise_path('open', dialog_pid=456)
+
+    def test_open_focus_changed_rejected(self):
+        with self.assertRaisesRegex(ValueError, 'ownership or focus changed'):
+            self.exercise_path('open', focus=4)
 
     def test_focus_changed_rejected(self):
         with self.assertRaisesRegex(ValueError, 'ownership or focus changed'):

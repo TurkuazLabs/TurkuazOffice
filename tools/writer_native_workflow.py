@@ -1,7 +1,7 @@
 # Dosya Yolu: REPO_ROOT/tools/writer_native_workflow.py
 # Amac: Writer native dosya secicisi ile TKO save/open kabul testi
 # Modul - FileType: Test - Python
-# Version: 0.1.5
+# Version: 0.1.6
 # Aciklama: WebDriver ribbon ve X11 GTK dialogu, gercek dosya ve UI kaniti
 # Bagimli Oldugu Katman: CI -> Native WebView -> Writer
 
@@ -82,13 +82,15 @@ def enter_path(dialog, parent, path, mode, pid):
     if mode not in ('save', 'open'):
         raise ValueError('Unsupported native chooser mode')
 
-    def send(*args):
+    def verify_input_target():
         if dialog not in visible_windows():
             raise ValueError('Native chooser no longer visible')
         owned = (transient_owner(window_properties(dialog)) == parent if mode == 'save' else
                  open_dialog_matches(dialog, parent, pid, window_properties, window_title, window_process))
         if not owned or int(command('xdotool', 'getwindowfocus').strip()) != dialog:
             raise ValueError('Native chooser ownership or focus changed')
+    def send(*args):
+        verify_input_target()
         command('xdotool', *args)
 
     if mode == 'save':
@@ -104,7 +106,14 @@ def enter_path(dialog, parent, path, mode, pid):
         send('key', '--clearmodifiers', 'ctrl+l')
         send('key', '--clearmodifiers', 'ctrl+a')
         send('type', '--clearmodifiers', '--delay', '30', '--', str(path))
-        send('key', '--clearmodifiers', 'Return')
+        # GTK may keep the location entry open after Return while completion
+        # resolves. Verify the exact typed path and invoke the enabled native
+        # Open action instead; the caller still requires chooser closure and
+        # the reopened canonical document to match the saved TKO.
+        verify_input_target()
+        subprocess.run([sys.executable, str(Path(__file__).with_name('writer_native_accessibility.py')),
+                        '--pid', str(pid), '--mode', 'open', '--filename', str(path)],
+                       timeout=20, check=True)
 
 
 def chooser_closed(dialog, parent, previous):
