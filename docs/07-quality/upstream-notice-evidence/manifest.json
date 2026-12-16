@@ -5,7 +5,8 @@
     "Modul - FileType": "Documentation - JSON",
     "Version:": "0.1.1",
     "Aciklama": "Orijinal lisans metinleri degistirilmez; dagitim onayi degildir",
-    "Bagimli Oldugu Katman": "CI -> Documentation"
+    "Bagimli Oldugu Katman": "CI -> Documentation",
+    "Version": "0.1.2"
   },
   "scope": "upstream candidate texts, not legal acceptance",
   "packages": [
@@ -177,6 +178,84 @@
           "local_path": "libappindicator-LICENSE-MIT.txt",
           "source_path": "LICENSE-MIT",
           "git_blob": "50e79e21ccd1454f00695108ae01eaff9569689a"
+        }
+      ]
+    },
+    {
+      "name": "jni-sys-macros",
+      "version": "0.4.1",
+      "repository": "https://github.com/jni-rs/jni-sys",
+      "commit": "64d77b7a5f119d7b55b4e2c169a4668067ff59e6",
+      "path_in_vcs": "jni-sys-macros",
+      "files": [
+        {
+          "local_path": "jni-sys-LICENSE-APACHE.txt",
+          "source_path": "LICENSE-APACHE",
+          "git_blob": "8f71f43fee3f78649d238238cbde51e6d7055c82"
+        },
+        {
+          "local_path": "jni-sys-LICENSE-MIT.txt",
+          "source_path": "LICENSE-MIT",
+          "git_blob": "2008402b8a1299cf118ea38e02116bfcc72e53c3"
+        }
+      ]
+    },
+    {
+      "name": "ndk",
+      "version": "0.9.0",
+      "repository": "https://github.com/rust-mobile/ndk",
+      "commit": "49bbbba16c58ff63cb8a0ad0eca5a9fb7ecaec25",
+      "path_in_vcs": "ndk",
+      "files": [
+        {
+          "local_path": "ndk-LICENSE-APACHE.txt",
+          "source_path": "LICENSE-APACHE",
+          "git_blob": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64"
+        },
+        {
+          "local_path": "ndk-LICENSE-MIT.txt",
+          "source_path": "LICENSE-MIT",
+          "git_blob": "9cf106272ac3b56b0c4c80218e8fc10a664ca5f4"
+        }
+      ]
+    },
+    {
+      "name": "ndk-sys",
+      "version": "0.6.0+11769913",
+      "repository": "https://github.com/rust-mobile/ndk",
+      "commit": "49bbbba16c58ff63cb8a0ad0eca5a9fb7ecaec25",
+      "path_in_vcs": "ndk-sys",
+      "files": [
+        {
+          "local_path": "ndk-LICENSE-APACHE.txt",
+          "source_path": "LICENSE-APACHE",
+          "git_blob": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64"
+        },
+        {
+          "local_path": "ndk-LICENSE-MIT.txt",
+          "source_path": "LICENSE-MIT",
+          "git_blob": "9cf106272ac3b56b0c4c80218e8fc10a664ca5f4"
+        }
+      ]
+    },
+    {
+      "name": "ndk-context",
+      "version": "0.1.1",
+      "repository": "https://github.com/rust-mobile/ndk",
+      "registry_declared_repository": "https://github.com/rust-windowing/android-ndk-rs",
+      "repository_resolution": "Registry and original Cargo.toml declare the historical repository; exact clean commit, package identity and matching license blobs verified in rust-mobile/ndk.",
+      "commit": "10f2ba388fca20f7349996ebae26ccda7a6fda5c",
+      "path_in_vcs": "ndk-context",
+      "files": [
+        {
+          "local_path": "ndk-LICENSE-APACHE.txt",
+          "source_path": "LICENSE-APACHE",
+          "git_blob": "261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64"
+        },
+        {
+          "local_path": "ndk-LICENSE-MIT.txt",
+          "source_path": "LICENSE-MIT",
+          "git_blob": "9cf106272ac3b56b0c4c80218e8fc10a664ca5f4"
         }
       ]
     }
