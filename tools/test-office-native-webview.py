@@ -2,7 +2,7 @@
 # Dosya Yolu: REPO_ROOT/tools/test-office-native-webview.py
 # Amac: DEB paketinden gercek Linux Tauri WebView suite smoke testi
 # Modul - Test Python
-# Version: 0.1.0
+# Version: 0.1.1
 # Aciklama: PR #83 WebDriver altyapisi; paket butunlugu ve suite navigasyonu
 # Bagimli Oldugu Katman: CI -> Native WebView -> Desktop UI
 
@@ -25,14 +25,14 @@ ELEMENT_KEY = "element-6066-11e4-a52e-4f735466cecf"
 HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
-def request(method, path, payload=None):
+def request(method, path, payload=None, *, timeout=15):
     data = None if payload is None else json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(
         BASE_URL + path, data=data, method=method,
         headers={"Content-Type": "application/json"},
     )
     try:
-        with HTTP.open(req, timeout=15) as response:
+        with HTTP.open(req, timeout=timeout) as response:
             result = json.load(response)
     except urllib.error.HTTPError as error:
         raise RuntimeError(f"WebDriver {method} {path}: HTTP {error.code}") from error
@@ -82,11 +82,11 @@ class Session:
                 "capabilities": {"alwaysMatch": {
                     "tauri:options": {"application": str(self.application)}
                 }}
-            })
+            }, timeout=90)
             self.session_id = result["sessionId"]
             return self
-        except BaseException:
-            self.__exit__(None, None, None)
+        except BaseException as error:
+            self.__exit__(type(error), error, error.__traceback__)
             raise
 
     def __exit__(self, exc_type, exc, tb):
@@ -197,11 +197,14 @@ def run(package, root, inventory_path, evidence, driver):
             for key, name in {
                 "HOME": "home", "XDG_STATE_HOME": "state", "XDG_DATA_HOME": "data",
                 "XDG_CACHE_HOME": "cache", "XDG_CONFIG_HOME": "config",
+                "XDG_RUNTIME_DIR": "runtime",
             }.items():
                 folder = profile / name
                 folder.mkdir(mode=0o700)
                 environment[key] = str(folder)
+            report["stage"] = "webdriver_session"
             with Session(application, driver, environment, evidence / "driver.log") as session:
+                report["stage"] = "suite_navigation"
                 wait_for("visible start center", lambda: session.visible(HOME_VIEW))
                 session.screenshot(evidence / "start-center.png")
                 report["checks"].append("native_start_center_visible")
@@ -220,7 +223,11 @@ def run(package, root, inventory_path, evidence, driver):
             raise ValueError("Package or executable changed during runtime")
         report["checks"].append("package_and_executable_unchanged")
         report["status"] = "passed"
+        report["stage"] = "complete"
         print(f"OFFICE_LINUX_DEB_NATIVE_PASS tests={len(report['checks'])}")
+    except Exception as error:
+        report["error_type"] = type(error).__name__
+        raise
     finally:
         (evidence / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 

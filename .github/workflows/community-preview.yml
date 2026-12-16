@@ -1,7 +1,7 @@
 # 📄 Dosya Yolu: REPO_ROOT/.github/workflows/community-preview.yml
 # 📌 Amac: Community Writer Preview icin Windows raw EXE ve Linux DEB/AppImage paketlerini gercek CI runner'larinda uretir
 # 📌 Modul - FileType: Config - YAML
-# Version: 0.3.13
+# Version: 0.3.14
 # Aciklama: Pull request ve manuel calistirmalarda TurkuazInstaller icin ham EXE, SHA-256 checksum ve GitHub Actions artifactlari uretir
 # Bagimli Oldugu Katman: CI | Distribution
 
@@ -24,6 +24,7 @@ on:
       - "tools/test-office-native-webview.py"
       - "tools/check-linux-glibc.py"
       - "tools/test-linux-glibc.py"
+      - "tools/test-linux-appimage-launch.sh"
   pull_request:
     paths:
       - ".github/workflows/community-preview.yml"
@@ -38,6 +39,7 @@ on:
       - "tools/test-office-native-webview.py"
       - "tools/check-linux-glibc.py"
       - "tools/test-linux-glibc.py"
+      - "tools/test-linux-appimage-launch.sh"
   workflow_dispatch:
 
 permissions:
@@ -345,6 +347,7 @@ jobs:
           (cd "$evidence" && sha256sum *.json deb-control.txt > SHA256SUMS.txt)
 
       - name: Verify Linux distribution GLIBC baseline
+        id: abi_gate
         shell: bash
         run: |
           set -euo pipefail
@@ -368,6 +371,7 @@ jobs:
           exit "$status"
 
       - name: Install native WebView test driver
+        id: native_driver
         shell: bash
         run: |
           set -euo pipefail
@@ -378,7 +382,7 @@ jobs:
             ubuntu:26.04) driver_package=webkitgtk-webdriver ;;
             *) echo "Unsupported WebDriver runner: $ID:$VERSION_ID" >&2; exit 1 ;;
           esac
-          sudo apt-get install -y "$driver_package" xvfb xauth
+          sudo apt-get install -y "$driver_package" xvfb xauth dbus-x11 x11-utils libgles2
           command -v WebKitWebDriver
           cargo install tauri-driver --version 2.2.0 --locked
 
@@ -392,7 +396,7 @@ jobs:
           debs=(target/release/bundle/deb/*.deb)
           [[ "${#debs[@]}" -eq 1 ]]
           python3 -m py_compile tools/test-office-native-webview.py
-          xvfb-run -a --server-args="-screen 0 1600x1000x24" python3 tools/test-office-native-webview.py \
+          xvfb-run -a --server-args="-screen 0 1600x1000x24" dbus-run-session -- python3 tools/test-office-native-webview.py \
             --package "${debs[0]}" --root "$RUNNER_TEMP/office-dist-syft/deb" \
             --inventory "$RUNNER_TEMP/office-linux-inventory/deb.json" \
             --evidence "$RUNNER_TEMP/office-linux-native"
@@ -404,7 +408,32 @@ jobs:
           name: office-linux-deb-native-webview
           path: |
             ${{ runner.temp }}/office-linux-native/report.json
+            ${{ runner.temp }}/office-linux-native/driver.log
             ${{ runner.temp }}/office-linux-native/*.png
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Smoke test actual AppImage native window
+        if: ${{ !cancelled() && steps.abi_gate.conclusion == 'success' && steps.native_driver.conclusion == 'success' }}
+        shell: bash
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          images=(target/release/bundle/appimage/*.AppImage)
+          [[ "${#images[@]}" -eq 1 ]]
+          (cd target/release/bundle && sha256sum --check SHA256SUMS.txt)
+          bash -n tools/test-linux-appimage-launch.sh
+          xvfb-run -a --server-args="-screen 0 1600x1000x24" dbus-run-session -- bash tools/test-linux-appimage-launch.sh \
+            "${images[0]}" "$RUNNER_TEMP/office-appimage-native"
+
+      - name: Upload AppImage runtime evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: office-linux-appimage-native
+          path: ${{ runner.temp }}/office-appimage-native/
           if-no-files-found: warn
           retention-days: 14
 

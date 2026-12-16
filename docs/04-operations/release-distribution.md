@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/04-operations/release-distribution.md
 Amac: Windows Linux ve gelecek platformlar icin build, signing, updater ve paket dagitim sinirlarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.1
+Version: 0.2.2
 Aciklama: Release artifactlarinin izlenebilir ve dogrulanabilir olmasini saglayan operasyon politikasi
 Bagimli Oldugu Katman: Documentation
 -->
@@ -26,6 +26,8 @@ RPM/Flatpak/Snap sonraki distribution ihtiyacina gore acilir.
 - DEB ve AppImage icindeki ELF version-needs kayitlari ve AppImage runtime ELF'i denetlenir. Sayisal GLIBC gereksinimi 2.39'u asarsa veya desteklenmeyen GLIBC etiketi gorulurse CI basarisiz olur.
 - Paket ve ELF SHA256 bilgileri envanter ve CI kimligiyle eslestirilir. ABI raporu, native GUI veya dagitim uyumlulugu onayi degildir.
 - DEB native WebView smoke, AppImage gercek acilis ve farkli Linux dagitimlarinda kabul testleri ayri kanitlardir. GLIBC disindaki ABI, host kutuphaneleri, FUSE ve grafik ortam uyumlulugu ayrica dogrulanir.
+- AppImage X11 smoke, orijinal artifacti APPIMAGE_EXTRACT_AND_RUN=1 ile baslatir; gorunur pencere, surec ve paket butunlugu dogrulanir. FUSE modu ve belge islemleri bu testin kapsami disindadir.
+- Grafik host onkosullari ayrica dogrulanir. Debian 13 minimal ortaminda libGLESv2.so.2 eksikligi gozlenmistir; CI host libgles2 saglar. Bu, tum host bagimliliklarinin veya Debian desteginin onaylandigi anlamina gelmez.
 - Sistem GLIBC'si degistirilmez veya alternatif GLIBC paketlenmez. Desteklenen dagitim listesi gercek runtime kaniti sonrasi kesinlestirilir.
 
 ## Signing
