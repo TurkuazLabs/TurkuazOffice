@@ -2,7 +2,7 @@
 # Dosya Yolu: REPO_ROOT/tools/test-office-native-webview.py
 # Amac: DEB paketinden gercek Linux Tauri WebView suite smoke testi
 # Modul - Test Python
-# Version: 0.1.1
+# Version: 0.1.2
 # Aciklama: PR #83 WebDriver altyapisi; paket butunlugu ve suite navigasyonu
 # Bagimli Oldugu Katman: CI -> Native WebView -> Desktop UI
 
@@ -19,6 +19,8 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+
+from writer_native_workflow import run_writer_workflow
 
 BASE_URL = "http://127.0.0.1:4444"
 ELEMENT_KEY = "element-6066-11e4-a52e-4f735466cecf"
@@ -216,6 +218,10 @@ def run(package, root, inventory_path, evidence, driver):
                     wait_for(f"visible {module}", lambda: session.visible(view))
                     session.screenshot(evidence / f"{module}.png")
                     report["checks"].append(f"native_{module}_visible")
+                    if module == "writer":
+                        report["stage"] = "writer_document_workflow"
+                        run_writer_workflow(session, profile, evidence, report, wait_for)
+                        report["stage"] = "suite_navigation"
                     session.click(HOME_BUTTON)
                     wait_for("return to start center", lambda: session.visible(HOME_VIEW))
                     report["checks"].append(f"return_from_{module}")

@@ -1,7 +1,7 @@
 # 📄 Dosya Yolu: REPO_ROOT/.github/workflows/community-preview.yml
 # 📌 Amac: Community Writer Preview icin Windows raw EXE ve Linux DEB/AppImage paketlerini gercek CI runner'larinda uretir
 # 📌 Modul - FileType: Config - YAML
-# Version: 0.3.14
+# Version: 0.3.15
 # Aciklama: Pull request ve manuel calistirmalarda TurkuazInstaller icin ham EXE, SHA-256 checksum ve GitHub Actions artifactlari uretir
 # Bagimli Oldugu Katman: CI | Distribution
 
@@ -22,6 +22,10 @@ on:
       - "tools/test-distribution-inventory.py"
       - "tools/test-windows-preview-install.ps1"
       - "tools/test-office-native-webview.py"
+      - "tools/writer_native_workflow.py"
+      - "tools/writer_tko_evidence.py"
+      - "tools/test_writer_native_workflow.py"
+      - "tools/test_writer_tko_evidence.py"
       - "tools/check-linux-glibc.py"
       - "tools/test-linux-glibc.py"
       - "tools/test-linux-appimage-launch.sh"
@@ -37,6 +41,10 @@ on:
       - "tools/test-distribution-inventory.py"
       - "tools/test-windows-preview-install.ps1"
       - "tools/test-office-native-webview.py"
+      - "tools/writer_native_workflow.py"
+      - "tools/writer_tko_evidence.py"
+      - "tools/test_writer_native_workflow.py"
+      - "tools/test_writer_tko_evidence.py"
       - "tools/check-linux-glibc.py"
       - "tools/test-linux-glibc.py"
       - "tools/test-linux-appimage-launch.sh"
@@ -382,7 +390,7 @@ jobs:
             ubuntu:26.04) driver_package=webkitgtk-webdriver ;;
             *) echo "Unsupported WebDriver runner: $ID:$VERSION_ID" >&2; exit 1 ;;
           esac
-          sudo apt-get install -y "$driver_package" xvfb xauth dbus-x11 x11-utils libgles2
+          sudo apt-get install -y "$driver_package" xvfb xauth dbus-x11 x11-utils libgles2 xdotool python3-yaml
           command -v WebKitWebDriver
           cargo install tauri-driver --version 2.2.0 --locked
 
@@ -395,8 +403,10 @@ jobs:
           shopt -s nullglob
           debs=(target/release/bundle/deb/*.deb)
           [[ "${#debs[@]}" -eq 1 ]]
-          python3 -m py_compile tools/test-office-native-webview.py
-          xvfb-run -a --server-args="-screen 0 1600x1000x24" dbus-run-session -- python3 tools/test-office-native-webview.py \
+          /usr/bin/python3 -m py_compile tools/test-office-native-webview.py tools/writer_native_workflow.py tools/writer_tko_evidence.py
+          /usr/bin/python3 tools/test_writer_tko_evidence.py
+          /usr/bin/python3 tools/test_writer_native_workflow.py
+          xvfb-run -a --server-args="-screen 0 1600x1000x24" dbus-run-session -- /usr/bin/python3 tools/test-office-native-webview.py \
             --package "${debs[0]}" --root "$RUNNER_TEMP/office-dist-syft/deb" \
             --inventory "$RUNNER_TEMP/office-linux-inventory/deb.json" \
             --evidence "$RUNNER_TEMP/office-linux-native"
@@ -410,6 +420,7 @@ jobs:
             ${{ runner.temp }}/office-linux-native/report.json
             ${{ runner.temp }}/office-linux-native/driver.log
             ${{ runner.temp }}/office-linux-native/*.png
+            ${{ runner.temp }}/office-linux-native/writer-saved.tko
           if-no-files-found: warn
           retention-days: 14
 

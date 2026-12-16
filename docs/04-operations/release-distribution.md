@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/04-operations/release-distribution.md
 Amac: Windows Linux ve gelecek platformlar icin build, signing, updater ve paket dagitim sinirlarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.2
+Version: 0.2.3
 Aciklama: Release artifactlarinin izlenebilir ve dogrulanabilir olmasini saglayan operasyon politikasi
 Bagimli Oldugu Katman: Documentation
 -->
@@ -29,6 +29,13 @@ RPM/Flatpak/Snap sonraki distribution ihtiyacina gore acilir.
 - AppImage X11 smoke, orijinal artifacti APPIMAGE_EXTRACT_AND_RUN=1 ile baslatir; gorunur pencere, surec ve paket butunlugu dogrulanir. FUSE modu ve belge islemleri bu testin kapsami disindadir.
 - Grafik host onkosullari ayrica dogrulanir. Debian 13 minimal ortaminda libGLESv2.so.2 eksikligi gozlenmistir; CI host libgles2 saglar. Bu, tum host bagimliliklarinin veya Debian desteginin onaylandigi anlamina gelmez.
 - Sistem GLIBC'si degistirilmez veya alternatif GLIBC paketlenmez. Desteklenen dagitim listesi gercek runtime kaniti sonrasi kesinlestirilir.
+
+## Writer native belge kabul kapisi
+
+- Mevcut Linux DEB WebView smoke, Writer arayuzunde gercek klavye girdisi ve ribbon Save/New/Open islemleriyle TKO dosya gidis-donusunu dogrular.
+- X11 dosya secicisine yalniz yeni ve Office ana penceresine ait transient dialog dogrulandiktan sonra girdi gonderilir. Belirsiz sahiplik test hatasidir; alternatif IPC veya dosya kayit yolu kullanilmaz.
+- Test belgesi gecici izole profil altinda olusturulur; tam Unicode metin, ZIP girdileri, CRC, manifest kimligi/revizyonu, yeniden acilan arayuz metni ve degismeyen SHA256 denetlenir. Sentetik testler gercek GUI kabul kaniti degildir.
+- Kaydedilen test TKO ve ekran goruntuleri ayni CI artifactinda saklanir. Bu Linux testi Windows GUI, FUSE, Sheet kalicilik veya production onayi yerine gecmez.
 
 ## Signing
 
