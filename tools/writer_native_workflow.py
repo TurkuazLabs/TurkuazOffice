@@ -1,11 +1,12 @@
 # Dosya Yolu: REPO_ROOT/tools/writer_native_workflow.py
 # Amac: Writer native dosya secicisi ile TKO save/open kabul testi
 # Modul - FileType: Test - Python
-# Version: 0.1.3
+# Version: 0.1.4
 # Aciklama: WebDriver ribbon ve X11 GTK dialogu, gercek dosya ve UI kaniti
 # Bagimli Oldugu Katman: CI -> Native WebView -> Writer
 
 from concurrent.futures import ThreadPoolExecutor
+import json
 from pathlib import Path
 import re
 import shutil
@@ -125,6 +126,45 @@ def choose_file(session, selector, path, mode, evidence, wait_for):
         chooser.result(timeout=45)
 
 
+def writer_state(session):
+    return session.execute("""return {
+      title: document.querySelector('.office-titlebar__document')?.textContent ?? null,
+      status: document.querySelector('.writer-statusbar')?.textContent ?? null,
+      active: document.activeElement?.getAttribute('aria-label') ?? null,
+      paragraphs: Array.from(document.querySelectorAll('.writer-paragraph')).map(node => ({
+        id: node.getAttribute('data-writer-paragraph-id'),
+        text: node.textContent,
+        children: Array.from(node.childNodes).map(child => ({
+          kind: child.nodeName, text: child.textContent,
+          run: child.nodeType === 1 ? child.getAttribute('data-writer-run-id') : null
+        }))
+      }))
+    };""")
+
+
+def expected_writer_state(state, expected_text, expected_path=None):
+    return (isinstance(state, dict) and
+            [p['text'] for p in state['paragraphs']] == [expected_text] and
+            (expected_path is None or state['title'] == expected_path))
+
+
+def capture_writer_state(session, evidence, label):
+    (evidence / f'writer-{label}-state.json').write_text(
+        json.dumps(writer_state(session), ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    session.screenshot(evidence / f'writer-{label}.png')
+
+
+def check_writer_state(session, evidence, label, expected_text, expected_path, wait_for):
+    try:
+        wait_for(label, lambda: expected_writer_state(writer_state(session), expected_text, expected_path))
+    finally:
+        # Evidence is useful for both success and failure; preserve the original exception.
+        try:
+            capture_writer_state(session, evidence, label)
+        except Exception as error:
+            print(f'Writer diagnostic capture failed: {type(error).__name__}')
+
+
 def run_writer_workflow(session, profile, evidence, report, wait_for):
     def text():
         return session.execute('return document.querySelector(arguments[0])?.textContent ?? null;', EDITOR)
@@ -145,13 +185,14 @@ def run_writer_workflow(session, profile, evidence, report, wait_for):
     shutil.copy2(target, evidence / 'writer-saved.tko')
     session.screenshot(evidence / 'writer-saved.png')
     report['checks'].append('writer_native_tko_save_and_content')
+    check_writer_state(session, evidence, 'saved-ui', MARKER, str(target), wait_for)
+    report['checks'].append('writer_native_saved_ui_matches_tko')
     session.click(NEW)
-    wait_for('new blank Writer document', lambda: text() == '')
+    check_writer_state(session, evidence, 'new-document', '', None, wait_for)
+    wait_for('new Writer document path cleared', lambda: writer_state(session)['title'] not in (None, str(target)))
     report['checks'].append('writer_native_new_document')
     choose_file(session, OPEN, target, 'open', evidence, wait_for)
-    wait_for('reopened Writer text', lambda: text() == MARKER)
-    wait_for('reopened Writer path', lambda: session.execute(
-        'return document.querySelector(".office-titlebar__document")?.textContent ?? "";') == str(target))
+    check_writer_state(session, evidence, 'reopened-ui', MARKER, str(target), wait_for)
     if verify_document(target, MARKER) != result:
         raise ValueError('Reopening changed saved Writer package')
     session.screenshot(evidence / 'writer-reopened.png')

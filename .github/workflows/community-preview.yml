@@ -1,7 +1,7 @@
 # 📄 Dosya Yolu: REPO_ROOT/.github/workflows/community-preview.yml
 # 📌 Amac: Community Writer Preview icin Windows raw EXE ve Linux DEB/AppImage paketlerini gercek CI runner'larinda uretir
 # 📌 Modul - FileType: Config - YAML
-# Version: 0.3.18
+# Version: 0.3.19
 # Aciklama: Pull request ve manuel calistirmalarda TurkuazInstaller icin ham EXE, SHA-256 checksum ve GitHub Actions artifactlari uretir
 # Bagimli Oldugu Katman: CI | Distribution
 
@@ -427,6 +427,7 @@ jobs:
             ${{ runner.temp }}/office-linux-native/*.png
             ${{ runner.temp }}/office-linux-native/writer-saved.tko
             ${{ runner.temp }}/office-linux-native/writer-*-dialog.txt
+            ${{ runner.temp }}/office-linux-native/writer-*-state.json
           if-no-files-found: warn
           retention-days: 14
 

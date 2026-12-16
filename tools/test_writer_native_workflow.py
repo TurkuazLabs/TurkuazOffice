@@ -1,13 +1,14 @@
 # Dosya Yolu: REPO_ROOT/tools/test_writer_native_workflow.py
 # Amac: Native dialog seciminin guvenli pencere kontratini test eder
 # Modul - FileType: Test - Python
-# Version: 0.1.3
+# Version: 0.1.4
 # Aciklama: Sentetik X11 sahiplik ve belirsizlik negatif fixture testleri
 # Bagimli Oldugu Katman: Test -> Tool
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from writer_native_workflow import transient_owner, owned_dialog, enter_path, chooser_closed
+from writer_native_workflow import (transient_owner, owned_dialog, enter_path, chooser_closed,
+                                    expected_writer_state, MARKER)
 
 
 class DialogTests(unittest.TestCase):
@@ -89,6 +90,24 @@ class DialogTests(unittest.TestCase):
     def test_still_open_chooser_not_success(self):
         with patch('writer_native_workflow.visible_windows', return_value={3, 256}):
             self.assertFalse(chooser_closed(3, 256, {256}))
+
+
+class WriterStateTests(unittest.TestCase):
+    def test_exact_saved_state(self):
+        self.assertTrue(expected_writer_state({'title': '/tmp/a.tko', 'paragraphs': [{'text': MARKER}]}, MARKER, '/tmp/a.tko'))
+
+    def test_duplicate_text_rejected(self):
+        self.assertFalse(expected_writer_state({'title': '/tmp/a.tko', 'paragraphs': [{'text': MARKER * 2}]}, MARKER, '/tmp/a.tko'))
+
+    def test_extra_paragraph_rejected(self):
+        self.assertFalse(expected_writer_state({'title': '/tmp/a.tko', 'paragraphs': [{'text': MARKER}, {'text': ''}]}, MARKER, '/tmp/a.tko'))
+
+    def test_wrong_path_rejected(self):
+        self.assertFalse(expected_writer_state({'title': '/tmp/b.tko', 'paragraphs': [{'text': MARKER}]}, MARKER, '/tmp/a.tko'))
+
+    def test_blank_document_requires_editor(self):
+        self.assertFalse(expected_writer_state({'title': 'Untitled', 'paragraphs': []}, ''))
+        self.assertTrue(expected_writer_state({'title': 'Untitled', 'paragraphs': [{'text': ''}]}, ''))
 
 
 if __name__ == '__main__':

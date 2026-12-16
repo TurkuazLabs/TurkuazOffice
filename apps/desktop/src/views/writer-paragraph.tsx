@@ -1,11 +1,11 @@
 // # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/views/writer-paragraph.tsx
 // # 📌 Amac: Writer paragraph runlarini IME-aware contenteditable rich-text yuzeyinde render eder
 // # 📌 Modul - FileType: View - TSX
-// # Version: 0.2.4
+// # Version: 0.2.5
 // # Aciklama: Typography, paragraph alignment, clipboard, DOM input ve selection eventlerini Controller'a aktarir
 // Bagimli Oldugu Katman: View -> Controller -> Language
 
-import { createEffect, createSignal, Index, onCleanup, type Accessor } from "solid-js";
+import { createEffect, createSignal, onCleanup } from "solid-js";
 
 import { WRITER_PARAGRAPH_MARKER_VALUE } from "../config/dom-contract";
 import { CARET_NAVIGATION_KEYS, KEYBOARD_KEYS } from "../config/keyboard";
@@ -26,41 +26,14 @@ interface WriterParagraphProps {
 
 export function WriterParagraphEditor(props: WriterParagraphProps) {
   const [isComposing, setIsComposing] = createSignal(false);
-  const [renderedRuns, setRenderedRuns] = createSignal<readonly WriterRunView[]>(
-    props.paragraph.runs,
-  );
-  let renderedParagraphId = props.paragraph.id;
+  let renderedParagraphId: string | undefined;
+  let renderGeneration = 0;
   let editor!: HTMLDivElement;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let suppressNextBlurCommit = false;
 
-  createEffect(() => {
-    const nextParagraphId = props.paragraph.id;
-    const nextRuns = props.paragraph.runs;
-    const nextText = props.paragraph.plainText;
-    props.paragraph.style.alignment;
-
-    if (renderedParagraphId !== nextParagraphId) {
-      renderedParagraphId = nextParagraphId;
-      setRenderedRuns(nextRuns);
-      return;
-    }
-
-    queueMicrotask(() => {
-      const editorIsActive = document.activeElement === editor;
-      const liveText = editor.textContent ?? "";
-
-      if (!editorIsActive || liveText === nextText) {
-        setRenderedRuns(nextRuns);
-      }
-
-      if (editorIsActive) {
-        props.controller.restoreSelection(props.paragraph.id, editor);
-      }
-    });
-  });
-
   onCleanup(() => {
+    renderGeneration += 1;
     if (timer !== undefined) {
       clearTimeout(timer);
     }
@@ -151,6 +124,57 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
     };
   };
 
+  // @dev-id TO-WRITER-PARAGRAPH-DOM-001
+  // A contenteditable subtree has one owner: the editor. Browser-created
+  // text nodes must not survive a model render beside framework-owned spans.
+  createEffect(() => {
+    const nextParagraphId = props.paragraph.id;
+    const nextText = props.paragraph.plainText;
+    const composing = isComposing();
+    const nextNodes = props.paragraph.runs.map((run) => {
+      const span = document.createElement("span");
+      span.dataset.writerRunId = run.id;
+      span.classList.toggle("writer-run--bold", run.style.bold);
+      span.classList.toggle("writer-run--italic", run.style.italic);
+      span.classList.toggle("writer-run--underline", run.style.underline);
+      const style = runStyle(run);
+      span.style.fontFamily = style["font-family"];
+      span.style.fontSize = style["font-size"];
+      span.textContent = run.text;
+      return span;
+    });
+    const generation = ++renderGeneration;
+    if (renderedParagraphId !== nextParagraphId) {
+      clearPendingCommit();
+      renderedParagraphId = nextParagraphId;
+      editor.replaceChildren(...nextNodes);
+      return;
+    }
+
+    queueMicrotask(() => {
+      if (generation !== renderGeneration || !editor.isConnected) {
+        return;
+      }
+      const active = document.activeElement === editor;
+      if (active && (composing || editor.textContent !== nextText)) {
+        return;
+      }
+      const unchanged =
+        editor.childNodes.length === nextNodes.length &&
+        nextNodes.every((node, index) => node.isEqualNode(editor.childNodes[index]!));
+      if (unchanged) {
+        return;
+      }
+      if (active) {
+        props.controller.captureSelection(nextParagraphId, editor);
+      }
+      editor.replaceChildren(...nextNodes);
+      if (active) {
+        props.controller.restoreSelection(nextParagraphId, editor);
+      }
+    });
+  });
+
   return (
     <div
       ref={editor}
@@ -211,22 +235,6 @@ export function WriterParagraphEditor(props: WriterParagraphProps) {
         captureSelection();
         queueMicrotask(commitNow);
       }}
-    >
-      <Index each={renderedRuns()}>
-        {(run: Accessor<WriterRunView>) => (
-          <span
-            data-writer-run-id={run().id}
-            classList={{
-              "writer-run--bold": run().style.bold,
-              "writer-run--italic": run().style.italic,
-              "writer-run--underline": run().style.underline,
-            }}
-            style={runStyle(run())}
-          >
-            {run().text}
-          </span>
-        )}
-      </Index>
-    </div>
+    />
   );
 }
