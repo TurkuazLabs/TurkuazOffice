@@ -1,7 +1,7 @@
 # Dosya Yolu: REPO_ROOT/tools/writer_native_workflow.py
 # Amac: Writer native dosya secicisi ile TKO save/open kabul testi
 # Modul - FileType: Test - Python
-# Version: 0.1.0
+# Version: 0.1.1
 # Aciklama: WebDriver ribbon ve X11 GTK dialogu, gercek dosya ve UI kaniti
 # Bagimli Oldugu Katman: CI -> Native WebView -> Writer
 
@@ -9,7 +9,6 @@ from concurrent.futures import ThreadPoolExecutor
 import re
 import shutil
 import subprocess
-import time
 
 from writer_tko_evidence import verify_document
 
@@ -47,29 +46,54 @@ def owned_dialog(windows, previous, parent, properties):
     return matches[0] if matches else None
 
 
-def select_native_file(previous, parent, path, wait_for):
+def enter_path(dialog, parent, path, mode):
+    if mode not in ('save', 'open'):
+        raise ValueError('Unsupported native chooser mode')
+
+    def send(*args):
+        if (dialog not in visible_windows() or
+                transient_owner(command('xprop', '-id', str(dialog), 'WM_TRANSIENT_FOR')) != parent or
+                int(command('xdotool', 'getwindowfocus').strip()) != dialog):
+            raise ValueError('Native chooser ownership or focus changed')
+        command('xdotool', *args)
+
+    # GTK Save uses the Name entry and explicit Save mnemonic. Open uses the
+    # location entry. CI fixes the native dialog locale to English.
+    send('key', '--clearmodifiers', 'alt+n' if mode == 'save' else 'ctrl+l')
+    send('key', '--clearmodifiers', 'ctrl+a')
+    send('type', '--clearmodifiers', '--delay', '30', '--', str(path))
+    send('key', '--clearmodifiers', 'alt+s' if mode == 'save' else 'Return')
+
+
+def select_native_file(previous, parent, path, mode, evidence, wait_for):
     # Only send keys to a new visible dialog explicitly owned by the Office window.
     dialog = wait_for('owned GTK file chooser', lambda: owned_dialog(
         visible_windows(), previous, parent,
         lambda window: command('xprop', '-id', str(window), 'WM_TRANSIENT_FOR')))
-    command('xdotool', 'windowfocus', '--sync', str(dialog))
-    if int(command('xdotool', 'getwindowfocus').strip()) != dialog:
-        raise ValueError('Native chooser did not receive focus')
-    command('xdotool', 'key', '--clearmodifiers', 'ctrl+l')
-    command('xdotool', 'key', '--clearmodifiers', 'ctrl+a')
-    command('xdotool', 'type', '--clearmodifiers', '--', str(path))
-    command('xdotool', 'key', '--clearmodifiers', 'Return')
-    wait_for('native chooser closed', lambda: dialog not in visible_windows())
+    log = evidence / f'writer-{mode}-dialog.txt'
+    log.write_text(command('xprop', '-id', str(dialog), 'WM_NAME', 'WM_TRANSIENT_FOR'), encoding='utf-8')
+    try:
+        command('xdotool', 'windowfocus', '--sync', str(dialog))
+        enter_path(dialog, parent, path, mode)
+        wait_for('native chooser closed', lambda: dialog not in visible_windows())
+    except Exception:
+        # Preserve diagnostic state without sending further input on failure.
+        try:
+            with log.open('a', encoding='utf-8') as stream:
+                stream.write(command('xwininfo', '-root', '-tree'))
+        except (OSError, subprocess.SubprocessError):
+            pass
+        raise
 
 
-def choose_file(session, selector, path, wait_for):
+def choose_file(session, selector, path, mode, evidence, wait_for):
     previous = visible_windows()
     parents = [window for window in previous
                if command('xdotool', 'getwindowname', str(window)).strip() == 'Turkuaz Office']
     if len(parents) != 1:
         raise ValueError('Expected exactly one visible Office window')
     with ThreadPoolExecutor(max_workers=1) as pool:
-        chooser = pool.submit(select_native_file, previous, parents[0], path, wait_for)
+        chooser = pool.submit(select_native_file, previous, parents[0], path, mode, evidence, wait_for)
         session.click(selector)
         chooser.result(timeout=45)
 
@@ -85,7 +109,7 @@ def run_writer_workflow(session, profile, evidence, report, wait_for):
     session.command('POST', f'/element/{editor}/value', {'text': MARKER, 'value': list(MARKER)})
     wait_for('typed Writer text', lambda: text() == MARKER)
     report['checks'].append('writer_native_text_input')
-    choose_file(session, SAVE, target, wait_for)
+    choose_file(session, SAVE, target, 'save', evidence, wait_for)
     wait_for('Writer file created', target.is_file)
     wait_for('Writer saved path visible', lambda: session.execute(
         'return document.querySelector(".office-titlebar__document")?.textContent ?? "";') == str(target))
@@ -97,7 +121,7 @@ def run_writer_workflow(session, profile, evidence, report, wait_for):
     session.click(NEW)
     wait_for('new blank Writer document', lambda: text() == '')
     report['checks'].append('writer_native_new_document')
-    choose_file(session, OPEN, target, wait_for)
+    choose_file(session, OPEN, target, 'open', evidence, wait_for)
     wait_for('reopened Writer text', lambda: text() == MARKER)
     wait_for('reopened Writer path', lambda: session.execute(
         'return document.querySelector(".office-titlebar__document")?.textContent ?? "";') == str(target))

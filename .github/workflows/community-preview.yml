@@ -1,7 +1,7 @@
 # 📄 Dosya Yolu: REPO_ROOT/.github/workflows/community-preview.yml
 # 📌 Amac: Community Writer Preview icin Windows raw EXE ve Linux DEB/AppImage paketlerini gercek CI runner'larinda uretir
 # 📌 Modul - FileType: Config - YAML
-# Version: 0.3.15
+# Version: 0.3.16
 # Aciklama: Pull request ve manuel calistirmalarda TurkuazInstaller icin ham EXE, SHA-256 checksum ve GitHub Actions artifactlari uretir
 # Bagimli Oldugu Katman: CI | Distribution
 
@@ -397,6 +397,8 @@ jobs:
       - name: Smoke test actual DEB native WebView
         shell: bash
         env:
+          LC_ALL: C.UTF-8
+          LANGUAGE: en
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
@@ -421,6 +423,7 @@ jobs:
             ${{ runner.temp }}/office-linux-native/driver.log
             ${{ runner.temp }}/office-linux-native/*.png
             ${{ runner.temp }}/office-linux-native/writer-saved.tko
+            ${{ runner.temp }}/office-linux-native/writer-*-dialog.txt
           if-no-files-found: warn
           retention-days: 14
 
