@@ -1,7 +1,7 @@
 # Dosya Yolu: REPO_ROOT/tools/writer_native_workflow.py
 # Amac: Writer native dosya secicisi ile TKO save/open kabul testi
 # Modul - FileType: Test - Python
-# Version: 0.1.1
+# Version: 0.1.2
 # Aciklama: WebDriver ribbon ve X11 GTK dialogu, gercek dosya ve UI kaniti
 # Bagimli Oldugu Katman: CI -> Native WebView -> Writer
 
@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 import re
 import shutil
 import subprocess
+import time
 
 from writer_tko_evidence import verify_document
 
@@ -57,12 +58,26 @@ def enter_path(dialog, parent, path, mode):
             raise ValueError('Native chooser ownership or focus changed')
         command('xdotool', *args)
 
-    # GTK Save uses the Name entry and explicit Save mnemonic. Open uses the
-    # location entry. CI fixes the native dialog locale to English.
-    send('key', '--clearmodifiers', 'alt+n' if mode == 'save' else 'ctrl+l')
+    # GTK Save: navigate to the isolated HOME, then enter only a basename.
+    # Open: use the location prompt with the exact absolute path.
+    if mode == 'save':
+        send('key', '--clearmodifiers', 'alt+Home')
+        time.sleep(1)  # Allow the asynchronous GTK folder transition to settle.
+        send('key', '--clearmodifiers', 'alt+n')
+    else:
+        send('key', '--clearmodifiers', 'ctrl+l')
     send('key', '--clearmodifiers', 'ctrl+a')
-    send('type', '--clearmodifiers', '--delay', '30', '--', str(path))
+    send('type', '--clearmodifiers', '--delay', '30', '--', path.name if mode == 'save' else str(path))
     send('key', '--clearmodifiers', 'alt+s' if mode == 'save' else 'Return')
+
+
+def chooser_closed(dialog, parent, previous):
+    windows = visible_windows()
+    for window in sorted(windows - previous - {dialog}):
+        owner = transient_owner(command('xprop', '-id', str(window), 'WM_TRANSIENT_FOR'))
+        if owner in (dialog, parent):
+            raise ValueError('Unexpected modal window during native chooser operation')
+    return dialog not in windows
 
 
 def select_native_file(previous, parent, path, mode, evidence, wait_for):
@@ -75,14 +90,18 @@ def select_native_file(previous, parent, path, mode, evidence, wait_for):
     try:
         command('xdotool', 'windowfocus', '--sync', str(dialog))
         enter_path(dialog, parent, path, mode)
-        wait_for('native chooser closed', lambda: dialog not in visible_windows())
+        wait_for('native chooser closed', lambda: chooser_closed(dialog, parent, previous))
     except Exception:
-        # Preserve diagnostic state without sending further input on failure.
-        try:
-            with log.open('a', encoding='utf-8') as stream:
-                stream.write(command('xwininfo', '-root', '-tree'))
-        except (OSError, subprocess.SubprocessError):
-            pass
+        # Capture the isolated display before cleanup; never dismiss an unknown alert.
+        for diagnostic in (
+            ('xwininfo', '-root', '-tree'),
+            ('scrot', '-z', '-o', str(evidence / f'writer-{mode}-dialog-failure.png')),
+        ):
+            try:
+                with log.open('a', encoding='utf-8') as stream:
+                    stream.write(command(*diagnostic))
+            except (OSError, subprocess.SubprocessError):
+                pass
         raise
 
 
@@ -102,7 +121,7 @@ def run_writer_workflow(session, profile, evidence, report, wait_for):
     def text():
         return session.execute('return document.querySelector(arguments[0])?.textContent ?? null;', EDITOR)
 
-    target = profile / 'Writer native belge.tko'
+    target = profile / 'home' / 'Writer native belge.tko'
     wait_for('blank Writer paragraph', lambda: text() == '')
     editor = session.element(EDITOR)
     session.command('POST', f'/element/{editor}/click', {})

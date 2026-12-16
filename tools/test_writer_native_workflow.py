@@ -1,12 +1,13 @@
 # Dosya Yolu: REPO_ROOT/tools/test_writer_native_workflow.py
 # Amac: Native dialog seciminin guvenli pencere kontratini test eder
 # Modul - FileType: Test - Python
-# Version: 0.1.1
+# Version: 0.1.2
 # Aciklama: Sentetik X11 sahiplik ve belirsizlik negatif fixture testleri
 # Bagimli Oldugu Katman: Test -> Tool
 import unittest
+from pathlib import Path
 from unittest.mock import patch
-from writer_native_workflow import transient_owner, owned_dialog, enter_path
+from writer_native_workflow import transient_owner, owned_dialog, enter_path, chooser_closed
 
 
 class DialogTests(unittest.TestCase):
@@ -40,19 +41,22 @@ class DialogTests(unittest.TestCase):
             return ''
 
         with patch('writer_native_workflow.visible_windows', return_value={3}), patch(
-                'writer_native_workflow.command', side_effect=fake_command):
-            enter_path(3, 256, '/tmp/Writer native belge.tko', mode)
+                'writer_native_workflow.command', side_effect=fake_command), patch(
+                'writer_native_workflow.time.sleep'):
+            enter_path(3, 256, Path('/tmp/home/Writer native belge.tko'), mode)
         return sent
 
-    def test_save_name_and_accept(self):
+    def test_save_home_basename_and_accept(self):
         keys = self.exercise_path('save')
-        self.assertEqual(keys[0][-1], 'alt+n')
+        self.assertEqual(keys[0][-1], 'alt+Home')
+        self.assertEqual(keys[1][-1], 'alt+n')
+        self.assertEqual(keys[3][-1], 'Writer native belge.tko')
         self.assertEqual(keys[-1][-1], 'alt+s')
-        self.assertEqual(keys[2][-1], '/tmp/Writer native belge.tko')
 
     def test_open_location_and_accept(self):
         keys = self.exercise_path('open')
         self.assertEqual(keys[0][-1], 'ctrl+l')
+        self.assertEqual(keys[2][-1], '/tmp/home/Writer native belge.tko')
         self.assertEqual(keys[-1][-1], 'Return')
 
     def test_focus_changed_rejected(self):
@@ -62,6 +66,20 @@ class DialogTests(unittest.TestCase):
     def test_unsupported_mode_rejected(self):
         with self.assertRaisesRegex(ValueError, 'Unsupported'):
             self.exercise_path('other')
+
+    def test_unexpected_modal_rejected(self):
+        with patch('writer_native_workflow.visible_windows', return_value={3, 4, 256}), patch(
+                'writer_native_workflow.command', return_value='window id # 0x3'):
+            with self.assertRaisesRegex(ValueError, 'Unexpected modal'):
+                chooser_closed(3, 256, {256})
+
+    def test_chooser_closed_without_modal(self):
+        with patch('writer_native_workflow.visible_windows', return_value={256}):
+            self.assertTrue(chooser_closed(3, 256, {256}))
+
+    def test_still_open_chooser_not_success(self):
+        with patch('writer_native_workflow.visible_windows', return_value={3, 256}):
+            self.assertFalse(chooser_closed(3, 256, {256}))
 
 
 if __name__ == '__main__':

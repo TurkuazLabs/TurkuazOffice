@@ -1,7 +1,7 @@
 # 📄 Dosya Yolu: REPO_ROOT/.github/workflows/community-preview.yml
 # 📌 Amac: Community Writer Preview icin Windows raw EXE ve Linux DEB/AppImage paketlerini gercek CI runner'larinda uretir
 # 📌 Modul - FileType: Config - YAML
-# Version: 0.3.16
+# Version: 0.3.17
 # Aciklama: Pull request ve manuel calistirmalarda TurkuazInstaller icin ham EXE, SHA-256 checksum ve GitHub Actions artifactlari uretir
 # Bagimli Oldugu Katman: CI | Distribution
 
@@ -390,7 +390,7 @@ jobs:
             ubuntu:26.04) driver_package=webkitgtk-webdriver ;;
             *) echo "Unsupported WebDriver runner: $ID:$VERSION_ID" >&2; exit 1 ;;
           esac
-          sudo apt-get install -y "$driver_package" xvfb xauth dbus-x11 x11-utils libgles2 xdotool python3-yaml
+          sudo apt-get install -y "$driver_package" xvfb xauth dbus-x11 x11-utils libgles2 xdotool python3-yaml scrot
           command -v WebKitWebDriver
           cargo install tauri-driver --version 2.2.0 --locked
 
