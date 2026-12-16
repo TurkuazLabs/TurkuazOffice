@@ -166,7 +166,12 @@ fn live_sessions_with_same_document_id_preserve_foreign_snapshots() {
     let mut first = SheetDesktopService::with_recovery_root(root.clone());
     let created = first.create_document();
     let first_edit = first
-        .set_text(&created.id, &created.worksheets[0].id, "A1", "First live session")
+        .set_text(
+            &created.id,
+            &created.worksheets[0].id,
+            "A1",
+            "First live session",
+        )
         .expect("first edit");
     let first_snapshot = first
         .autosave_document(&first_edit.id, first_edit.revision)
@@ -187,7 +192,12 @@ fn live_sessions_with_same_document_id_preserve_foreign_snapshots() {
         .expect("restore detached copy");
     assert_eq!(restored, first_edit);
     let second_edit = second
-        .set_text(&restored.id, &restored.worksheets[0].id, "A1", "Second live session")
+        .set_text(
+            &restored.id,
+            &restored.worksheets[0].id,
+            "A1",
+            "Second live session",
+        )
         .expect("second edit");
     let second_snapshot = second
         .autosave_document(&second_edit.id, second_edit.revision)
@@ -228,7 +238,9 @@ fn live_sessions_with_same_document_id_preserve_foreign_snapshots() {
         second_sidecar
     );
     assert_eq!(
-        second.get_document(&second_edit.id).expect("second document"),
+        second
+            .get_document(&second_edit.id)
+            .expect("second document"),
         second_edit
     );
 
@@ -251,8 +263,12 @@ fn live_sessions_with_same_document_id_preserve_foreign_snapshots() {
     second
         .close_document(&second_edit.id, second_edit.revision, false)
         .expect("close second");
-    let (first_reopened, _) = first.open_document(text(&first_path)).expect("reopen first");
-    let (second_reopened, _) = second.open_document(text(&second_path)).expect("reopen second");
+    let (first_reopened, _) = first
+        .open_document(text(&first_path))
+        .expect("reopen first");
+    let (second_reopened, _) = second
+        .open_document(text(&second_path))
+        .expect("reopen second");
     assert_eq!(first_reopened, first_edit);
     assert_eq!(second_reopened, second_edit);
 }
