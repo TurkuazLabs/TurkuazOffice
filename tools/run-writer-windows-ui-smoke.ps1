@@ -1,7 +1,7 @@
 ﻿# Dosya Yolu: REPO_ROOT/tools/run-writer-windows-ui-smoke.ps1
 # Amac: Staged Windows Writer EXE uzerinde native UI Automation kabul testi.
 # Modul - FileType: Test - PowerShell
-# Version: 0.2.16
+# Version: 0.2.17
 # Aciklama: Hosted CI, izole state, native UIA ve kullanici klavye girisi; debug portu yok.
 # Bagimli Oldugu Katman: CI -> Desktop View
 
@@ -435,9 +435,9 @@ function Focus-Editor($Process, [int]$Index) {
 # Wait for exact editor text and revision to settle before sending the next
 # history command. The renderer may still be restoring selection after undo.
 # Never retry the history keystroke: a duplicate could undo/redo extra edits.
-function Wait-HistoryReady($Process, [int]$Index, [string[]]$Expected, [long]$Revision) {
+function Wait-HistoryReady($Process, [int]$Index, [string[]]$Expected, [long]$Revision, [string]$Context = 'History') {
     $stable = [pscustomobject]@{ Since = [DateTime]::MinValue }
-    $null = Wait-Condition 'History acknowledgement and exact focused paragraph' {
+    $null = Wait-Condition "$Context acknowledgement and exact focused paragraph" {
         $editors = @(Get-Editors $Process)
         $matches = $editors.Count -eq $Expected.Count -and $Index -lt $editors.Count
         if ($matches) {
@@ -461,7 +461,7 @@ function Wait-HistoryReady($Process, [int]$Index, [string[]]$Expected, [long]$Re
         }
         return $false
     }
-    Write-Host "History input readiness PASS, revision $Revision, paragraph $Index."
+    Write-Host "$Context input readiness PASS, revision $Revision, paragraph $Index."
 }
 
 function Send-WriterKeys($Process, [string]$Keys) {
@@ -614,10 +614,29 @@ function Submit-FileDialog($Process, [IntPtr]$WriterHandle, [string]$Path, [Vali
     $opening = $Mode -eq 'Open'
     $dialogNames = if ($opening) { @('Open', 'Aç', 'Ac') } else { @('Save As', 'Farklı Kaydet', 'Farkli Kaydet') }
     $buttonNames = if ($opening) { @('Open', 'Aç', 'Ac') } else { @('Save', 'Kaydet') }
-    $dialog = Wait-Condition "Owned native $Mode dialog" {
-        $candidate = Get-FileDialog $Process $WriterHandle
-        if ($null -eq $candidate -or $dialogNames -cnotcontains $candidate.Current.Name) { return $null }
-        return $candidate
+    $observed = @{ State = '<not yet read>' }
+    try {
+        $dialog = Wait-Condition "Owned native $Mode dialog" {
+            $foreground = [WriterSmokeWindow]::GetForegroundWindow()
+            [uint32]$owner = 0
+            $null = [WriterSmokeWindow]::GetWindowThreadProcessId($foreground, [ref]$owner)
+            if ($owner -ne $Process.Id) {
+                $observed.State = 'foreground is not owned by Writer'
+                return $null
+            }
+            if ($foreground -eq $WriterHandle) {
+                $observed.State = 'Writer main window is foreground; native dialog not foreground'
+                return $null
+            }
+            $element = [Windows.Automation.AutomationElement]::FromHandle($foreground)
+            $observed.State = "owned foreground class=$($element.Current.ClassName); title=$($element.Current.Name)"
+            $candidate = Get-FileDialog $Process $WriterHandle
+            if ($null -eq $candidate -or $dialogNames -cnotcontains $candidate.Current.Name) { return $null }
+            return $candidate
+        }
+    } catch {
+        Write-Host "Native file dialog FAIL: mode=$Mode; $($observed.State)"
+        throw
     }
     $handle = [IntPtr]$dialog.Current.NativeWindowHandle
     $pidValue = [uint32]$Process.Id
@@ -825,6 +844,9 @@ try {
     $ordinaryBlank = Wait-Document $process @('') -1 'Ordinary new blank document'
     if ($ordinaryBlank -ne 0) { throw 'Ordinary new document revision is not zero.' }
     Focus-Editor $process 0
+    # A newly mounted empty paragraph can appear before WebView focus settles.
+    # Require the existing exact-state readiness gate; send Ctrl+O only once.
+    Wait-HistoryReady $process 0 @('') $ordinaryBlank 'Open'
     $writerHandle = $process.MainWindowHandle
     Send-WriterKeys $process '^o'
     Submit-FileDialog $process $writerHandle $ordinaryPath 'Open'
@@ -886,6 +908,9 @@ try {
     $blankAfterSave = Wait-Document $process @('') -1 'Restart after save-close is blank'
     if ($blankAfterSave -ne 0) { throw 'Unexpected startup revision.' }
     Focus-Editor $process 0
+    # A newly mounted empty paragraph can appear before WebView focus settles.
+    # Require the existing exact-state readiness gate; send Ctrl+O only once.
+    Wait-HistoryReady $process 0 @('') $blankAfterSave 'Open'
     $writerHandle = $process.MainWindowHandle
     Send-WriterKeys $process '^o'
     Submit-FileDialog $process $writerHandle $closeSavePath 'Open'
@@ -961,6 +986,9 @@ try {
     $blank = Wait-Document $process @('') -1 'New blank document'
     if ($blank -ne 0) { throw 'New document revision is not zero.' }
     Focus-Editor $process 0
+    # A newly mounted empty paragraph can appear before WebView focus settles.
+    # Require the existing exact-state readiness gate; send Ctrl+O only once.
+    Wait-HistoryReady $process 0 @('') $blank 'Open'
     $writerHandle = $process.MainWindowHandle
     Send-WriterKeys $process '^o'
     Submit-FileDialog $process $writerHandle $savedPath 'Open'
