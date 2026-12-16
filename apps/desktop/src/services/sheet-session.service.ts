@@ -1,7 +1,8 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/services/sheet-session.service.ts
 // # 📌 Amac: Desktop Sheet oturum ve cell edit is akisini koordine eder
 // # 📌 Modul - FileType: Service - TypeScript
-// Version: 0.11.1
+// Version: 0.11.0
+// Sheet close guard revision: 0.11.1 (shared chart milestone unchanged)
 // Aciklama: Dirty-state korumali create, cell edit/format, chart, function draft, table object, conditional formatting, range summary, freeze-pane ve filter-sort akislarini koordine eder
 // Bagimli Oldugu Katman: Service -> Repo -> Tool -> Language
 
