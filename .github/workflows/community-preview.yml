@@ -1,7 +1,7 @@
 # 📄 Dosya Yolu: REPO_ROOT/.github/workflows/community-preview.yml
 # 📌 Amac: Community Writer Preview icin Windows raw EXE ve Linux DEB/AppImage paketlerini gercek CI runner'larinda uretir
 # 📌 Modul - FileType: Config - YAML
-# Version: 0.3.8
+# Version: 0.3.9
 # Aciklama: Pull request ve manuel calistirmalarda TurkuazInstaller icin ham EXE, SHA-256 checksum ve GitHub Actions artifactlari uretir
 # Bagimli Oldugu Katman: CI | Distribution
 
@@ -244,9 +244,29 @@ jobs:
           set -euo pipefail
           /usr/bin/python3 -m py_compile tools/test-sheet-native-webview.py tools/sheet_native_evidence.py tools/test_sheet_native_evidence.py
           /usr/bin/python3 tools/test_sheet_native_evidence.py
+          # Verify and exercise the actual packaged binary, not the pre-bundle build.
+          bundle="$PWD/target/release/bundle"
+          (cd "$bundle" && sha256sum --check SHA256SUMS.txt)
+          shopt -s nullglob
+          debs=("$bundle"/deb/*.deb)
+          if [ "${#debs[@]}" -ne 1 ]; then
+            echo "Expected exactly one DEB package." >&2
+            exit 1
+          fi
+          deb="${debs[0]}"
+          package_root="$(mktemp -d "${RUNNER_TEMP}/sheet-deb.XXXXXX")"
+          trap 'rm -rf -- "$package_root"' EXIT
+          dpkg-deb --extract "$deb" "$package_root"
+          application="$package_root/usr/bin/turkuaz-office-desktop"
+          test -f "$application" && test -x "$application" && test ! -L "$application"
+          evidence="$PWD/dist/sheet-native-webview"
+          mkdir -p "$evidence"
+          dpkg-deb --field "$deb" Package Version Architecture > "$evidence/deb-package-fields.txt"
+          sha256sum "$deb" "$application" > "$evidence/deb-package-files.sha256"
           xvfb-run -a --server-args="-screen 0 1600x1000x24" /usr/bin/python3 tools/test-sheet-native-webview.py \
-            --application target/release/turkuaz-office-desktop \
-            --evidence dist/sheet-native-webview
+            --application "$application" \
+            --evidence "$evidence"
+          sha256sum --check "$evidence/deb-package-files.sha256"
 
       - name: Upload Linux runtime evidence
         if: always()
