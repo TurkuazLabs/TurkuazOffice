@@ -1,7 +1,7 @@
 // Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/tests/sheet_autosave_tests.rs
 // Amac: Sheet autosave snapshot publication ve session isolation
 // Modul - Test Rust
-// Version: 0.1.0
+// Version: 0.1.1
 // Aciklama: Gercek temp disk, dirty revision, no-op ve crash retention
 // Bagimli Oldugu Katman: Service -> Tool
 
@@ -155,6 +155,106 @@ fn autosave_drop_retains_snapshot_and_other_session_cannot_clear_it() {
         root.join(format!("snapshot-{}.tko", old.snapshot_id))
             .exists()
     );
+}
+
+#[test]
+fn live_sessions_with_same_document_id_preserve_foreign_snapshots() {
+    let dir = TempDirectory::new();
+    let root = dir.0.join("recovery");
+    let first_path = dir.0.join("first.tko");
+    let second_path = dir.0.join("second.tko");
+    let mut first = SheetDesktopService::with_recovery_root(root.clone());
+    let created = first.create_document();
+    let first_edit = first
+        .set_text(&created.id, &created.worksheets[0].id, "A1", "First live session")
+        .expect("first edit");
+    let first_snapshot = first
+        .autosave_document(&first_edit.id, first_edit.revision)
+        .expect("first tick")
+        .expect("first snapshot");
+    let first_package = root.join(format!("snapshot-{}.tko", first_snapshot.snapshot_id));
+    let first_metadata = root.join(format!("snapshot-{}.yml", first_snapshot.snapshot_id));
+    let first_bytes = fs::read(&first_package).expect("first package");
+    let first_sidecar = fs::read(&first_metadata).expect("first metadata");
+
+    let mut second = SheetDesktopService::with_recovery_root(root.clone());
+    let scan = second.scan_recovery().expect("scan foreign snapshot");
+    assert_eq!(scan.invalid_entries, 0);
+    assert_eq!(scan.candidates.len(), 1);
+    assert_eq!(scan.candidates[0].snapshot_id, first_snapshot.snapshot_id);
+    let restored = second
+        .restore_recovery(&first_snapshot.snapshot_id, first_edit.revision)
+        .expect("restore detached copy");
+    assert_eq!(restored, first_edit);
+    let second_edit = second
+        .set_text(&restored.id, &restored.worksheets[0].id, "A1", "Second live session")
+        .expect("second edit");
+    let second_snapshot = second
+        .autosave_document(&second_edit.id, second_edit.revision)
+        .expect("second tick")
+        .expect("second snapshot");
+    assert_ne!(first_snapshot.snapshot_id, second_snapshot.snapshot_id);
+    let second_package = root.join(format!("snapshot-{}.tko", second_snapshot.snapshot_id));
+    let second_metadata = root.join(format!("snapshot-{}.yml", second_snapshot.snapshot_id));
+    let second_bytes = fs::read(&second_package).expect("second package");
+    let second_sidecar = fs::read(&second_metadata).expect("second metadata");
+    assert_eq!(count(&root), 4);
+
+    assert_eq!(
+        fs::read(&first_package).expect("foreign package unchanged"),
+        first_bytes
+    );
+    assert_eq!(
+        fs::read(&first_metadata).expect("foreign metadata unchanged"),
+        first_sidecar
+    );
+    assert_eq!(
+        first.get_document(&first_edit.id).expect("first document"),
+        first_edit
+    );
+    let first_save = first
+        .save_document(&first_edit.id, first_edit.revision, text(&first_path))
+        .expect("save first");
+    assert!(first_save.recovery_cleared);
+    assert!(!first_package.exists());
+    assert!(!first_metadata.exists());
+    assert_eq!(count(&root), 2);
+    assert_eq!(
+        fs::read(&second_package).expect("foreign package unchanged"),
+        second_bytes
+    );
+    assert_eq!(
+        fs::read(&second_metadata).expect("foreign metadata unchanged"),
+        second_sidecar
+    );
+    assert_eq!(
+        second.get_document(&second_edit.id).expect("second document"),
+        second_edit
+    );
+
+    let saved_first = fs::read(&first_path).expect("first saved file");
+    let second_save = second
+        .save_document_as(&second_edit.id, second_edit.revision, text(&second_path))
+        .expect("save second independently");
+    assert!(second_save.recovery_cleared);
+    assert_eq!(count(&root), 0);
+    assert_eq!(
+        fs::read(&first_path).expect("first file unchanged"),
+        saved_first
+    );
+    let saved_second = fs::read(&second_path).expect("second saved file");
+    assert_ne!(saved_first, saved_second);
+
+    first
+        .close_document(&first_edit.id, first_edit.revision, false)
+        .expect("close first");
+    second
+        .close_document(&second_edit.id, second_edit.revision, false)
+        .expect("close second");
+    let (first_reopened, _) = first.open_document(text(&first_path)).expect("reopen first");
+    let (second_reopened, _) = second.open_document(text(&second_path)).expect("reopen second");
+    assert_eq!(first_reopened, first_edit);
+    assert_eq!(second_reopened, second_edit);
 }
 
 #[test]
