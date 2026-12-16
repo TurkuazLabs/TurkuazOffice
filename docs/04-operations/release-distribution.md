@@ -1,10 +1,11 @@
-# 📄 Dosya Yolu: E:/Projects/TurkuazOffice/docs/04-operations/release-distribution.md
-# 📌 Amac: Windows Linux ve gelecek platformlar icin build, signing, updater ve paket dagitim sinirlarini tanimlar
-# 📌 Modul - FileType: Docs - Markdown
-# Version: 0.2.0
-# Aciklama: Release artefactlarinin izlenebilir ve dogrulanabilir olmasini saglayan operasyon politikasidir
-
+<!--
+Dosya Yolu: REPO_ROOT/docs/04-operations/release-distribution.md
+Amac: Windows Linux ve gelecek platformlar icin build, signing, updater ve paket dagitim sinirlarini tanimlar
+Modul - FileType: Docs - Markdown
+Version: 0.2.1
+Aciklama: Release artifactlarinin izlenebilir ve dogrulanabilir olmasini saglayan operasyon politikasi
 Bagimli Oldugu Katman: Documentation
+-->
 
 # Release ve Distribution
 
@@ -18,6 +19,14 @@ M1 boyunca:
 - Linux deb.
 
 RPM/Flatpak/Snap sonraki distribution ihtiyacina gore acilir.
+
+## Linux preview ABI kabul kapisi
+
+- Linux dagitim build'i Ubuntu 24.04 x64 runner'a sabitlenir; GLIBC 2.39 aday tabanidir.
+- DEB ve AppImage icindeki ELF version-needs kayitlari ve AppImage runtime ELF'i denetlenir. Sayisal GLIBC gereksinimi 2.39'u asarsa veya desteklenmeyen GLIBC etiketi gorulurse CI basarisiz olur.
+- Paket ve ELF SHA256 bilgileri envanter ve CI kimligiyle eslestirilir. ABI raporu, native GUI veya dagitim uyumlulugu onayi degildir.
+- DEB native WebView smoke, AppImage gercek acilis ve farkli Linux dagitimlarinda kabul testleri ayri kanitlardir. GLIBC disindaki ABI, host kutuphaneleri, FUSE ve grafik ortam uyumlulugu ayrica dogrulanir.
+- Sistem GLIBC'si degistirilmez veya alternatif GLIBC paketlenmez. Desteklenen dagitim listesi gercek runtime kaniti sonrasi kesinlestirilir.
 
 ## Signing
 
@@ -40,7 +49,7 @@ Schema migration forward-only olsa bile application update rollback durumunda fu
 
 M1 Desktop Writer native .tko association'i bundle-time installer metadata ile kurulur.
 
-- Windows: npm run tauri:build:windows -> NSIS installer.
+- Windows: npm run tauri:build:windows -> raw EXE; mevcut community-preview akisinda pinli TurkuazInstaller ile unsigned Setup uretilir.
 - Linux: npm run tauri:build:linux -> DEB + AppImage.
 - MIME: application/x-turkuaz-office.
 - DEB association metadata tasir.

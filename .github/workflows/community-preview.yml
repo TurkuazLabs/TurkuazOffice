@@ -1,7 +1,7 @@
 # 📄 Dosya Yolu: REPO_ROOT/.github/workflows/community-preview.yml
 # 📌 Amac: Community Writer Preview icin Windows raw EXE ve Linux DEB/AppImage paketlerini gercek CI runner'larinda uretir
 # 📌 Modul - FileType: Config - YAML
-# Version: 0.3.12
+# Version: 0.3.13
 # Aciklama: Pull request ve manuel calistirmalarda TurkuazInstaller icin ham EXE, SHA-256 checksum ve GitHub Actions artifactlari uretir
 # Bagimli Oldugu Katman: CI | Distribution
 
@@ -22,6 +22,8 @@ on:
       - "tools/test-distribution-inventory.py"
       - "tools/test-windows-preview-install.ps1"
       - "tools/test-office-native-webview.py"
+      - "tools/check-linux-glibc.py"
+      - "tools/test-linux-glibc.py"
   pull_request:
     paths:
       - ".github/workflows/community-preview.yml"
@@ -34,6 +36,8 @@ on:
       - "tools/test-distribution-inventory.py"
       - "tools/test-windows-preview-install.ps1"
       - "tools/test-office-native-webview.py"
+      - "tools/check-linux-glibc.py"
+      - "tools/test-linux-glibc.py"
   workflow_dispatch:
 
 permissions:
@@ -229,7 +233,10 @@ jobs:
 
   linux-preview:
     name: Linux DEB AppImage preview
-    runs-on: ubuntu-latest
+    # @dev-id TO-LINUX-ABI-001: explicit distribution baseline, not ubuntu-latest.
+    runs-on: ubuntu-24.04
+    env:
+      OFFICE_MAX_GLIBC: '2.39'
     timeout-minutes: 45
     steps:
       - name: Checkout
@@ -337,6 +344,29 @@ jobs:
           done
           (cd "$evidence" && sha256sum *.json deb-control.txt > SHA256SUMS.txt)
 
+      - name: Verify Linux distribution GLIBC baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(getconf GNU_LIBC_VERSION)" == "glibc $OFFICE_MAX_GLIBC" ]]
+          command -v readelf
+          python3 tools/test-linux-glibc.py
+          shopt -s nullglob
+          debs=(target/release/bundle/deb/*.deb)
+          images=(target/release/bundle/appimage/*.AppImage)
+          [[ "${#debs[@]}" -eq 1 && "${#images[@]}" -eq 1 ]]
+          evidence="$RUNNER_TEMP/office-linux-inventory"
+          tool_dir="$RUNNER_TEMP/office-dist-syft"
+          status=0
+          python3 tools/check-linux-glibc.py --kind deb --package "${debs[0]}" \
+            --root "$tool_dir/deb" --inventory "$evidence/deb.json" \
+            --output "$evidence/deb-glibc.json" --max-glibc "$OFFICE_MAX_GLIBC" || status=1
+          python3 tools/check-linux-glibc.py --kind appimage --package "${images[0]}" \
+            --root "$tool_dir/appimage/squashfs-root" --inventory "$evidence/appimage.json" \
+            --output "$evidence/appimage-glibc.json" --max-glibc "$OFFICE_MAX_GLIBC" || status=1
+          (cd "$evidence" && sha256sum *.json deb-control.txt > SHA256SUMS.txt)
+          exit "$status"
+
       - name: Install native WebView test driver
         shell: bash
         run: |
@@ -379,6 +409,7 @@ jobs:
           retention-days: 14
 
       - name: Upload Linux distribution evidence
+        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: office-linux-distribution-inventory
