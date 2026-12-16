@@ -258,7 +258,10 @@ jobs:
           trap 'rm -rf -- "$package_root"' EXIT
           dpkg-deb --extract "$deb" "$package_root"
           application="$package_root/usr/bin/turkuaz-office-desktop"
-          test -f "$application" && test -x "$application" && test ! -L "$application"
+          if [ ! -f "$application" ] || [ ! -x "$application" ] || [ -L "$application" ]; then
+            echo "Expected a regular executable from the DEB package." >&2
+            exit 1
+          fi
           evidence="$PWD/dist/sheet-native-webview"
           mkdir -p "$evidence"
           dpkg-deb --field "$deb" Package Version Architecture > "$evidence/deb-package-fields.txt"
