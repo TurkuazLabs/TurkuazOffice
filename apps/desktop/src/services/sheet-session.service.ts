@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/services/sheet-session.service.ts
 // # 📌 Amac: Desktop Sheet oturum ve cell edit is akisini koordine eder
 // # 📌 Modul - FileType: Service - TypeScript
-// Version: 0.11.0
+// Version: 0.11.1
 // Aciklama: Dirty-state korumali create, cell edit/format, chart, function draft, table object, conditional formatting, range summary, freeze-pane ve filter-sort akislarini koordine eder
 // Bagimli Oldugu Katman: Service -> Repo -> Tool -> Language
 
@@ -93,6 +93,7 @@ export class SheetSessionService {
       const generation = this.operationGeneration;
       const document = this.repository.document();
       const draft = this.repository.pendingDraft();
+      const dirty = this.repository.dirty();
       const confirmed = await this.fileDialogTool.confirmDiscard(
         this.language.text("sheetCloseUnsavedMessage"),
         this.language.text("unsavedChangesTitle"),
@@ -102,9 +103,11 @@ export class SheetSessionService {
         return false;
       }
       const unchanged = this.pendingOperations === 0 &&
+        !this.repository.recoveryBusy() &&
         generation === this.operationGeneration &&
         this.repository.document() === document &&
-        this.repository.pendingDraft() === draft;
+        this.repository.pendingDraft() === draft &&
+        this.repository.dirty() === dirty;
       if (!unchanged) {
         this.repository.setCloseError(ERROR_CODES.sheetCloseBusy);
       }
@@ -119,7 +122,8 @@ export class SheetSessionService {
 
   public canLeaveSheetView(): boolean {
     this.repository.setCloseError(null);
-    if (this.pendingOperations > 0 || this.repository.pendingDraft() || this.repository.recoveryBusy()) {
+    if (this.closeConfirmationPending || this.pendingOperations > 0 ||
+        this.repository.pendingDraft() || this.repository.recoveryBusy()) {
       this.repository.setCloseError(ERROR_CODES.sheetCloseBusy);
       return false;
     }

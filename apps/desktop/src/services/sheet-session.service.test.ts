@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/services/sheet-session.service.test.ts
 // # 📌 Amac: Desktop Sheet typed cell input routing davranisini regression testiyle dogrular
 // # 📌 Modul - FileType: Test - TypeScript
-// Version: 0.11.0
+// Version: 0.11.1
 // Aciklama: Chart, function draft, dirty-state, table object, conditional formatting, range summary, stale query, freeze, filter-sort ve typed mutation davranislarini dogrular
 // Bagimli Oldugu Katman: Service -> Repo -> Tool
 
@@ -1373,6 +1373,51 @@ describe("Sheet application close guard", () => {
     decide(true);
     expect(await closing).toBe(false);
     expect(repository.dirty()).toBe(true);
+  });
+
+  it("blocks Home while the native close confirmation is pending and releases it after cancellation", async () => {
+    const repository = new SheetSessionRepository();
+    repository.setDocument(DOCUMENT);
+    repository.markDirty();
+    let decide!: (value: boolean) => void;
+    const service = createService(repository, toolWithCalls([]), async () => new Promise((resolve) => { decide = resolve; }));
+    const closing = service.canCloseApplication();
+    expect(service.canLeaveSheetView()).toBe(false);
+    expect(repository.closeError()).toBe(ERROR_CODES.sheetCloseBusy);
+    decide(false);
+    expect(await closing).toBe(false);
+    expect(repository.document()).toEqual(DOCUMENT);
+    expect(repository.dirty()).toBe(true);
+    expect(service.canLeaveSheetView()).toBe(true);
+  });
+
+  it("rejects confirmed close when recovery becomes busy during the dialog", async () => {
+    const repository = new SheetSessionRepository();
+    repository.setDocument(DOCUMENT);
+    repository.markDirty();
+    let decide!: (value: boolean) => void;
+    const service = createService(repository, toolWithCalls([]), async () => new Promise((resolve) => { decide = resolve; }));
+    const closing = service.canCloseApplication();
+    repository.setRecoveryBusy(true);
+    decide(true);
+    expect(await closing).toBe(false);
+    expect(repository.closeError()).toBe(ERROR_CODES.sheetCloseBusy);
+    expect(repository.dirty()).toBe(true);
+  });
+
+  it("rejects stale confirmation when the dirty state changes", async () => {
+    const repository = new SheetSessionRepository();
+    repository.setDocument(DOCUMENT);
+    repository.setPendingDraft(true);
+    let decide!: (value: boolean) => void;
+    const service = createService(repository, toolWithCalls([]), async () => new Promise((resolve) => { decide = resolve; }));
+    const closing = service.canCloseApplication();
+    repository.markDirty();
+    decide(true);
+    expect(await closing).toBe(false);
+    expect(repository.closeError()).toBe(ERROR_CODES.sheetCloseBusy);
+    expect(repository.dirty()).toBe(true);
+    expect(repository.pendingDraft()).toBe(true);
   });
 
   it("fails closed when the native confirmation dialog fails", async () => {
