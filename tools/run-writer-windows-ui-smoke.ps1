@@ -1,7 +1,7 @@
 ﻿# Dosya Yolu: REPO_ROOT/tools/run-writer-windows-ui-smoke.ps1
 # Amac: Staged Windows Writer EXE uzerinde native UI Automation kabul testi.
 # Modul - FileType: Test - PowerShell
-# Version: 0.2.15
+# Version: 0.2.16
 # Aciklama: Hosted CI, izole state, native UIA ve kullanici klavye girisi; debug portu yok.
 # Bagimli Oldugu Katman: CI -> Desktop View
 
@@ -496,21 +496,37 @@ function Read-MenuStates($Process) {
         $summaries = @($buttons | Where-Object { $names -ccontains $_.Current.Name })
         if ($summaries.Count -ne 1) { throw 'Menu summary identity is ambiguous.' }
         $summary = $summaries[0]
-        $commands = @($buttons | Where-Object {
-            $names -cnotcontains $_.Current.Name -and -not $_.Current.IsOffscreen
-        })
-        [pscustomobject]@{ Name = $summary.Current.Name; Summary = $summary; Open = $commands.Count -gt 0 }
+        $allCommands = @($buttons | Where-Object { $names -cnotcontains $_.Current.Name })
+        $commands = @($allCommands | Where-Object { -not $_.Current.IsOffscreen })
+        [pscustomobject]@{
+            Name = $summary.Current.Name
+            Summary = $summary
+            Open = $commands.Count -gt 0
+            VisibleCommands = $commands.Count
+            TotalCommands = $allCommands.Count
+        }
     }
 }
 
 function Wait-MenuState($Process, [string[]]$ExpectedNames) {
-    $null = Wait-Condition 'Exact open menu state' {
-        $states = @(Read-MenuStates $Process)
-        if ($states.Count -ne 4) { return $false }
-        $open = @($states | Where-Object { $_.Open })
-        if ($ExpectedNames.Count -eq 0) { return $open.Count -eq 0 }
-        return $open.Count -eq 1 -and $ExpectedNames -ccontains $open[0].Name
+    $expected = if ($ExpectedNames.Count -eq 0) { '<none>' } else { $ExpectedNames -join '/' }
+    $observed = @{ State = '<not yet read>' }
+    try {
+        $null = Wait-Condition "Exact open menu state (expected: $expected)" {
+            $states = @(Read-MenuStates $Process)
+            $observed.State = "groups=$($states.Count); " + (($states | ForEach-Object {
+                "$($_.Name):visible=$($_.VisibleCommands)/total=$($_.TotalCommands)"
+            }) -join '; ')
+            if ($states.Count -ne 4) { return $false }
+            $open = @($states | Where-Object { $_.Open })
+            if ($ExpectedNames.Count -eq 0) { return $open.Count -eq 0 }
+            return $open.Count -eq 1 -and $ExpectedNames -ccontains $open[0].Name
+        }
+    } catch {
+        Write-Host "Writer menu state FAIL: expected=$expected; $($observed.State)"
+        throw
     }
+    Write-Host "Writer menu state PASS: expected=$expected; $($observed.State)"
 }
 
 function Toggle-WriterMenu($Process, [string[]]$Names) {

@@ -4,6 +4,7 @@
 # 📌 Modul - FileType: View - CSS
 # Version: 0.12.0
 # Writer recovery UI revision: P0.67
+# Writer menu viewport revision: 0.12.1 (shared UI milestone unchanged)
 # Aciklama: Modern Start Center, ayri Writer/Sheet kimligi, Writer pages/properties layout ve Sheet productivity yuzeylerini ortak UI tokenlariyla tanimlar
 # Bagimli Oldugu Katman: View -> Config
 */
@@ -2609,7 +2610,9 @@ button.start-center__module-card:focus-visible {
 
 @media (max-width: 900px) {
   .writer-menubar {
-    overflow-x: auto;
+    /* A horizontal scroll container clips the vertically positioned menu popups. */
+    flex-wrap: wrap;
+    overflow: visible;
   }
 
   .writer-toolbar__font {
