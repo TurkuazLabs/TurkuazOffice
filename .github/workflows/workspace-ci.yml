@@ -1,7 +1,7 @@
 # 📄 Dosya Yolu: REPO_ROOT/.github/workflows/workspace-ci.yml
 # 📌 Amac: Rust Core/Writer/Sheet/Web bridge, Desktop, M3 Web ve generated WASM binding artifact kalite kontrollerini calistirir
 # 📌 Modul - FileType: Config - YAML
-# Version: 0.4.2
+# Version: 0.4.3
 # Aciklama: Desktop/Web build-test, project contract, Rust quality, wasm32 Core+Web bridge check, generated aggregate binding artifact ve iki platformlu workspace testlerini dogrular
 # Bagimli Oldugu Katman: CI
 
@@ -88,6 +88,56 @@ jobs:
         with:
           name: office-lockfile-web
           path: apps/web/package-lock.json
+          if-no-files-found: error
+          retention-days: 14
+
+  # Temporary read-only resolver for PR #32. Remove after reviewing and
+  # committing the exact npm-generated candidate; never relax npm ci gates.
+  wasm-browser-lock-candidate:
+    name: Web browser test lock candidate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+
+      - name: Resolve pinned browser test dependency in isolated directory
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          candidate="$RUNNER_TEMP/office-web-lock-candidate"
+          mkdir -p "$candidate"
+          cp apps/web/package.json apps/web/package-lock.json "$candidate/"
+          checkout_sha="$(git rev-parse HEAD)"
+          base_manifest_sha="$(sha256sum apps/web/package.json | cut -d' ' -f1)"
+          base_lock_sha="$(sha256sum apps/web/package-lock.json | cut -d' ' -f1)"
+          cd "$candidate"
+          npm install --package-lock-only --ignore-scripts --save-dev --save-exact --no-audit --no-fund @playwright/test@1.63.0
+          npm ci --ignore-scripts --no-audit --no-fund
+          node -e 'const fs=require("node:fs"); const p=JSON.parse(fs.readFileSync("package.json","utf8")); const l=JSON.parse(fs.readFileSync("package-lock.json","utf8")); if(p.devDependencies["@playwright/test"]!=="1.63.0" || l.packages[""].devDependencies["@playwright/test"]!=="1.63.0" || l.packages["node_modules/@playwright/test"].version!=="1.63.0") process.exit(1)'
+          printf '%s\n' "checkout_sha=$checkout_sha" "pr_head_sha=${PR_HEAD_SHA:-}" "run_id=$GITHUB_RUN_ID" "run_attempt=$GITHUB_RUN_ATTEMPT" "base_manifest_sha256=$base_manifest_sha" "base_lock_sha256=$base_lock_sha" "node=$(node --version)" "npm=$(npm --version)" > RESOLUTION.txt
+          sha256sum package.json package-lock.json RESOLUTION.txt > SHA256SUMS.txt
+
+      - name: Confirm tracked inputs unchanged
+        run: git diff --exit-code -- apps/web/package.json apps/web/package-lock.json
+
+      - name: Upload real browser test lock candidate
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: office-web-browser-lock-candidate
+          path: |
+            ${{ runner.temp }}/office-web-lock-candidate/package.json
+            ${{ runner.temp }}/office-web-lock-candidate/package-lock.json
+            ${{ runner.temp }}/office-web-lock-candidate/RESOLUTION.txt
+            ${{ runner.temp }}/office-web-lock-candidate/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14
 
