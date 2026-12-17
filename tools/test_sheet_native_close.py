@@ -1,13 +1,43 @@
 # Dosya Yolu: REPO_ROOT/tools/test_sheet_native_close.py
 # Amac: Native close test hedefi ve X11 protokol kontrati
 # Modul - FileType: Test - Python
-# Version: 0.1.1
+# Version: 0.1.2
 # Aciklama: Gercek pencere aksiyonu CI WebView testinde calisir
 # Bagimli Oldugu Katman: Test -> Tool
 
+from pathlib import Path
+import runpy
+import subprocess
 import unittest
+from unittest.mock import Mock
 
 from sheet_native_close import button_label, close_event, find_dialog, matching_message
+
+
+WAIT_FOR = runpy.run_path(str(Path(__file__).with_name("test-sheet-native-webview.py")))["wait_for"]
+WINDOW_QUERY = ["xdotool", "search", "--onlyvisible", "--name", "."]
+
+
+class WindowQueryTests(unittest.TestCase):
+    def test_window_query_race_retries_until_observed(self):
+        error = subprocess.CalledProcessError(1, WINDOW_QUERY, stderr="BadWindow")
+        predicate = Mock(side_effect=[error, False, True])
+        self.assertIs(WAIT_FOR("dialog dismissed", predicate, 3), True)
+        self.assertEqual(predicate.call_count, 3)
+
+    def test_persistent_query_error_is_not_absence(self):
+        predicate = Mock(side_effect=subprocess.CalledProcessError(
+            1, WINDOW_QUERY, stderr="display unavailable"))
+        with self.assertRaisesRegex(RuntimeError, "display unavailable"):
+            WAIT_FOR("dialog dismissed", predicate, 0.2)
+        self.assertGreaterEqual(predicate.call_count, 1)
+
+    def test_action_failure_is_not_retried(self):
+        predicate = Mock(side_effect=subprocess.CalledProcessError(
+            1, ["xdotool", "key", "Return"]))
+        with self.assertRaises(subprocess.CalledProcessError):
+            WAIT_FOR("native action", predicate, 3)
+        self.assertEqual(predicate.call_count, 1)
 
 
 class CloseTargetTests(unittest.TestCase):

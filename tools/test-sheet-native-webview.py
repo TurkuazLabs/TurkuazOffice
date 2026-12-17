@@ -2,7 +2,7 @@
 # Dosya Yolu: REPO_ROOT/tools/test-sheet-native-webview.py
 # Amac: Gercek Linux Tauri WebView Sheet runtime kabul smoke testi
 # Modul - Test Python
-# Version: 0.1.4
+# Version: 0.1.5
 # Aciklama: Local WebDriver UI action, autosave artifact ve restart recovery
 # Bagimli Oldugu Katman: CI -> Native WebView -> Desktop UI
 
@@ -76,6 +76,23 @@ def wait_for(label, predicate, seconds=30):
                 return value
         except (RuntimeError, urllib.error.URLError, OSError) as error:
             last = error
+        except subprocess.CalledProcessError as error:
+            # X11 enumeration can race a GTK dialog being destroyed.
+            # Retry only read-only window queries, never a sent close or click.
+            # An unsuccessful query must not be treated as an empty inventory.
+            args = error.cmd
+            if not isinstance(args, (list, tuple)) or error.returncode != 1:
+                raise
+            read_query = (
+                list(args) == ["xdotool", "search", "--onlyvisible", "--name", "."]
+                or (len(args) == 3 and args[0] == "xdotool"
+                    and args[1] in ("getwindowname", "getwindowpid"))
+                or (len(args) == 4 and list(args[:2]) == ["xprop", "-id"]
+                    and args[3] == "WM_TRANSIENT_FOR")
+            )
+            if not read_query:
+                raise
+            last = f"{error}; stderr={str(error.stderr)[:1000]}"
         time.sleep(0.25)
     raise RuntimeError(f"Timed out: {label}; last error={last}")
 
