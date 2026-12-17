@@ -2,7 +2,7 @@
 # Dosya Yolu: REPO_ROOT/tools/test-sheet-native-webview.py
 # Amac: Gercek Linux Tauri WebView Sheet runtime kabul smoke testi
 # Modul - Test Python
-# Version: 0.1.3
+# Version: 0.1.4
 # Aciklama: Local WebDriver UI action, autosave artifact ve restart recovery
 # Bagimli Oldugu Katman: CI -> Native WebView -> Desktop UI
 
@@ -20,6 +20,11 @@ import time
 import urllib.error
 import urllib.request
 from sheet_native_evidence import verify_snapshot
+from sheet_native_close import (
+    CANCEL_BUTTONS, CONFIRM_BUTTONS, DISCARD_BUTTONS, SHEET_MESSAGES, WRITER_MESSAGES,
+    choose_close, owned_parent, request_close,
+)
+from writer_native_workflow import EDITOR, visible_windows
 
 BASE_URL = "http://127.0.0.1:4444"
 NATIVE_URL = "http://127.0.0.1:4445"
@@ -31,6 +36,9 @@ UNDO = 'button[aria-keyshortcuts="Control+Z Meta+Z"]'
 REDO = 'button[aria-keyshortcuts="Control+Y Meta+Y Control+Shift+Z Meta+Shift+Z"]'
 MARKER = "Native Sheet recovery smoke"
 NUMBER = "25.5"
+DRAFT = "Native uncommitted Sheet draft"
+WRITER_MARKER = "Native cross-module Writer draft"
+HOME_BUTTON = ".office-titlebar__home"
 FORMULA = "=B1*2"
 EXPECTED_REVISION = 5
 EXPECTED_CELLS = {
@@ -191,6 +199,75 @@ class Session:
         path.write_bytes(data)
 
 
+def cancel_sheet_close(session, evidence, name):
+    parent, pid = owned_parent(session.application)
+    request_close(session.application, parent, pid)
+    choose_close(parent, pid, SHEET_MESSAGES, CANCEL_BUTTONS, evidence, name, wait_for)
+    wait_for("Office still alive after cancel",
+             lambda: owned_parent(session.application) == (parent, pid))
+    return parent, pid
+
+
+def check_cross_module_close(session, evidence, report):
+    # Recovered Sheet is dirty. First cancel while Sheet is visible.
+    cancel_sheet_close(session, evidence, "sheet-dirty-cancel")
+    wait_for("cancel preserves recovered cells",
+             lambda: session.value() == MARKER and session.value("B1") == NUMBER)
+    report["checks"].append("native_sheet_dirty_close_cancel_preserves_cells")
+    session.screenshot(evidence / "sheet-dirty-cancel.png")
+
+    session.click(HOME_BUTTON)
+    session.click(".start-center__module-card--writer")
+    editor = session.element(EDITOR)
+    session.command("POST", f"/element/{editor}/click", {})
+    session.command("POST", f"/element/{editor}/value",
+                    {"text": WRITER_MARKER, "value": list(WRITER_MARKER)})
+    def writer_text():
+        return session.execute("return document.querySelector(arguments[0])?.textContent;", EDITOR)
+    wait_for("Writer text", lambda: writer_text() == WRITER_MARKER)
+
+    # The hidden Sheet must still veto a close even when Writer is visible.
+    parent, pid = cancel_sheet_close(session, evidence, "hidden-sheet-cancel")
+    wait_for("hidden Sheet cancel preserves Writer", lambda: writer_text() == WRITER_MARKER)
+    report["checks"].append("native_hidden_dirty_sheet_veto_from_writer")
+
+    # Approving Sheet is not sufficient: Writer gets its own decision.
+    request_close(session.application, parent, pid)
+    choose_close(parent, pid, SHEET_MESSAGES, CONFIRM_BUTTONS, evidence, "sheet-confirm", wait_for)
+    choose_close(parent, pid, WRITER_MESSAGES, CANCEL_BUTTONS, evidence, "writer-cancel", wait_for)
+    wait_for("Writer cancel preserves text", lambda: writer_text() == WRITER_MARKER)
+    session.click(HOME_BUTTON)
+    session.open_sheet()
+    wait_for("Writer cancel preserves hidden Sheet",
+             lambda: session.value() == MARKER and session.value("C1") == FORMULA)
+    report["checks"].append("native_sheet_approval_writer_cancel_preserves_both")
+    session.screenshot(evidence / "cross-module-cancel.png")
+
+    # Both explicit approvals are required for graceful native close.
+    request_close(session.application, parent, pid)
+    choose_close(parent, pid, SHEET_MESSAGES, CONFIRM_BUTTONS, evidence, "sheet-final-confirm", wait_for)
+    choose_close(parent, pid, WRITER_MESSAGES, DISCARD_BUTTONS, evidence, "writer-final-discard", wait_for)
+    wait_for("verified Office native window gone", lambda: parent not in visible_windows())
+    wait_for("verified Office executable exited", lambda: not Path(f"/proc/{pid}/exe").exists())
+    session.session_id = None
+    report["checks"].append("native_both_module_approvals_graceful_exit")
+
+
+def check_active_draft_close(session, evidence, report):
+    session.open_sheet()
+    wait_for("fresh blank cell", lambda: session.value() == "")
+    editor = session.element(CELL)
+    session.command("POST", f"/element/{editor}/click", {})
+    session.command("POST", f"/element/{editor}/value", {"text": DRAFT, "value": list(DRAFT)})
+    wait_for("uncommitted draft before close", lambda: session.value() == DRAFT
+             and not session.enabled(UNDO)
+             and session.execute("return document.activeElement?.getAttribute('aria-label') === 'A1';"))
+    cancel_sheet_close(session, evidence, "active-draft-cancel")
+    wait_for("cancel retains draft text", lambda: session.value() == DRAFT)
+    report["checks"].append("native_active_sheet_draft_cancel_preserves_text")
+    session.screenshot(evidence / "active-draft-cancel.png")
+
+
 def snapshot_pair(root):
     directory = root / "turkuaz-office" / "recovery" / "sheet"
     for metadata in directory.glob("snapshot-*.yml"):
@@ -281,7 +358,16 @@ def run(application, evidence, driver):
                 second.check_formula()
                 second.screenshot(evidence / "sheet-restored.png")
                 report["checks"].append("restart_recovery_restored_number_formula_and_evaluation")
-                second.force_terminate()
+                check_cross_module_close(second, evidence, report)
+            # Fresh profile so draft-only acceptance cannot depend on dirty recovery.
+            draft_environment = environment.copy()
+            for key in ("XDG_STATE_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME"):
+                folder = root / ("draft-" + key.lower())
+                folder.mkdir()
+                draft_environment[key] = str(folder)
+            with Session(application, driver, draft_environment, evidence / "draft-driver.log") as third:
+                check_active_draft_close(third, evidence, report)
+                third.force_terminate()
             report["status"] = "passed"
     except Exception as error:
         report["failure"] = {"type": type(error).__name__, "message": str(error)}

@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/sheet-native-platform-acceptance.md
 Amac: P1.10g Sheet native kabul kanitlari ve kalan testler
 Modul - Documentation Markdown
-Version: 0.1.2
+Version: 0.1.3
 Aciklama: Exact commit, paket, native runtime ve manual acceptance ayrimi
 Bagimli Oldugu Katman: Documentation -> CI
 -->
@@ -128,3 +128,16 @@ The stacked blocker above is historical. PR #94 combines the source
 branches; the suite tool now explicitly calls native destroy only after
 the combined approval callback succeeds. Actual native cross-module
 close acceptance remains NOT RUN until evidenced.
+
+## Combined candidate native close acceptance extension
+
+The previous combined candidate `1826c4d` passed 16/16 CI jobs,
+including real DEB recovery and Windows raw/installed Writer. The next
+candidate extends Linux native Sheet acceptance with real X11
+WM_DELETE_WINDOW requests and PID/owner/message-verified AT-SPI actions.
+Cases: dirty Sheet cancel, hidden Sheet veto from Writer, Sheet approval
+followed by Writer cancel and preserved values in both modules, both
+explicit approvals followed by native process exit, and a fresh
+uncommitted cell draft cancel. The synthetic crash remains a separate
+recovery test. The added native checks are NOT RUN until CI evidence
+exists; Windows Sheet full close acceptance and manual matrix remain open.

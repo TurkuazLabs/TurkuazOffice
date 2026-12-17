@@ -1,0 +1,38 @@
+# Dosya Yolu: REPO_ROOT/tools/test_sheet_native_close.py
+# Amac: Native close test hedefi ve X11 protokol kontrati
+# Modul - FileType: Test - Python
+# Version: 0.1.0
+# Aciklama: Gercek pencere aksiyonu CI WebView testinde calisir
+# Bagimli Oldugu Katman: Test -> Tool
+
+import unittest
+
+from sheet_native_close import close_event, find_dialog
+
+
+class CloseTargetTests(unittest.TestCase):
+    def test_x11_close_protocol_event(self):
+        event = close_event(123, 45, 67, 89)
+        self.assertEqual(event.message.type, 33)
+        self.assertEqual(event.message.display, 123)
+        self.assertEqual(event.message.window, 45)
+        self.assertEqual(event.message.message_type, 67)
+        self.assertEqual(event.message.format, 32)
+        self.assertEqual(list(event.message.data), [89, 0, 0, 0, 0])
+
+    def test_only_owned_dialog(self):
+        titles = {1: "Turkuaz Office", 2: "Unsaved Changes",
+                  3: "Unsaved Changes", 4: "Other", 5: "Unsaved Changes"}
+        pids = {1: 10, 2: 10, 3: 99, 4: 10, 5: 10}
+        owners = {1: None, 2: 1, 3: 1, 4: 1, 5: 999}
+        self.assertEqual(find_dialog(set(titles), 1, 10, titles.get, pids.get, owners.get), 2)
+        self.assertIsNone(find_dialog({1, 3, 4, 5}, 1, 10, titles.get, pids.get, owners.get))
+
+    def test_ambiguous_dialog_fails(self):
+        with self.assertRaisesRegex(ValueError, "Ambiguous"):
+            find_dialog({1, 2, 3}, 1, 10, lambda _: "Unsaved Changes",
+                        lambda _: 10, lambda _: 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
