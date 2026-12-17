@@ -1,7 +1,7 @@
 # 📄 Dosya Yolu: REPO_ROOT/.github/workflows/community-preview.yml
 # 📌 Amac: Community Writer Preview icin Windows raw EXE ve Linux DEB/AppImage paketlerini gercek CI runner'larinda uretir
 # 📌 Modul - FileType: Config - YAML
-# Version: 0.3.7
+# Version: 0.3.19
 # Aciklama: Pull request ve manuel calistirmalarda TurkuazInstaller icin ham EXE, SHA-256 checksum ve GitHub Actions artifactlari uretir
 # Bagimli Oldugu Katman: CI | Distribution
 
@@ -18,6 +18,18 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
+      - "tools/collect-distribution-inventory.py"
+      - "tools/test-distribution-inventory.py"
+      - "tools/test-windows-preview-install.ps1"
+      - "tools/test-office-native-webview.py"
+      - "tools/writer_native_workflow.py"
+      - "tools/writer_native_accessibility.py"
+      - "tools/writer_tko_evidence.py"
+      - "tools/test_writer_native_workflow.py"
+      - "tools/test_writer_tko_evidence.py"
+      - "tools/check-linux-glibc.py"
+      - "tools/test-linux-glibc.py"
+      - "tools/test-linux-appimage-launch.sh"
   pull_request:
     paths:
       - ".github/workflows/community-preview.yml"
@@ -26,6 +38,18 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
+      - "tools/collect-distribution-inventory.py"
+      - "tools/test-distribution-inventory.py"
+      - "tools/test-windows-preview-install.ps1"
+      - "tools/test-office-native-webview.py"
+      - "tools/writer_native_workflow.py"
+      - "tools/writer_native_accessibility.py"
+      - "tools/writer_tko_evidence.py"
+      - "tools/test_writer_native_workflow.py"
+      - "tools/test_writer_tko_evidence.py"
+      - "tools/check-linux-glibc.py"
+      - "tools/test-linux-glibc.py"
+      - "tools/test-linux-appimage-launch.sh"
   workflow_dispatch:
 
 permissions:
@@ -150,9 +174,81 @@ jobs:
             dist/turkuaz-installer/SHA256SUMS.txt
           if-no-files-found: error
 
+      - name: Generate Windows distribution inventory
+        shell: pwsh
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          SYFT_CHECK_FOR_APP_UPDATE: "false"
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tool = Join-Path $env:RUNNER_TEMP 'office-dist-syft'
+          $evidence = Join-Path $env:RUNNER_TEMP 'office-windows-inventory'
+          $setupScan = Join-Path $tool 'setup-scan'
+          New-Item -ItemType Directory -Force -Path $tool,$evidence,$setupScan | Out-Null
+          $zip = Join-Path $tool 'syft.zip'
+          Invoke-WebRequest -Uri 'https://github.com/anchore/syft/releases/download/v1.44.0/syft_1.44.0_windows_amd64.zip' -OutFile $zip
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant() -cne '195e786eb84ec145854f20528992e86637c77d1968731dfe6ce850c90e28f47a') { throw 'Syft digest mismatch' }
+          Expand-Archive -LiteralPath $zip -DestinationPath $tool
+          $syft = Join-Path $tool 'syft.exe'
+          $raw = 'dist/turkuaz-installer-payload'
+          $out = 'dist/turkuaz-installer'
+          $setup = Join-Path $out 'TurkuazOffice-Setup.exe'
+          $package = Join-Path $out 'TurkuazOffice.tzpkg'
+          $payload = Join-Path $raw 'turkuaz-office-desktop.exe'
+          Copy-Item -LiteralPath $setup -Destination $setupScan
+          python tools/test-distribution-inventory.py
+          if ($LASTEXITCODE -ne 0) { throw 'Inventory tests failed' }
+          $rawBom = Join-Path $evidence 'windows-payload.cdx.json'
+          $setupBom = Join-Path $evidence 'windows-setup.cdx.json'
+          & $syft scan "dir:$raw" -o "cyclonedx-json=$rawBom"
+          if ($LASTEXITCODE -ne 0) { throw 'Payload SBOM scan failed' }
+          & $syft scan "dir:$setupScan" -o "cyclonedx-json=$setupBom"
+          if ($LASTEXITCODE -ne 0) { throw 'Setup SBOM scan failed' }
+          python tools/collect-distribution-inventory.py --package $payload --scan-root $raw --sbom $rawBom --output (Join-Path $evidence 'windows-payload.json') --lock Cargo.lock --lock apps/desktop/package-lock.json
+          if ($LASTEXITCODE -ne 0) { throw 'Payload inventory failed' }
+          python tools/collect-distribution-inventory.py --package $setup --scan-root $setupScan --sbom $setupBom --output (Join-Path $evidence 'windows-setup.json') --lock Cargo.lock --lock apps/desktop/package-lock.json --lock turkuaz-installer-source/rust/Cargo.lock --native-package $package --native-payload $payload
+          if ($LASTEXITCODE -ne 0) { throw 'Setup inventory failed' }
+
+      - name: Collect pinned installer registry license and notice evidence
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $evidence = Join-Path $env:RUNNER_TEMP 'office-windows-inventory'
+          $env:EXPECTED_HEAD = (git -C turkuaz-installer-source rev-parse HEAD).Trim()
+          if ($LASTEXITCODE -ne 0 -or $env:EXPECTED_HEAD -cne '10101dee8b6efe4775f5cf72aa05f3a3da934bfa') { throw 'Installer source pin mismatch' }
+          $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $HOME '.cargo' }
+          cargo fetch --locked --manifest-path turkuaz-installer-source/rust/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { throw 'Installer locked dependency fetch failed' }
+          git -C turkuaz-installer-source diff --exit-code -- rust/Cargo.lock
+          if ($LASTEXITCODE -ne 0) { throw 'Installer lock changed' }
+          python tools/test-rust-license-inventory.py
+          if ($LASTEXITCODE -ne 0) { throw 'License tool tests failed' }
+          python tools/collect-rust-license-inventory.py --lock turkuaz-installer-source/rust/Cargo.lock --cargo-home $cargoHome --output (Join-Path $evidence 'installer-registry-licenses.json') --notice-archive (Join-Path $evidence 'installer-notice-candidates.zip')
+          if ($LASTEXITCODE -ne 0) { throw 'Installer license inventory failed' }
+
+      - name: Smoke test actual Office installation and native window
+        shell: pwsh
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          ./tools/test-windows-preview-install.ps1 -SetupPath 'dist/turkuaz-installer/TurkuazOffice-Setup.exe' -CliPath 'turkuaz-installer-source/rust/target/release/turkuaz-installer.exe' -PayloadPath 'dist/turkuaz-installer-payload/turkuaz-office-desktop.exe' -EvidencePath (Join-Path $env:RUNNER_TEMP 'office-windows-inventory/windows-install-smoke.json')
+
+      - name: Upload Windows distribution evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: office-windows-distribution-inventory
+          path: |
+            ${{ runner.temp }}/office-windows-inventory/*.json
+            ${{ runner.temp }}/office-windows-inventory/installer-notice-candidates.zip
+          if-no-files-found: error
+          retention-days: 14
+
   linux-preview:
     name: Linux DEB AppImage preview
-    runs-on: ubuntu-latest
+    # @dev-id TO-LINUX-ABI-001: explicit distribution baseline, not ubuntu-latest.
+    runs-on: ubuntu-24.04
+    env:
+      OFFICE_MAX_GLIBC: '2.39'
     timeout-minutes: 45
     steps:
       - name: Checkout
@@ -211,3 +307,159 @@ jobs:
             target/release/bundle/appimage/*.AppImage
             target/release/bundle/SHA256SUMS.txt
           if-no-files-found: error
+
+      - name: Generate Linux distribution inventory
+        shell: bash
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          SYFT_CHECK_FOR_APP_UPDATE: "false"
+        run: |
+          set -euo pipefail
+          tool_dir="$RUNNER_TEMP/office-dist-syft"
+          evidence="$RUNNER_TEMP/office-linux-inventory"
+          mkdir -p "$tool_dir" "$evidence"
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' \
+            https://github.com/anchore/syft/releases/download/v1.44.0/syft_1.44.0_linux_amd64.tar.gz \
+            -o "$tool_dir/tool.tar.gz"
+          echo "0e91737aee2b5baf1d255b959630194a302335d848ff97bb07921eb6205b5f5a  $tool_dir/tool.tar.gz" | sha256sum --check
+          tar -xzf "$tool_dir/tool.tar.gz" -C "$tool_dir" syft
+          python3 tools/test-distribution-inventory.py
+          shopt -s nullglob
+          debs=(target/release/bundle/deb/*.deb)
+          images=(target/release/bundle/appimage/*.AppImage)
+          [[ "${#debs[@]}" -eq 1 && "${#images[@]}" -eq 1 ]]
+          deb="${debs[0]}"
+          image="${images[0]}"
+          deb_root="$tool_dir/deb"
+          image_dir="$tool_dir/appimage"
+          mkdir -p "$deb_root" "$image_dir"
+          dpkg-deb --extract "$deb" "$deb_root"
+          dpkg-deb --field "$deb" Package Version Architecture Depends > "$evidence/deb-control.txt"
+          # Extract the locally built preview in an isolated temporary directory; no FUSE or installation.
+          image_abs="$(realpath "$image")"
+          (cd "$image_dir" && "$image_abs" --appimage-extract > /dev/null)
+          image_root="$image_dir/squashfs-root"
+          [[ -d "$image_root" ]]
+          for kind in deb appimage; do
+            if [[ "$kind" == deb ]]; then
+              package="$deb"
+              scan_root="$deb_root"
+            else
+              package="$image"
+              scan_root="$image_root"
+            fi
+            bom="$evidence/$kind.cdx.json"
+            "$tool_dir/syft" scan "dir:$scan_root" -o "cyclonedx-json=$bom"
+            python3 tools/collect-distribution-inventory.py \
+              --package "$package" --scan-root "$scan_root" --sbom "$bom" \
+              --output "$evidence/$kind.json" --lock Cargo.lock --lock apps/desktop/package-lock.json
+          done
+          (cd "$evidence" && sha256sum *.json deb-control.txt > SHA256SUMS.txt)
+
+      - name: Verify Linux distribution GLIBC baseline
+        id: abi_gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(getconf GNU_LIBC_VERSION)" == "glibc $OFFICE_MAX_GLIBC" ]]
+          command -v readelf
+          python3 tools/test-linux-glibc.py
+          shopt -s nullglob
+          debs=(target/release/bundle/deb/*.deb)
+          images=(target/release/bundle/appimage/*.AppImage)
+          [[ "${#debs[@]}" -eq 1 && "${#images[@]}" -eq 1 ]]
+          evidence="$RUNNER_TEMP/office-linux-inventory"
+          tool_dir="$RUNNER_TEMP/office-dist-syft"
+          status=0
+          python3 tools/check-linux-glibc.py --kind deb --package "${debs[0]}" \
+            --root "$tool_dir/deb" --inventory "$evidence/deb.json" \
+            --output "$evidence/deb-glibc.json" --max-glibc "$OFFICE_MAX_GLIBC" || status=1
+          python3 tools/check-linux-glibc.py --kind appimage --package "${images[0]}" \
+            --root "$tool_dir/appimage/squashfs-root" --inventory "$evidence/appimage.json" \
+            --output "$evidence/appimage-glibc.json" --max-glibc "$OFFICE_MAX_GLIBC" || status=1
+          (cd "$evidence" && sha256sum *.json deb-control.txt > SHA256SUMS.txt)
+          exit "$status"
+
+      - name: Install native WebView test driver
+        id: native_driver
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          . /etc/os-release
+          case "$ID:$VERSION_ID" in
+            ubuntu:24.04) driver_package=webkit2gtk-driver ;;
+            ubuntu:26.04) driver_package=webkitgtk-webdriver ;;
+            *) echo "Unsupported WebDriver runner: $ID:$VERSION_ID" >&2; exit 1 ;;
+          esac
+          sudo apt-get install -y "$driver_package" xvfb xauth dbus-x11 x11-utils libgles2 xdotool python3-yaml scrot at-spi2-core
+          command -v WebKitWebDriver
+          cargo install tauri-driver --version 2.2.0 --locked
+
+      - name: Smoke test actual DEB native WebView
+        shell: bash
+        env:
+          LC_ALL: C.UTF-8
+          LANGUAGE: en
+          GTK_MODULES: gail:atk-bridge
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          debs=(target/release/bundle/deb/*.deb)
+          [[ "${#debs[@]}" -eq 1 ]]
+          /usr/bin/python3 -m py_compile tools/test-office-native-webview.py tools/writer_native_workflow.py tools/writer_tko_evidence.py tools/writer_native_accessibility.py
+          /usr/bin/python3 tools/test_writer_tko_evidence.py
+          /usr/bin/python3 tools/test_writer_native_workflow.py
+          xvfb-run -a --server-args="-screen 0 1600x1000x24" dbus-run-session -- /usr/bin/python3 tools/test-office-native-webview.py \
+            --package "${debs[0]}" --root "$RUNNER_TEMP/office-dist-syft/deb" \
+            --inventory "$RUNNER_TEMP/office-linux-inventory/deb.json" \
+            --evidence "$RUNNER_TEMP/office-linux-native"
+
+      - name: Upload Linux native runtime evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: office-linux-deb-native-webview
+          path: |
+            ${{ runner.temp }}/office-linux-native/report.json
+            ${{ runner.temp }}/office-linux-native/driver.log
+            ${{ runner.temp }}/office-linux-native/*.png
+            ${{ runner.temp }}/office-linux-native/writer-saved.tko
+            ${{ runner.temp }}/office-linux-native/writer-*-dialog.txt
+            ${{ runner.temp }}/office-linux-native/writer-*-state.json
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Smoke test actual AppImage native window
+        if: ${{ !cancelled() && steps.abi_gate.conclusion == 'success' && steps.native_driver.conclusion == 'success' }}
+        shell: bash
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          images=(target/release/bundle/appimage/*.AppImage)
+          [[ "${#images[@]}" -eq 1 ]]
+          (cd target/release/bundle && sha256sum --check SHA256SUMS.txt)
+          bash -n tools/test-linux-appimage-launch.sh
+          xvfb-run -a --server-args="-screen 0 1600x1000x24" dbus-run-session -- bash tools/test-linux-appimage-launch.sh \
+            "${images[0]}" "$RUNNER_TEMP/office-appimage-native"
+
+      - name: Upload AppImage runtime evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: office-linux-appimage-native
+          path: ${{ runner.temp }}/office-appimage-native/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload Linux distribution evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: office-linux-distribution-inventory
+          path: ${{ runner.temp }}/office-linux-inventory/
+          if-no-files-found: error
+          retention-days: 14

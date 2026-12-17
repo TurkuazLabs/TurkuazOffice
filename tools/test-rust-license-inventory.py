@@ -1,7 +1,7 @@
 # Dosya Yolu: REPO_ROOT/tools/test-rust-license-inventory.py
 # Amac: Lisans envanteri checksum ve kimlik kontrollerini test eder
 # Modul - FileType: Test - Python
-# Version: 0.1.0
+# Version: 0.2.1
 # Aciklama: Sentetik paket arsivi ile olumlu ve olumsuz fixture testleri
 # Bagimli Oldugu Katman: Test -> Tool
 
@@ -11,6 +11,9 @@ from pathlib import Path
 import tarfile
 import tempfile
 import unittest
+import zipfile
+import hashlib
+import json
 
 SPEC = importlib.util.spec_from_file_location(
     "inventory", Path(__file__).with_name("collect-rust-license-inventory.py"))
@@ -29,16 +32,16 @@ class InventoryTests(unittest.TestCase):
         self.archive = self.cache / "fixture-1.0.0.crate"
 
     def fixture(self, declaration='license = "MIT"\n', manifest_name="fixture",
-                source=inventory.REGISTRY, checksum=None):
+                source=inventory.REGISTRY, checksum=None, notices=None):
         with tarfile.open(self.archive, "w:gz") as tar:
             data = f'[package]\nname = "{manifest_name}"\nversion = "1.0.0"\n{declaration}'.encode()
             member = tarfile.TarInfo("fixture-1.0.0/Cargo.toml")
             member.size = len(data)
             tar.addfile(member, io.BytesIO(data))
-            member = tarfile.TarInfo("fixture-1.0.0/LICENSE")
-            data = b"synthetic fixture"
-            member.size = len(data)
-            tar.addfile(member, io.BytesIO(data))
+            for relative, data in (notices if notices is not None else [("LICENSE", b"synthetic fixture")]):
+                member = tarfile.TarInfo("fixture-1.0.0/" + relative)
+                member.size = len(data)
+                tar.addfile(member, io.BytesIO(data))
         self.lock.write_text(
             f'[[package]]\nname = "fixture"\nversion = "1.0.0"\nsource = "{source}"\n'
             f'checksum = "{checksum or inventory.sha256(self.archive)}"\n', encoding="utf-8")
@@ -69,6 +72,62 @@ class InventoryTests(unittest.TestCase):
         self.fixture(manifest_name="wrong")
         with self.assertRaisesRegex(ValueError, "Manifest identity mismatch"):
             inventory.collect(self.lock, self.root)
+
+    def notice_report(self):
+        archive = self.root / "notice.zip"
+        with zipfile.ZipFile(archive, "w") as output:
+            result = inventory.collect(self.lock, self.root, output)
+        return result, archive
+
+    def test_notice_bytes_and_mapping(self):
+        self.fixture(notices=[("LICENSE-MIT", b"exact\nbytes"), ("LICENSES/Apache-2.0.txt", b"apache"),
+                              ("src/unrelated.txt", b"ignore")])
+        report, archive = self.notice_report()
+        self.assertEqual(report["notice_files_collected"], 2)
+        self.assertEqual(report["packages_without_collected_notice"], 0)
+        with zipfile.ZipFile(archive) as output:
+            for record in report["packages"][0]["notice_files"]:
+                self.assertEqual(hashlib.sha256(output.read(record["archive_path"])).hexdigest(), record["sha256"])
+            self.assertEqual(len(output.namelist()), 2)
+
+    def test_declared_nested_license(self):
+        self.fixture('license-file = "legal/custom.txt"\n', notices=[("legal/custom.txt", b"custom")])
+        report, _ = self.notice_report()
+        self.assertEqual(report["notice_files_collected"], 1)
+        self.assertEqual(report["packages"][0]["notice_files"][0]["source_path"], "legal/custom.txt")
+
+    def test_missing_notice_is_not_approval(self):
+        self.fixture(notices=[])
+        report, _ = self.notice_report()
+        self.assertEqual(report["packages_without_collected_notice"], 1)
+        self.assertEqual(report["license_review"], "NOT_RUN")
+
+    def test_oversized_notice_recorded(self):
+        self.fixture(notices=[("LICENSE", b"x" * (inventory.MAX_NOTICE_BYTES + 1))])
+        report, _ = self.notice_report()
+        self.assertEqual(report["notice_files_skipped"], 1)
+        self.assertEqual(report["packages_without_collected_notice"], 1)
+
+    def test_traversal_not_collected(self):
+        self.fixture(notices=[("../LICENSE", b"outside"), ("LICENSE", b"inside")])
+        report, archive = self.notice_report()
+        self.assertEqual(report["notice_files_collected"], 1)
+        with zipfile.ZipFile(archive) as output:
+            self.assertEqual(output.namelist(), ["fixture@1.0.0/file-0001"])
+            self.assertEqual(output.read(output.namelist()[0]), b"inside")
+
+    def test_source_revision_metadata(self):
+        self.fixture(notices=[(".cargo_vcs_info.json", json.dumps({
+            "git": {"sha1": "a" * 40}, "path_in_vcs": "crates/fixture"}).encode())])
+        result = inventory.collect(self.lock, self.root)
+        self.assertEqual(result["packages"][0]["declared_source_revision"],
+                         {"commit": "a" * 40, "path_in_vcs": "crates/fixture", "dirty": False})
+
+    def test_unsafe_source_path_not_accepted(self):
+        self.fixture(notices=[(".cargo_vcs_info.json", json.dumps({
+            "git": {"sha1": "a" * 40}, "path_in_vcs": "../outside"}).encode())])
+        result = inventory.collect(self.lock, self.root)
+        self.assertIsNone(result["packages"][0]["declared_source_revision"])
 
     def test_unsupported_registry(self):
         self.fixture(source="registry+https://example.invalid")
