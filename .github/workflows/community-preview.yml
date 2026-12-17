@@ -1,7 +1,7 @@
 # 📄 Dosya Yolu: REPO_ROOT/.github/workflows/community-preview.yml
 # 📌 Amac: Community Writer Preview icin Windows raw EXE ve Linux DEB/AppImage paketlerini gercek CI runner'larinda uretir
 # 📌 Modul - FileType: Config - YAML
-# Version: 0.3.20
+# Version: 0.3.21
 # Aciklama: Pull request ve manuel calistirmalarda TurkuazInstaller icin ham EXE, SHA-256 checksum ve GitHub Actions artifactlari uretir
 # Bagimli Oldugu Katman: CI | Distribution
 
@@ -235,7 +235,9 @@ jobs:
           $payload = Join-Path $out 'payload'
           New-Item -ItemType Directory -Path $payload -Force | Out-Null
           Copy-Item -LiteralPath (Join-Path $source 'turkuaz-office-desktop.exe') -Destination (Join-Path $payload 'turkuaz-office-desktop.exe')
-          & $cli build-package --package-id com.turkuazlabs.office --version 0.3.1 --source $payload --output (Join-Path $out 'TurkuazOffice.tzpkg') --executable turkuaz-office-desktop.exe
+          $version = [string](Get-Content -LiteralPath 'apps/desktop/package.json' -Raw | ConvertFrom-Json).version
+          if ($version -cnotmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') { throw 'Invalid Office version.' }
+          & $cli build-package --package-id com.turkuazlabs.office --version $version --source $payload --output (Join-Path $out 'TurkuazOffice.tzpkg') --executable turkuaz-office-desktop.exe
           if ($LASTEXITCODE -ne 0) { throw 'TurkuazInstaller build-package failed.' }
           & $cli build-native-setup --stub 'turkuaz-installer-source/rust/target/release/turkuaz-installer-studio.exe' --package (Join-Path $out 'TurkuazOffice.tzpkg') --output (Join-Path $out 'TurkuazOffice-Setup.exe')
           if ($LASTEXITCODE -ne 0) { throw 'TurkuazInstaller build-native-setup failed.' }

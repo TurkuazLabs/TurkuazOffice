@@ -2,9 +2,11 @@
 // # 📌 Amac: Turkuaz Office masaustu icin modern suite Baslangic Merkezi arayuzunu render eder
 // # 📌 Modul - FileType: View - TSX
 // Version: 0.12.0
+// Version visibility revision: 0.12.2 (shared UI milestone unchanged)
 // Aciklama: Writer ve Sheet'e hizli gecis, son belgeler/sablon alanlari ve gelecek modul kartlarini konsept tasarima uygun sunar
 // Bagimli Oldugu Katman: View -> Language
 
+import { DESKTOP_APP_VERSION } from "../config/runtime-config";
 import type { LanguageService } from "../language/language-service";
 import { SuiteIcon } from "./suite-icon";
 
@@ -21,7 +23,7 @@ export function StartCenter(props: StartCenterProps) {
         <div class="start-center__brand">
           <SuiteIcon kind="brand" size={52} decorative />
           <div>
-            <strong>{props.language.text("appName")}</strong>
+            <strong>{props.language.text("appName")} v{DESKTOP_APP_VERSION}</strong>
             <span>{props.language.text("startCenterBrandTagline")}</span>
           </div>
         </div>
