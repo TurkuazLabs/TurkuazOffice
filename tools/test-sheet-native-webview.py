@@ -2,7 +2,7 @@
 # Dosya Yolu: REPO_ROOT/tools/test-sheet-native-webview.py
 # Amac: Gercek Linux Tauri WebView Sheet runtime kabul smoke testi
 # Modul - Test Python
-# Version: 0.1.5
+# Version: 0.1.6
 # Aciklama: Local WebDriver UI action, autosave artifact ve restart recovery
 # Bagimli Oldugu Katman: CI -> Native WebView -> Desktop UI
 
@@ -255,8 +255,19 @@ def check_cross_module_close(session, evidence, report):
     wait_for("Writer cancel preserves text", lambda: writer_text() == WRITER_MARKER)
     session.click(HOME_BUTTON)
     session.open_sheet()
-    wait_for("Writer cancel preserves hidden Sheet",
-             lambda: session.value() == MARKER and session.value("C1") == FORMULA)
+    try:
+        wait_for("Writer cancel preserves hidden Sheet",
+                 lambda: session.value() == MARKER and session.value("B1") == NUMBER
+                 and session.value("C1") == FORMULA)
+        session.check_formula()
+    except Exception:
+        session.screenshot(evidence / "sheet-return-failure.png")
+        report["sheet_return_observed"] = {
+            "recovery_panel": bool(session.elements(".sheet-recovery-panel")),
+            "grid": bool(session.elements(".sheet-grid")),
+            "cells": {ref: session.value(ref) for ref in ("A1", "B1", "C1")},
+        }
+        raise
     report["checks"].append("native_sheet_approval_writer_cancel_preserves_both")
     session.screenshot(evidence / "cross-module-cancel.png")
 

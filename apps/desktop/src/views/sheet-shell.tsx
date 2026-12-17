@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/views/sheet-shell.tsx
 // # 📌 Amac: Turkuaz Office Desktop Sheet grid, format, formula ve filter/sort yuzeyini render eder
 // # 📌 Modul - FileType: View - TSX
-// Version: 0.12.0
+// Version: 0.12.1
 // Aciklama: Hybrid menu, table/filter, conditional formatting, Functions/Charts sidebar, formula bari, grid, properties dock ve status View'larini birlestirir
 // Bagimli Oldugu Katman: View -> Controller -> Repo -> Tool -> Language
 
@@ -100,8 +100,12 @@ export function SheetShell(props: SheetShellProps) {
 
   onMount(() => {
     window.addEventListener("keydown", onShortcut);
+    // Startup recovery is only automatic for a session without a document.
+    // Returning from another suite module must not hide the active workbook
+    // behind an earlier recovery scan. Manual recovery remains available.
+    const startupRecovery = props.repository.document() === null;
     void props.controller.initializeSession().then(() => {
-      if (mounted && ((props.repository.recoveryScan()?.candidates.length ?? 0) > 0 || props.repository.recoveryError() !== null)) {
+      if (mounted && startupRecovery && ((props.repository.recoveryScan()?.candidates.length ?? 0) > 0 || props.repository.recoveryError() !== null)) {
         setRecoveryOpen(true);
       }
     });

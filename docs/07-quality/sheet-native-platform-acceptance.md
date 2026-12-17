@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/sheet-native-platform-acceptance.md
 Amac: P1.10g Sheet native kabul kanitlari ve kalan testler
 Modul - Documentation Markdown
-Version: 0.1.3
+Version: 0.1.4
 Aciklama: Exact commit, paket, native runtime ve manual acceptance ayrimi
 Bagimli Oldugu Katman: Documentation -> CI
 -->
@@ -141,3 +141,14 @@ explicit approvals followed by native process exit, and a fresh
 uncommitted cell draft cancel. The synthetic crash remains a separate
 recovery test. The added native checks are NOT RUN until CI evidence
 exists; Windows Sheet full close acceptance and manual matrix remain open.
+
+### Combined native remount regression
+
+Candidate `e39078f`: native Sheet cancel and hidden Sheet veto from Writer
+passed; all four GTK dialog actions ran in independent workers. The
+return to Sheet after Writer cancel timed out. Source inspection found
+that mounting an already active workbook reopens an earlier recovery
+scan. Automatic recovery presentation is now limited to initial sessions
+without a document; recovery metadata and manual recovery are preserved.
+A view remount regression and native return diagnostics are added. The
+new source change is NOT RUN until CI verifies it.

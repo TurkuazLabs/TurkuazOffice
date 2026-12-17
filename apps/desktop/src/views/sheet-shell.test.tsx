@@ -3,7 +3,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/views/sheet-shell.test.tsx
 // # 📌 Amac: Sheet grid ve formula bar aktif draft'larinin async read-model guncellemelerinde korunmasini dogrular
 // # 📌 Modul - FileType: Test - TSX
-// Version: 0.7.0
+// Version: 0.7.1
 // Aciklama: Aktif draft, table header/filter, conditional formatting, range query, freeze ve yeni Sheet query-reset davranislarini jsdom regression testleriyle sabitler
 // Bagimli Oldugu Katman: View -> Controller -> Repo
 
@@ -739,6 +739,44 @@ describe("Sheet history controls", () => {
 
 
 describe("Sheet recovery panel", () => {
+  it("returns to an active recovered workbook without reopening the startup recovery panel", async () => {
+    const repository = new SheetSessionRepository();
+    const scan = {
+      candidates: [{
+        snapshotId: "100-2-0", documentId: DOCUMENT.id, title: DOCUMENT.title,
+        sourcePath: null, persistedRevision: 0, recoveryRevision: DOCUMENT.revision,
+        createdAtUnixMs: 100, pastRetentionAge: false,
+      }],
+      invalidEntries: 0,
+    };
+    repository.setRecoveryScan(scan);
+    const controller = controllerStub();
+    controller.restoreRecovery = vi.fn().mockImplementation(async () => {
+      repository.setDocument(DOCUMENT);
+      repository.markDirty();
+      return true;
+    });
+    const first = mount(repository, controller);
+    await vi.waitFor(() => expect(first.querySelector(".sheet-recovery-panel")).not.toBeNull());
+    const recover = Array.from(first.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Recover",
+    );
+    expect(recover).toBeDefined();
+    recover!.click();
+    await vi.waitFor(() => expect(first.querySelector(".sheet-recovery-panel")).toBeNull());
+    dispose?.();
+    first.remove();
+
+    const returned = mount(repository, controller);
+    await Promise.resolve();
+    expect(returned.querySelector(".sheet-recovery-panel")).toBeNull();
+    expect(returned.querySelector<HTMLInputElement>('input[aria-label="A1"]')?.value).toBe("12.34");
+    expect(repository.document()).toEqual(DOCUMENT);
+    expect(repository.dirty()).toBe(true);
+    expect(repository.recoveryScan()).toEqual(scan);
+    expect(controller.restoreRecovery).toHaveBeenCalledTimes(1);
+  });
+
   it("offers startup recovery and sends only the selected snapshot identity", async () => {
     const repository = new SheetSessionRepository();
     repository.setRecoveryScan({
