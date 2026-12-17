@@ -1,7 +1,7 @@
 # Dosya Yolu: REPO_ROOT/tools/collect-distribution-inventory.py
 # Amac: Gercek preview paketi ve taranan dosyalari SHA256 ile baglar
 # Modul - FileType: Tool - Python
-# Version: 0.1.1
+# Version: 0.1.2
 # Aciklama: Paket dosya envanteri, SBOM kapsam siniri ve build kimligi
 # Bagimli Oldugu Katman: CI -> Tool
 
@@ -121,6 +121,28 @@ def collect(package, scan_root, sbom, locks):
     }
 
 
+def tracked_lock_evidence(path):
+    # Read the Git object as bytes; the runner checkout can use CRLF on Windows.
+    # Accept only exact bytes or a CRLF expansion of the committed LF bytes.
+    path = path.resolve(strict=True)
+    root = Path(subprocess.check_output(
+        ["git", "-C", str(path.parent), "rev-parse", "--show-toplevel"], text=True).strip())
+    relative = path.relative_to(root).as_posix()
+    oid = subprocess.check_output(
+        ["git", "-C", str(root), "rev-parse", f"HEAD:{relative}"], text=True).strip()
+    canonical = subprocess.check_output(["git", "-C", str(root), "cat-file", "blob", oid])
+    actual = path.read_bytes()
+    if actual == canonical:
+        conversion = "IDENTICAL"
+    elif b"\r" not in canonical and actual == canonical.replace(b"\n", b"\r\n"):
+        conversion = "LF_TO_CRLF"
+    else:
+        raise ValueError(f"Lock working copy differs from tracked content: {relative}")
+    return {"git_blob": oid, "git_sha256": hashlib.sha256(canonical).hexdigest(),
+            "working_copy_sha256": hashlib.sha256(actual).hexdigest(),
+            "checkout_conversion": conversion}
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--package", type=Path, required=True)
@@ -132,6 +154,8 @@ def main():
     parser.add_argument("--native-payload", type=Path)
     args = parser.parse_args()
     report = collect(args.package, args.scan_root, args.sbom, args.lock)
+    for path, record in zip(args.lock, report["locks"], strict=True):
+        record.update(tracked_lock_evidence(path))
     if bool(args.native_package) != bool(args.native_payload):
         parser.error("Native package and payload must be provided together")
     product_version = json.loads(Path("apps/desktop/package.json").read_text(encoding="utf-8"))["version"]

@@ -1,7 +1,7 @@
 # Dosya Yolu: REPO_ROOT/tools/collect-rust-license-inventory.py
 # Amac: Cargo.lock paketlerinin dogrulanmis arsivlerinden lisans bildirimlerini toplar
 # Modul - FileType: Tool - Python
-# Version: 0.2.0
+# Version: 0.2.1
 # Aciklama: Paket checksum ve kimlik dogrulama; lisans kabul karari vermez
 # Bagimli Oldugu Katman: CI -> Tool
 
@@ -81,6 +81,30 @@ def collect_notices(tar, identity, name, version, declared_file, output, budget)
     return records
 
 
+def source_revision(tar, identity):
+    try:
+        member = tar.getmember(f"{identity}/.cargo_vcs_info.json")
+    except KeyError:
+        return None
+    if not member.isfile() or not 0 < member.size <= MAX_MANIFEST_BYTES:
+        return None
+    try:
+        with tar.extractfile(member) as stream:
+            info = json.loads(stream.read(MAX_MANIFEST_BYTES + 1))
+        git = info.get("git") or {}
+        sha = git.get("sha1")
+        path = info.get("path_in_vcs", "")
+        dirty = git.get("dirty", False)
+        if (not isinstance(sha, str) or not re.fullmatch(r"[a-f0-9]{40}", sha)
+                or not isinstance(path, str) or not isinstance(dirty, bool)
+                or PurePosixPath(path).is_absolute() or ".." in PurePosixPath(path).parts
+                or "\\" in path or ":" in path):
+            return None
+        return {"commit": sha, "path_in_vcs": path, "dirty": dirty}
+    except (ValueError, AttributeError, TypeError):
+        return None
+
+
 def collect(lock_path, cargo_home, notice_archive=None):
     lock = tomllib.loads(lock_path.read_text(encoding="utf-8"))
     cache = cargo_home / "registry" / "cache"
@@ -127,6 +151,8 @@ def collect(lock_path, cargo_home, notice_archive=None):
                        if notice_archive is not None else None)
             records.append({
                 "notice_files": notices,
+                "declared_repository": metadata.get("repository") if isinstance(metadata.get("repository"), str) else None,
+                "declared_source_revision": source_revision(tar, identity),
                 "name": name,
                 "version": version,
                 "archive_sha256": checksum,

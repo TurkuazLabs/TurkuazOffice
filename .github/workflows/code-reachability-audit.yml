@@ -1,7 +1,7 @@
 # 📄 Dosya Yolu: REPO_ROOT/.github/workflows/code-reachability-audit.yml
 # 📌 Amac: Desktop/Web unreachable code ve Rust dependency adaylarini silmeden CI artifact olarak raporlar
 # 📌 Modul - FileType: Config - YAML
-# Version: 0.1.6
+# Version: 0.1.8
 # Aciklama: Knip full/production ve cargo-machete text audit'lerini typed build CI'dan ayri advisory kalite hattinda calistirir
 # Bagimli Oldugu Katman: CI -> Tool -> Config
 
@@ -375,6 +375,25 @@ jobs:
             --lock Cargo.lock --cargo-home "${CARGO_HOME:-$HOME/.cargo}" \
             --output "$RUNNER_TEMP/office-syft/evidence/rust-registry-licenses.json" \
             --notice-archive "$RUNNER_TEMP/office-syft/evidence/rust-notice-candidates.zip"
+      - name: Collect filtered target resolution evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/test-target-dependency-evidence.py
+          meta="$RUNNER_TEMP/office-target-metadata"
+          evidence="$RUNNER_TEMP/office-syft/evidence"
+          mkdir -p "$meta"
+          cargo metadata --locked --format-version 1 --filter-platform x86_64-pc-windows-msvc > "$meta/windows.json"
+          cargo metadata --locked --format-version 1 --filter-platform x86_64-unknown-linux-gnu > "$meta/linux.json"
+          cargo metadata --locked --format-version 1 --filter-platform wasm32-unknown-unknown > "$meta/wasm.json"
+          git diff --exit-code -- Cargo.lock
+          python3 tools/collect-target-dependency-evidence.py --inventory "$evidence/rust-registry-licenses.json" --metadata-dir "$meta" --output "$evidence/target-license-evidence.json"
+      - name: Verify exact upstream notice candidates
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/office-syft/evidence"
+          python3 tools/verify-upstream-notice-evidence.py --manifest docs/07-quality/upstream-notice-evidence/manifest.json --target-evidence "$evidence/target-license-evidence.json" --output-dir "$evidence"
       - name: Upload source inventory evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -383,5 +402,6 @@ jobs:
           path: |
             ${{ runner.temp }}/office-syft/evidence/*.json
             ${{ runner.temp }}/office-syft/evidence/rust-notice-candidates.zip
+            ${{ runner.temp }}/office-syft/evidence/upstream-notice-candidates.zip
           if-no-files-found: error
           retention-days: 14

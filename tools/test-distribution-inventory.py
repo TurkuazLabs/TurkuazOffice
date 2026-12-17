@@ -1,7 +1,7 @@
 # Dosya Yolu: REPO_ROOT/tools/test-distribution-inventory.py
 # Amac: Paket envanteri butunluk ve kapsam sinirlarini test eder
 # Modul - FileType: Test - Python
-# Version: 0.1.1
+# Version: 0.1.2
 # Aciklama: Sentetik dosya ve arsiv fixture testleri
 # Bagimli Oldugu Katman: Test -> Tool
 
@@ -11,6 +11,7 @@ import struct
 import json
 from pathlib import Path
 import tempfile
+import subprocess
 import unittest
 import zipfile
 
@@ -99,6 +100,31 @@ class DistributionTests(unittest.TestCase):
         setup = self.setup_fixture(magic=b"TZLOCAL2")
         with self.assertRaisesRegex(ValueError, "Invalid unsigned setup footer"):
             inventory.verify_unsigned_setup(setup, self.package)
+
+    def tracked_fixture(self):
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        subprocess.run(["git", "-C", str(self.root), "config", "core.autocrlf", "false"], check=True)
+        self.lock.write_bytes(b"fixture\nversion\n")
+        subprocess.run(["git", "-C", str(self.root), "add", "Cargo.lock"], check=True)
+        subprocess.run(["git", "-C", str(self.root), "-c", "user.name=Fixture",
+                        "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false",
+                        "commit", "-qm", "fixture"], check=True)
+
+    def test_tracked_lock_line_endings(self):
+        self.tracked_fixture()
+        original = inventory.tracked_lock_evidence(self.lock)
+        self.assertEqual(original["checkout_conversion"], "IDENTICAL")
+        self.lock.write_bytes(b"fixture\r\nversion\r\n")
+        converted = inventory.tracked_lock_evidence(self.lock)
+        self.assertEqual(converted["checkout_conversion"], "LF_TO_CRLF")
+        self.assertEqual(converted["git_sha256"], original["git_sha256"])
+        self.assertNotEqual(converted["working_copy_sha256"], original["working_copy_sha256"])
+
+    def test_modified_tracked_lock_rejected(self):
+        self.tracked_fixture()
+        self.lock.write_bytes(b"changed\n")
+        with self.assertRaisesRegex(ValueError, "differs from tracked content"):
+            inventory.tracked_lock_evidence(self.lock)
 
     def test_empty_directory(self):
         self.payload.unlink()

@@ -1,7 +1,7 @@
 # Dosya Yolu: REPO_ROOT/tools/test-rust-license-inventory.py
 # Amac: Lisans envanteri checksum ve kimlik kontrollerini test eder
 # Modul - FileType: Test - Python
-# Version: 0.2.0
+# Version: 0.2.1
 # Aciklama: Sentetik paket arsivi ile olumlu ve olumsuz fixture testleri
 # Bagimli Oldugu Katman: Test -> Tool
 
@@ -13,6 +13,7 @@ import tempfile
 import unittest
 import zipfile
 import hashlib
+import json
 
 SPEC = importlib.util.spec_from_file_location(
     "inventory", Path(__file__).with_name("collect-rust-license-inventory.py"))
@@ -114,6 +115,19 @@ class InventoryTests(unittest.TestCase):
         with zipfile.ZipFile(archive) as output:
             self.assertEqual(output.namelist(), ["fixture@1.0.0/file-0001"])
             self.assertEqual(output.read(output.namelist()[0]), b"inside")
+
+    def test_source_revision_metadata(self):
+        self.fixture(notices=[(".cargo_vcs_info.json", json.dumps({
+            "git": {"sha1": "a" * 40}, "path_in_vcs": "crates/fixture"}).encode())])
+        result = inventory.collect(self.lock, self.root)
+        self.assertEqual(result["packages"][0]["declared_source_revision"],
+                         {"commit": "a" * 40, "path_in_vcs": "crates/fixture", "dirty": False})
+
+    def test_unsafe_source_path_not_accepted(self):
+        self.fixture(notices=[(".cargo_vcs_info.json", json.dumps({
+            "git": {"sha1": "a" * 40}, "path_in_vcs": "../outside"}).encode())])
+        result = inventory.collect(self.lock, self.root)
+        self.assertIsNone(result["packages"][0]["declared_source_revision"])
 
     def test_unsupported_registry(self):
         self.fixture(source="registry+https://example.invalid")
