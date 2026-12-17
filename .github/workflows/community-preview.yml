@@ -1,7 +1,7 @@
 # 📄 Dosya Yolu: REPO_ROOT/.github/workflows/community-preview.yml
 # 📌 Amac: Community Writer Preview icin Windows raw EXE ve Linux DEB/AppImage paketlerini gercek CI runner'larinda uretir
 # 📌 Modul - FileType: Config - YAML
-# Version: 0.3.7
+# Version: 0.3.9
 # Aciklama: Pull request ve manuel calistirmalarda TurkuazInstaller icin ham EXE, SHA-256 checksum ve GitHub Actions artifactlari uretir
 # Bagimli Oldugu Katman: CI | Distribution
 
@@ -18,6 +18,9 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
+      - "tools/test-sheet-native-webview.py"
+      - "tools/sheet_native_evidence.py"
+      - "tools/test_sheet_native_evidence.py"
   pull_request:
     paths:
       - ".github/workflows/community-preview.yml"
@@ -26,6 +29,9 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - "rust-toolchain.toml"
+      - "tools/test-sheet-native-webview.py"
+      - "tools/sheet_native_evidence.py"
+      - "tools/test_sheet_native_evidence.py"
   workflow_dispatch:
 
 permissions:
@@ -215,25 +221,55 @@ jobs:
           if-no-files-found: error
 
       - name: Install native WebView test driver
+        shell: bash
         run: |
+          set -euo pipefail
           sudo apt-get update
+          # Ubuntu 26.04 renamed the WebKitGTK WebDriver package.
           . /etc/os-release
-          case "${VERSION_ID}" in
-            24.04) driver_package=webkit2gtk-driver ;;
-            26.04) driver_package=webkitgtk-webdriver ;;
-            *) echo "Unsupported Ubuntu version for native WebView smoke: ${VERSION_ID}" >&2; exit 1 ;;
+          case "$ID:$VERSION_ID" in
+            ubuntu:24.04) driver_package=webkit2gtk-driver ;;
+            ubuntu:26.04) driver_package=webkitgtk-webdriver ;;
+            *) echo "Unsupported WebDriver runner: $ID:$VERSION_ID" >&2; exit 1 ;;
           esac
-          sudo apt-get install -y "$driver_package" xvfb xauth
+          sudo apt-get install -y "$driver_package" xvfb xauth python3-yaml
           command -v WebKitWebDriver
           cargo install tauri-driver --version 2.2.0 --locked
 
       - name: Linux native Sheet UI and restart recovery smoke
         shell: bash
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          python3 -m py_compile tools/test-sheet-native-webview.py
-          xvfb-run -a --server-args="-screen 0 1600x1000x24" python3 tools/test-sheet-native-webview.py \
-            --application target/release/turkuaz-office-desktop \
-            --evidence dist/sheet-native-webview
+          set -euo pipefail
+          /usr/bin/python3 -m py_compile tools/test-sheet-native-webview.py tools/sheet_native_evidence.py tools/test_sheet_native_evidence.py
+          /usr/bin/python3 tools/test_sheet_native_evidence.py
+          # Verify and exercise the actual packaged binary, not the pre-bundle build.
+          bundle="$PWD/target/release/bundle"
+          (cd "$bundle" && sha256sum --check SHA256SUMS.txt)
+          shopt -s nullglob
+          debs=("$bundle"/deb/*.deb)
+          if [ "${#debs[@]}" -ne 1 ]; then
+            echo "Expected exactly one DEB package." >&2
+            exit 1
+          fi
+          deb="${debs[0]}"
+          package_root="$(mktemp -d "${RUNNER_TEMP}/sheet-deb.XXXXXX")"
+          trap 'rm -rf -- "$package_root"' EXIT
+          dpkg-deb --extract "$deb" "$package_root"
+          application="$package_root/usr/bin/turkuaz-office-desktop"
+          if [ ! -f "$application" ] || [ ! -x "$application" ] || [ -L "$application" ]; then
+            echo "Expected a regular executable from the DEB package." >&2
+            exit 1
+          fi
+          evidence="$PWD/dist/sheet-native-webview"
+          mkdir -p "$evidence"
+          dpkg-deb --field "$deb" Package Version Architecture > "$evidence/deb-package-fields.txt"
+          sha256sum "$deb" "$application" > "$evidence/deb-package-files.sha256"
+          xvfb-run -a --server-args="-screen 0 1600x1000x24" /usr/bin/python3 tools/test-sheet-native-webview.py \
+            --application "$application" \
+            --evidence "$evidence"
+          sha256sum --check "$evidence/deb-package-files.sha256"
 
       - name: Upload Linux runtime evidence
         if: always()

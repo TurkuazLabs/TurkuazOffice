@@ -2,7 +2,7 @@
 # Dosya Yolu: REPO_ROOT/tools/test-sheet-native-webview.py
 # Amac: Gercek Linux Tauri WebView Sheet runtime kabul smoke testi
 # Modul - Test Python
-# Version: 0.1.0
+# Version: 0.1.2
 # Aciklama: Local WebDriver UI action, autosave artifact ve restart recovery
 # Bagimli Oldugu Katman: CI -> Native WebView -> Desktop UI
 
@@ -19,7 +19,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
-import zipfile
+from sheet_native_evidence import verify_snapshot
 
 BASE_URL = "http://127.0.0.1:4444"
 NATIVE_URL = "http://127.0.0.1:4445"
@@ -30,6 +30,14 @@ CELL = 'input.sheet-grid__input[aria-label="A1"]'
 UNDO = 'button[aria-keyshortcuts="Control+Z Meta+Z"]'
 REDO = 'button[aria-keyshortcuts="Control+Y Meta+Y Control+Shift+Z Meta+Shift+Z"]'
 MARKER = "Native Sheet recovery smoke"
+NUMBER = "25.5"
+FORMULA = "=B1*2"
+EXPECTED_REVISION = 5
+EXPECTED_CELLS = {
+    (0, 0): {"kind": "text", "text": MARKER},
+    (0, 1): {"kind": "number", "number": float(NUMBER)},
+    (0, 2): {"kind": "formula", "expression": FORMULA},
+}
 HTTP = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
@@ -148,8 +156,24 @@ class Session:
     def execute(self, script, *args):
         return self.command("POST", "/execute/sync", {"script": script, "args": list(args)})
 
-    def value(self):
-        return self.execute("return document.querySelector(arguments[0])?.value ?? null;", CELL)
+    def value(self, reference="A1"):
+        selector = CELL.replace("A1", reference)
+        return self.execute("return document.querySelector(arguments[0])?.value ?? null;", selector)
+
+    def enter_cell(self, reference, value):
+        element = self.element(CELL.replace("A1", reference))
+        self.command("POST", f"/element/{element}/click", {})
+        self.command("POST", f"/element/{element}/value", {
+            "text": value + "\ue007", "value": list(value + "\ue007")
+        })
+        wait_for(f"committed {reference}", lambda: self.value(reference) == value
+                 and self.execute("return document.activeElement?.getAttribute('aria-label') !== arguments[0];", reference))
+
+    def check_formula(self):
+        self.click(CELL.replace("A1", "C1"))
+        wait_for("formula evaluates to 51", lambda: self.execute(
+            "const node = document.querySelector('.sheet-formula-bar__evaluated'); "
+            "return !!node && node.textContent.trim().endsWith(': 51');"))
 
     def enabled(self, selector):
         return self.execute(
@@ -173,13 +197,10 @@ def snapshot_pair(root):
         package = metadata.with_suffix(".tko")
         if not package.is_file():
             continue
-        with zipfile.ZipFile(package) as archive:
-            if set(archive.namelist()) != {"manifest.yml", "content/sheet.yml"}:
-                raise RuntimeError("Unexpected recovery archive inventory")
-            if archive.testzip() is not None:
-                raise RuntimeError("Recovery archive CRC failed")
-            if MARKER.encode("utf-8") in archive.read("content/sheet.yml"):
-                return package, metadata
+        package_bytes, metadata_bytes = package.read_bytes(), metadata.read_bytes()
+        proof = verify_snapshot(package_bytes, metadata_bytes, EXPECTED_REVISION, EXPECTED_CELLS)
+        if proof is not None:
+            return package_bytes, metadata_bytes, proof
     return None
 
 
@@ -188,6 +209,9 @@ def run(application, evidence, driver):
         "kind": "linux-native-webview-smoke",
         "application_sha256": hashlib.file_digest(application.open("rb"), "sha256").hexdigest(),
         "commit": subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+        "pr_head_sha": os.environ.get("PR_HEAD_SHA") or None,
+        "run_id": os.environ.get("GITHUB_RUN_ID"),
+        "run_attempt": os.environ.get("GITHUB_RUN_ATTEMPT"),
         "checks": [],
         "status": "failed",
     }
@@ -232,9 +256,14 @@ def run(application, evidence, driver):
                 first.click(REDO)
                 wait_for("redo restored cell", lambda: first.value() == MARKER and first.enabled(UNDO))
                 report["checks"].append("canonical_redo")
-                package, metadata = wait_for("autosave TKO and metadata", lambda: snapshot_pair(state), 90)
-                shutil.copy2(package, evidence / "recovery.tko")
-                shutil.copy2(metadata, evidence / "recovery.yml")
+                first.enter_cell("B1", NUMBER)
+                first.enter_cell("C1", FORMULA)
+                first.check_formula()
+                report["checks"].append("native_typed_number_and_formula")
+                package, metadata, proof = wait_for("autosave typed TKO and metadata", lambda: snapshot_pair(state), 90)
+                (evidence / "recovery.tko").write_bytes(package)
+                (evidence / "recovery.yml").write_bytes(metadata)
+                report["recovery_evidence"] = proof
                 first.screenshot(evidence / "sheet-before-restart.png")
                 report["checks"].append("periodic_autosave_on_disk")
                 first.force_terminate()
@@ -244,8 +273,12 @@ def run(application, evidence, driver):
                 second.screenshot(evidence / "recovery-panel.png")
                 second.click(".sheet-recovery-panel .writer-recovery__item button")
                 wait_for("restored cell", lambda: second.value() == MARKER)
-                second.screenshot(evidence / "sheet-restored.png")
                 report["checks"].append("restart_recovery_restored_cell")
+                wait_for("restored numeric and formula cells",
+                         lambda: second.value("B1") == NUMBER and second.value("C1") == FORMULA)
+                second.check_formula()
+                second.screenshot(evidence / "sheet-restored.png")
+                report["checks"].append("restart_recovery_restored_number_formula_and_evaluation")
                 second.force_terminate()
             report["status"] = "passed"
     except Exception as error:
