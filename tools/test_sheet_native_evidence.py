@@ -1,10 +1,11 @@
 # Dosya Yolu: REPO_ROOT/tools/test_sheet_native_evidence.py
 # Amac: Sheet recovery kanitinin pozitif ve negatif fixture testleri
 # Modul - FileType: Test - Python
-# Version: 0.1.0
+# Version: 0.1.1
 # Aciklama: Stale revision, yanlis hucre ve kimlik uyusmazligi reddedilir
 # Bagimli Oldugu Katman: Test -> Tool
 
+import hashlib
 import io
 import unittest
 import zipfile
@@ -32,7 +33,10 @@ class RecoveryEvidenceTests(unittest.TestCase):
         with zipfile.ZipFile(stream, "w") as archive:
             archive.writestr("manifest.yml", yaml.safe_dump(manifest))
             archive.writestr("content/sheet.yml", yaml.safe_dump(content))
-        return stream.getvalue(), yaml.safe_dump(metadata).encode("utf-8")
+        package = stream.getvalue()
+        metadata["snapshot_id"] = "123456-42-0-2"
+        metadata["package_sha256"] = hashlib.sha256(package).hexdigest()
+        return package, yaml.safe_dump(metadata).encode("utf-8")
 
     def verify(self, **kwargs):
         return verify_snapshot(*self.fixture(**kwargs), 5,
@@ -55,6 +59,32 @@ class RecoveryEvidenceTests(unittest.TestCase):
     def test_manifest_identity_mismatch(self):
         with self.assertRaisesRegex(ValueError, "identity"):
             self.verify(manifest_id="other")
+
+    def test_missing_or_wrong_digest_rejected(self):
+        package, metadata = self.fixture()
+        for digest in (None, "0" * 64):
+            record = yaml.safe_load(metadata)
+            if digest is None:
+                del record["package_sha256"]
+            else:
+                record["package_sha256"] = digest
+            with self.subTest(digest=digest), self.assertRaisesRegex(ValueError, "SHA256"):
+                verify_snapshot(package, yaml.safe_dump(record).encode("utf-8"), 5,
+                                {(0, 1): {"kind": "number", "number": 25.5}})
+
+    def test_modified_package_rejected(self):
+        package, metadata = self.fixture()
+        with self.assertRaisesRegex(ValueError, "SHA256"):
+            verify_snapshot(package + b"\x00", metadata, 5,
+                            {(0, 1): {"kind": "number", "number": 25.5}})
+
+    def test_legacy_id_not_accepted_as_new_native_evidence(self):
+        package, metadata = self.fixture()
+        record = yaml.safe_load(metadata)
+        record["snapshot_id"] = "123456-42-0"
+        with self.assertRaisesRegex(ValueError, "versioned"):
+            verify_snapshot(package, yaml.safe_dump(record).encode("utf-8"), 5,
+                            {(0, 1): {"kind": "number", "number": 25.5}})
 
     def test_duplicate_address(self):
         with self.assertRaisesRegex(ValueError, "Duplicate"):

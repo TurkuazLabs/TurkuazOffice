@@ -2,7 +2,7 @@
 # Dosya Yolu: REPO_ROOT/tools/test-sheet-native-webview.py
 # Amac: Gercek Linux Tauri WebView Sheet runtime kabul smoke testi
 # Modul - Test Python
-# Version: 0.1.2
+# Version: 0.1.3
 # Aciklama: Local WebDriver UI action, autosave artifact ve restart recovery
 # Bagimli Oldugu Katman: CI -> Native WebView -> Desktop UI
 
@@ -200,6 +200,8 @@ def snapshot_pair(root):
         package_bytes, metadata_bytes = package.read_bytes(), metadata.read_bytes()
         proof = verify_snapshot(package_bytes, metadata_bytes, EXPECTED_REVISION, EXPECTED_CELLS)
         if proof is not None:
+            if metadata.stem != f"snapshot-{proof['snapshot_id']}":
+                raise ValueError("Recovery metadata filename mismatch")
             return package_bytes, metadata_bytes, proof
     return None
 
