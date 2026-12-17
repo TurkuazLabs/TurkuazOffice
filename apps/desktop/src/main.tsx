@@ -13,6 +13,7 @@ import { ERROR_CODES } from "./config/error-codes";
 import { OFFICE_MODULES, type OfficeModule } from "./config/office-modules";
 import "./config/ui-tokens.css";
 import { DesktopLaunchTool } from "./tools/desktop-launch.tool";
+import { DesktopWindowTool } from "./tools/desktop-window.tool";
 import "./views/app.css";
 import { SheetShell } from "./views/sheet-shell";
 import { StartCenter } from "./views/start-center";
@@ -31,8 +32,13 @@ async function bootstrapDesktopSuite(): Promise<void> {
     setActiveModule(module);
   };
 
+  const stopCloseGuard = await new DesktopWindowTool().guardClose(() =>
+    APP_CONTAINER.sheetController.canCloseApplication(),
+  );
+
   render(
     () => {
+      onCleanup(stopCloseGuard);
       onCleanup(APP_CONTAINER.sheetController.startAutosave());
       return (
       <Switch>

@@ -5,7 +5,7 @@
 // Aciklama: Hybrid menu, table/filter, conditional formatting, Functions/Charts sidebar, formula bari, grid, properties dock ve status View'larini birlestirir
 // Bagimli Oldugu Katman: View -> Controller -> Repo -> Tool -> Language
 
-import { createSignal, For, Match, onCleanup, onMount, Show, Switch } from "solid-js";
+import { createEffect, createSignal, For, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 
 import {
   SHEET_FUNCTION_BUTTON_TEXT,
@@ -360,6 +360,8 @@ export function SheetShell(props: SheetShellProps) {
   const historyEditingActive = () =>
     formulaEditing() || (editingReference() !== null && editingDraft() !== editingBaseline());
 
+  createEffect(() => props.repository.setPendingDraft(historyEditingActive()));
+
   const canStepHistory = (redo: boolean): boolean =>
     props.repository.status() !== "loading" && !recoveryOpen() &&
     !historyEditingActive() &&
@@ -523,6 +525,9 @@ export function SheetShell(props: SheetShellProps) {
   };
 
   const createDocument = async (): Promise<void> => {
+    if (historyEditingActive()) {
+      return;
+    }
     if (await props.controller.createDocument()) {
       setFindOpen(false);
       resetQueryControls();
@@ -711,7 +716,11 @@ export function SheetShell(props: SheetShellProps) {
         moduleName={props.language.text("sheetModule")}
         documentName={props.repository.document()?.title ?? props.language.text("sheetModule")}
         language={props.language}
-        onHome={props.onHome}
+        onHome={props.onHome === undefined ? undefined : () => {
+          if (props.controller.canLeaveSheetView()) {
+            props.onHome?.();
+          }
+        }}
       />
 
       <div class="sheet-command-area">
@@ -1336,6 +1345,9 @@ export function SheetShell(props: SheetShellProps) {
         </nav>
       <footer class="sheet-statusbar">
         <span aria-live="polite" data-error-code={sheetDiagnosticCode(props.repository.errorCode())}>{statusText()}</span>
+        <Show when={props.repository.closeError() !== null}>
+          <span role="alert" data-error-code={sheetDiagnosticCode(props.repository.closeError())}>{sheetErrorMessage(props.language, props.repository.closeError())}</span>
+        </Show>
         <Show when={props.repository.autosaveError() !== null}>
           <span role="alert" data-error-code={sheetDiagnosticCode(props.repository.autosaveError())}>{props.language.text("autosaveRecoveryFailed")}: {sheetErrorMessage(props.language, props.repository.autosaveError())}</span>
         </Show>

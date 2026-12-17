@@ -38,6 +38,14 @@ export class SheetController {
     return this.service.initializeSession();
   }
 
+  public canCloseApplication(): Promise<boolean> {
+    return this.service.canCloseApplication();
+  }
+
+  public canLeaveSheetView(): boolean {
+    return this.service.canLeaveSheetView();
+  }
+
   public startAutosave(): () => void {
     return this.service.startAutosave();
   }

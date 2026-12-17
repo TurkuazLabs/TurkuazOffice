@@ -65,6 +65,7 @@ const SHEET_ERROR_LABELS = {
   [ERROR_CODES.sheetRecoveryAlreadyOwned]: "sheetErrorRecoveryAlreadyOwned",
   [ERROR_CODES.sheetMultipleWorksheetsUnsupported]: "sheetMultipleWorksheetsUnsupported",
   [ERROR_CODES.sheetSaveCleanupWarning]: "sheetSaveCleanupWarning",
+  [ERROR_CODES.sheetCloseBusy]: "sheetErrorCloseBusy",
 } satisfies Record<SheetErrorCode, DesktopLabelKey>;
 
 export function sheetErrorMessage(language: LanguageService, code: string | null | undefined): string {

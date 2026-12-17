@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/sheet-native-platform-acceptance.md
 Amac: P1.10g Sheet native kabul kanitlari ve kalan testler
 Modul - Documentation Markdown
-Version: 0.1.0
+Version: 0.1.1
 Aciklama: Exact commit, paket, native runtime ve manual acceptance ayrimi
 Bagimli Oldugu Katman: Documentation -> CI
 -->
@@ -53,6 +53,60 @@ screenshots. Mark each case PASS, FAIL or NOT RUN; missing evidence is not PASS.
 | Windows Setup install/uninstall | Actual install, launch, clean uninstall and preserved user data |
 | Linux DEB and AppImage | Actual install/launch where applicable, file permissions and data preservation |
 
-Full native acceptance remains blocked until these cases are evidenced,
-including the known shutdown guard and recovery ownership limitations.
+Latest observed evidence:
+- PR #83 candidate 2258d1e: Workspace CI 6/6; Windows native launch PASS.
+  Linux driver package unavailable on Ubuntu 26.04.
+- PR #84 candidate ca0dd04: Windows native launch PASS, Linux package
+  build and driver install PASS. WebDriver POST /session timed out
+  before any Sheet UI action. Frontend 246/248; two close guard test
+  failures identified. No Linux UI acceptance claimed.
+- Follow-up: independent close warning state prevents setLoading from
+  clearing the veto message; Escape test uses the real keyboard resolver.
+  Native harness uses documented wry browser capability, explicit driver
+  readiness, bounded 120s session creation and Xvfb-only software graphics.
+  Timeout root cause remains unverified; next CI must confirm.
+
+## Verified follow-up checkpoints (2026-12-17, Europe/Istanbul)
+
+Evidence is scoped to the exact source revision. It does not transfer
+automatically to this stacked close-guard candidate.
+
+| Candidate | Verified evidence | Remaining gate |
+| --- | --- | --- |
+| #84 `edbb9c4` | Workspace, reachability and preview PASS; Linux native recovery smoke completed | Native close interaction and newer close-guard changes |
+| #83 `e1be44b` | 11/11 CI PASS; Linux typed recovery smoke, artifact 17049178059 | Manual native file picker and close interaction |
+| #83 `7cf06a8` | Linux and Windows autosave integration tests: 7/7 each, including independent live-session isolation | Rust format check FAIL; subsequent format-only candidate requires CI |
+| #93 `1523b50` | 16/16 CI PASS; actual Linux Writer DEB and Windows installer evidence | Combined Sheet/Writer/security acceptance |
+
+- [Sheet native typed recovery run](https://github.com/TurkuazLabs/TurkuazOffice/actions/runs/49906009556):
+  revision 5, A1 text, B1 numeric 25.5, C1 formula =B1*2, evaluated 51
+  after restart. Recovery package, metadata and screenshot verified.
+  This is the built release binary, not an installed DEB document test.
+- [Sheet Linux isolation job](https://github.com/TurkuazLabs/TurkuazOffice/actions/runs/49909019603/job/153816743188)
+  and [Windows isolation job](https://github.com/TurkuazLabs/TurkuazOffice/actions/runs/49909019603/job/153816743134):
+  actual temp-directory integration tests report
+  `live_sessions_with_same_document_id_preserve_foreign_snapshots ... ok`.
+  These exercise two independent services in one process, not two OS
+  processes or live UI windows. Both reopened saved documents match
+  their own canonical view; foreign snapshot bytes are preserved.
+- [Distribution and security preview](https://github.com/TurkuazLabs/TurkuazOffice/actions/runs/49904237466):
+  Windows installer lifecycle and Linux native Writer verified.
+  This candidate does not include the stacked Sheet feature branches.
+
+## Stacked integration blocker
+
+PR #84 currently has no check runs for its newer close-guard changes;
+GitHub reports a merge conflict with #83. The previously prepared
+reconciliation must be refreshed against current branch heads before
+integration, retaining both typed recovery evidence and synthetic
+crash termination, native driver readiness and bounded session startup.
+No merge or release is authorized by this record.
+
+Full native acceptance remains blocked until these cases are evidenced.
+Sheet close protection is implemented but not yet native-verified; force
+termination and recovery ownership limitations remain. Writer shutdown
+policy is unchanged. The main window capability includes allow-destroy
+because Tauri's onCloseRequested wrapper uses destroy after an allowed
+close. No direct application call to destroy is introduced. A close veto during queued operations or an active
+editor draft is not evidence of successful save.
 A passing package build or launch smoke is not production approval.
