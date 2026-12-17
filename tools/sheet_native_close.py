@@ -1,15 +1,19 @@
 # Dosya Yolu: REPO_ROOT/tools/sheet_native_close.py
 # Amac: Izole Linux CI ortaminda gercek native pencere kapatma istegi
 # Modul - FileType: Test Tool - Python
-# Version: 0.1.1
+# Version: 0.1.2
 # Aciklama: WM_DELETE_WINDOW, surec kimligi ve sahipli GTK dialog eylemi
 # Bagimli Oldugu Katman: Test -> X11 -> AT-SPI
 
+import argparse
 import ctypes as C
 from contextlib import ExitStack
 from pathlib import Path
+from os import getpid
 import json
 import subprocess
+import sys
+import time
 
 from writer_native_accessibility import Accessibility, ENABLED, SENSITIVE, SHOWING
 from writer_native_workflow import (
@@ -25,6 +29,21 @@ WRITER_MESSAGES = {"Save changes to the document?", "Belgedeki değişiklikler k
 CANCEL_BUTTONS = {"Cancel", "İptal", "No", "Hayır"}
 CONFIRM_BUTTONS = {"OK", "Yes", "Tamam", "Evet"}
 DISCARD_BUTTONS = {"Don’t Save", "Don't Save", "Kaydetme"}
+DIALOG_ACTIONS = {
+    "sheet-cancel": (SHEET_MESSAGES, CANCEL_BUTTONS),
+    "sheet-confirm": (SHEET_MESSAGES, CONFIRM_BUTTONS),
+    "writer-cancel": (WRITER_MESSAGES, CANCEL_BUTTONS),
+    "writer-discard": (WRITER_MESSAGES, DISCARD_BUTTONS),
+}
+ACTION_TIMEOUT_SECONDS = 15
+WORKER_TIMEOUT_SECONDS = 30
+
+
+def dialog_action_key(messages, labels):
+    matches = [key for key, pair in DIALOG_ACTIONS.items() if pair == (messages, labels)]
+    if len(matches) != 1:
+        raise ValueError("Unsupported native close dialog decision")
+    return matches[0]
 
 
 class ClientMessage(C.Structure):
@@ -180,28 +199,71 @@ def select_dialog_action(bridge, pid, messages, labels, diagnostic):
                    if bridge.string("action_get_name", action, i) == "click"]
         if len(indices) != 1:
             raise ValueError("Ambiguous native close dialog action")
-        if not bridge.call("action_do_action", action, indices[0]):
-            raise RuntimeError("Native close dialog action rejected")
+        # An action may have reached the application even if IPC fails.
+        # Do not classify an attempted click as retryable discovery.
+        try:
+            accepted = bridge.call("action_do_action", action, indices[0])
+        except RuntimeError as error:
+            raise ValueError("Native close action outcome unknown; refusing replay") from error
+        if not accepted:
+            raise ValueError("Native close dialog action rejected")
         return True
 
 
+def run_dialog_worker(parent, pid, dialog, decision, diagnostic_path):
+    # libatspi maintains process-global state. Each decision is handled
+    # by a new interpreter with exactly one init/exit lifecycle.
+    messages, labels = DIALOG_ACTIONS[decision]
+    diagnostic = {"worker_pid": getpid()}
+    bridge = Accessibility()
+    if bridge.init() != 0:
+        raise RuntimeError("AT-SPI initialization failed")
+    try:
+        bridge.set_timeout(2000, 2000)
+        deadline = time.monotonic() + ACTION_TIMEOUT_SECONDS
+        last = None
+        while time.monotonic() < deadline:
+            try:
+                if current_dialog(parent, pid) != dialog:
+                    raise ValueError("Native close dialog identity changed before action")
+                if select_dialog_action(bridge, pid, messages, labels, diagnostic):
+                    diagnostic["worker_pid"] = getpid()
+                    diagnostic["decision"] = decision
+                    return
+            except (RuntimeError, OSError, subprocess.CalledProcessError) as error:
+                last = str(error)
+            time.sleep(0.25)
+        raise RuntimeError(f"Native close dialog discovery timed out; last error={last}")
+    finally:
+        diagnostic["worker_pid"] = getpid()
+        diagnostic["decision"] = decision
+        diagnostic_path.write_text(json.dumps(diagnostic, ensure_ascii=False, indent=2) + "\n",
+                                   encoding="utf-8")
+        bridge.exit()
+
+
+def invoke_dialog_worker(parent, pid, dialog, decision, diagnostic_path):
+    if decision not in DIALOG_ACTIONS:
+        raise ValueError("Unsupported native close dialog decision")
+    # One invocation only. A failed child must never cause a second click.
+    subprocess.run(
+        [sys.executable, str(Path(__file__).resolve()), "--parent", str(parent),
+         "--pid", str(pid), "--dialog", str(dialog), "--decision", decision,
+         "--diagnostic", str(diagnostic_path)],
+        timeout=WORKER_TIMEOUT_SECONDS, check=True,
+    )
+
+
 def choose_close(parent, pid, messages, labels, evidence, name, wait_for):
+    decision = dialog_action_key(messages, labels)
     dialog = wait_for(name + " owned native dialog", lambda: current_dialog(parent, pid))
     (evidence / (name + "-dialog.txt")).write_text(
         command("xprop", "-id", str(dialog), "WM_NAME", "WM_TRANSIENT_FOR", "_NET_WM_PID"),
         encoding="utf-8",
     )
-    bridge = Accessibility()
-    if bridge.init() != 0:
-        raise RuntimeError("AT-SPI initialization failed")
-    diagnostic = {}
     try:
-        bridge.set_timeout(2000, 2000)
-        def accept():
-            if current_dialog(parent, pid) != dialog:
-                raise ValueError("Native close dialog identity changed before action")
-            return select_dialog_action(bridge, pid, messages, labels, diagnostic)
-        wait_for(name + " exact message and button", accept, 15)
+        invoke_dialog_worker(parent, pid, dialog, decision,
+                             evidence / (name + "-accessibility.json"))
     except Exception:
         # Only the isolated synthetic CI display; capture before cleanup.
         try:
@@ -210,10 +272,21 @@ def choose_close(parent, pid, messages, labels, evidence, name, wait_for):
         except (OSError, subprocess.SubprocessError):
             pass
         raise
-    finally:
-        (evidence / (name + "-accessibility.json")).write_text(
-            json.dumps(diagnostic, ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8",
-        )
-        bridge.exit()
     wait_for(name + " dialog dismissed", lambda: dialog not in visible_windows())
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--parent", type=int, required=True)
+    parser.add_argument("--pid", type=int, required=True)
+    parser.add_argument("--dialog", type=int, required=True)
+    parser.add_argument("--decision", choices=tuple(DIALOG_ACTIONS), required=True)
+    parser.add_argument("--diagnostic", type=Path, required=True)
+    args = parser.parse_args()
+    if min(args.parent, args.pid, args.dialog) <= 0:
+        raise ValueError("Invalid native dialog identity")
+    run_dialog_worker(args.parent, args.pid, args.dialog, args.decision, args.diagnostic)
+
+
+if __name__ == "__main__":
+    main()

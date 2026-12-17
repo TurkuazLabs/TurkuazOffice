@@ -1,7 +1,7 @@
 # Dosya Yolu: REPO_ROOT/tools/test_sheet_native_close.py
 # Amac: Native close test hedefi ve X11 protokol kontrati
 # Modul - FileType: Test - Python
-# Version: 0.1.2
+# Version: 0.1.3
 # Aciklama: Gercek pencere aksiyonu CI WebView testinde calisir
 # Bagimli Oldugu Katman: Test -> Tool
 
@@ -9,9 +9,13 @@ from pathlib import Path
 import runpy
 import subprocess
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
-from sheet_native_close import button_label, close_event, find_dialog, matching_message
+from sheet_native_close import (
+    CANCEL_BUTTONS, CONFIRM_BUTTONS, SHEET_MESSAGES, WRITER_MESSAGES,
+    button_label, close_event, dialog_action_key, find_dialog,
+    invoke_dialog_worker, matching_message,
+)
 
 
 WAIT_FOR = runpy.run_path(str(Path(__file__).with_name("test-sheet-native-webview.py")))["wait_for"]
@@ -38,6 +42,33 @@ class WindowQueryTests(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             WAIT_FOR("native action", predicate, 3)
         self.assertEqual(predicate.call_count, 1)
+
+
+class DialogWorkerTests(unittest.TestCase):
+    def test_decision_allowlist(self):
+        self.assertEqual(dialog_action_key(SHEET_MESSAGES, CONFIRM_BUTTONS), "sheet-confirm")
+        self.assertEqual(dialog_action_key(WRITER_MESSAGES, CANCEL_BUTTONS), "writer-cancel")
+        with self.assertRaises(ValueError):
+            dialog_action_key(WRITER_MESSAGES, CONFIRM_BUTTONS)
+
+    @patch("sheet_native_close.subprocess.run")
+    def test_each_decision_starts_separate_interpreter(self, run):
+        invoke_dialog_worker(10, 20, 30, "sheet-cancel", Path("first.json"))
+        invoke_dialog_worker(10, 20, 31, "writer-cancel", Path("second.json"))
+        self.assertEqual(run.call_count, 2)
+        for call, decision, dialog in zip(run.call_args_list,
+                                          ("sheet-cancel", "writer-cancel"), ("30", "31")):
+            args = call.args[0]
+            self.assertEqual(args[args.index("--decision") + 1], decision)
+            self.assertEqual(args[args.index("--dialog") + 1], dialog)
+            self.assertTrue(call.kwargs["check"])
+
+    @patch("sheet_native_close.subprocess.run")
+    def test_worker_failure_never_replays_click(self, run):
+        run.side_effect = subprocess.CalledProcessError(1, ["worker"])
+        with self.assertRaises(subprocess.CalledProcessError):
+            invoke_dialog_worker(10, 20, 30, "sheet-cancel", Path("failure.json"))
+        run.assert_called_once()
 
 
 class CloseTargetTests(unittest.TestCase):
