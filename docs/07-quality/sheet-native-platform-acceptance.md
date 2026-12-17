@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/07-quality/sheet-native-platform-acceptance.md
 Amac: P1.10g Sheet native kabul kanitlari ve kalan testler
 Modul - Documentation Markdown
-Version: 0.1.1
+Version: 0.1.2
 Aciklama: Exact commit, paket, native runtime ve manual acceptance ayrimi
 Bagimli Oldugu Katman: Documentation -> CI
 -->
@@ -110,3 +110,21 @@ because Tauri's onCloseRequested wrapper uses destroy after an allowed
 close. No direct application call to destroy is introduced. A close veto during queued operations or an active
 editor draft is not evidence of successful save.
 A passing package build or launch smoke is not production approval.
+
+## Combined candidate PR #94 — recovery integrity correction
+
+The exact candidate `93aedf4` failed native Cargo Check and Ubuntu
+workspace tests with E0063: Sheet snapshot creation omitted the shared
+`package_sha256` field. The correction uses the shared digest helper,
+versioned four-component Sheet snapshot IDs, mandatory matching SHA-256
+for new snapshots, and read-only compatibility for legacy three-component
+IDs. Scan and restore reject modified bytes or missing mandatory digests
+without deleting the recovery files. Legacy snapshots are not authenticated;
+this checksum is corruption detection, not protection against an attacker
+who can rewrite both files. New disk regression cases cover these paths.
+CI must verify the corrected exact head; no native or legal PASS is implied.
+
+The stacked blocker above is historical. PR #94 combines the source
+branches; the suite tool now explicitly calls native destroy only after
+the combined approval callback succeeds. Actual native cross-module
+close acceptance remains NOT RUN until evidenced.

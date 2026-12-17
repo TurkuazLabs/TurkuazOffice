@@ -1,7 +1,7 @@
 // Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/tests/sheet_autosave_tests.rs
 // Amac: Sheet autosave snapshot publication ve session isolation
 // Modul - Test Rust
-// Version: 0.1.1
+// Version: 0.1.2
 // Aciklama: Gercek temp disk, dirty revision, no-op ve crash retention
 // Bagimli Oldugu Katman: Service -> Tool
 
@@ -96,6 +96,10 @@ fn autosave_preserves_source_and_only_publishes_changed_revisions() {
     assert_eq!(metadata.source_path.as_deref(), Some(saved.path.as_str()));
     assert_eq!(metadata.persisted_revision, created.revision);
     assert_eq!(metadata.recovery_revision, edited.revision);
+    assert_eq!(
+        metadata.package_sha256.as_deref(),
+        Some(RecoveryMetadataTool::package_sha256(&bytes).as_str())
+    );
     assert_eq!(
         desktop.autosave_document(&edited.id, edited.revision),
         Ok(None)
@@ -427,4 +431,110 @@ fn recovery_inventory_limit_is_explicit_and_non_destructive() {
         Err(SheetRecoveryError::ScanLimitExceeded)
     );
     assert_eq!(count(&root), MAX_SHEET_RECOVERY_SCAN_ENTRIES + 1);
+}
+
+#[test]
+fn versioned_recovery_rejects_modified_package_and_missing_digest() {
+    let dir = TempDirectory::new();
+    let root = dir.0.join("recovery");
+    let mut first = SheetDesktopService::with_recovery_root(root.clone());
+    let doc = first.create_document();
+    let edited = first
+        .set_text(&doc.id, &doc.worksheets[0].id, "A1", "Recovery integrity")
+        .expect("edit");
+    let receipt = first
+        .autosave_document(&edited.id, edited.revision)
+        .expect("tick")
+        .expect("snapshot");
+    drop(first);
+
+    let package = root.join(format!("snapshot-{}.tko", receipt.snapshot_id));
+    let sidecar = root.join(format!("snapshot-{}.yml", receipt.snapshot_id));
+    let original = fs::read(&package).expect("package");
+    let original_sidecar = fs::read(&sidecar).expect("sidecar");
+    let mut desktop = SheetDesktopService::with_recovery_root(root.clone());
+    assert_eq!(desktop.scan_recovery().expect("valid").candidates.len(), 1);
+
+    let mut changed = original.clone();
+    changed.push(0);
+    fs::write(&package, &changed).expect("changed package");
+    let scan = desktop.scan_recovery().expect("scan changed");
+    assert_eq!(scan.invalid_entries, 1);
+    assert!(scan.candidates.is_empty());
+    assert_eq!(
+        desktop.restore_recovery(&receipt.snapshot_id, edited.revision),
+        Err(SheetRecoveryError::MetadataInvalid)
+    );
+    assert_eq!(
+        fs::read(&package).expect("unchanged invalid package"),
+        changed
+    );
+
+    fs::write(&package, &original).expect("restore package");
+    let mut metadata = RecoveryMetadataTool::deserialize(&original_sidecar).expect("metadata");
+    metadata.package_sha256 = None;
+    fs::write(
+        &sidecar,
+        RecoveryMetadataTool::serialize(&metadata).expect("serialize"),
+    )
+    .expect("remove digest");
+    let scan = desktop.scan_recovery().expect("scan missing digest");
+    assert_eq!(scan.invalid_entries, 1);
+    assert!(scan.candidates.is_empty());
+    assert_eq!(
+        desktop.restore_recovery(&receipt.snapshot_id, edited.revision),
+        Err(SheetRecoveryError::MetadataInvalid)
+    );
+    assert_eq!(count(&root), 2);
+
+    fs::write(&sidecar, original_sidecar).expect("restore metadata");
+    assert_eq!(
+        desktop
+            .restore_recovery(&receipt.snapshot_id, edited.revision)
+            .expect("restore verified package"),
+        edited
+    );
+}
+
+#[test]
+fn legacy_sheet_snapshot_without_digest_remains_recoverable() {
+    let dir = TempDirectory::new();
+    let root = dir.0.join("recovery");
+    let mut first = SheetDesktopService::with_recovery_root(root.clone());
+    let doc = first.create_document();
+    let edited = first
+        .set_text(&doc.id, &doc.worksheets[0].id, "A1", "Legacy recovery")
+        .expect("edit");
+    let receipt = first
+        .autosave_document(&edited.id, edited.revision)
+        .expect("tick")
+        .expect("snapshot");
+    drop(first);
+
+    let (legacy_id, _) = receipt.snapshot_id.rsplit_once('-').expect("version");
+    let package = root.join(format!("snapshot-{}.tko", receipt.snapshot_id));
+    let sidecar = root.join(format!("snapshot-{}.yml", receipt.snapshot_id));
+    let mut metadata =
+        RecoveryMetadataTool::deserialize(&fs::read(&sidecar).expect("sidecar")).expect("metadata");
+    metadata.snapshot_id = legacy_id.to_owned();
+    metadata.package_sha256 = None;
+    fs::rename(&package, root.join(format!("snapshot-{legacy_id}.tko"))).expect("legacy package");
+    fs::write(
+        root.join(format!("snapshot-{legacy_id}.yml")),
+        RecoveryMetadataTool::serialize(&metadata).expect("serialize"),
+    )
+    .expect("legacy metadata");
+    fs::remove_file(sidecar).expect("remove versioned metadata");
+
+    let mut desktop = SheetDesktopService::with_recovery_root(root.clone());
+    let scan = desktop.scan_recovery().expect("legacy scan");
+    assert_eq!(scan.invalid_entries, 0);
+    assert_eq!(scan.candidates.len(), 1);
+    assert_eq!(
+        desktop
+            .restore_recovery(legacy_id, edited.revision)
+            .expect("legacy restore"),
+        edited
+    );
+    assert_eq!(count(&root), 2);
 }

@@ -1,7 +1,7 @@
 // Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/services/sheet_recovery_service.rs
 // Amac: Sheet autosave icin session-owned TKO recovery snapshot uretimi
 // Modul - Service Rust
-// Version: 0.2.0
+// Version: 0.2.1
 // Aciklama: Orijinal belgeye dokunmadan immutable package + metadata publication
 // Bagimli Oldugu Katman: Service -> Tool
 
@@ -17,7 +17,7 @@ use turkuaz_office_writer::config::constants::MAX_TKO_PACKAGE_BYTES;
 use crate::config::constants::{
     MAX_RECOVERY_METADATA_BYTES, MAX_SHEET_RECOVERY_ID_BYTES, MAX_SHEET_RECOVERY_SCAN_ENTRIES,
     RECOVERY_MAX_AGE_SECONDS, RECOVERY_METADATA_EXTENSION, RECOVERY_SNAPSHOT_EXTENSION,
-    RECOVERY_SNAPSHOT_PREFIX,
+    RECOVERY_SNAPSHOT_HASH_VERSION, RECOVERY_SNAPSHOT_PREFIX,
 };
 use crate::tools::local_file_tool::{LocalFileError, LocalFileTool};
 use crate::tools::recovery_metadata_tool::{RecoveryMetadataDiskDto, RecoveryMetadataTool};
@@ -123,7 +123,13 @@ impl SheetRecoveryService {
             .map_err(|_| SheetRecoveryError::MetadataInvalid)?;
         static NEXT_SNAPSHOT: AtomicU64 = AtomicU64::new(0);
         let sequence = NEXT_SNAPSHOT.fetch_add(1, Ordering::Relaxed);
-        let snapshot_id = format!("{}-{}-{sequence}", now.as_nanos(), std::process::id());
+        // Versioned IDs distinguish mandatory digests from legacy Sheet snapshots.
+        let snapshot_id = format!(
+            "{}-{}-{sequence}-{RECOVERY_SNAPSHOT_HASH_VERSION}",
+            now.as_nanos(),
+            std::process::id()
+        );
+        let package = SheetTkoPackageService::serialize(document, env!("CARGO_PKG_VERSION"))?;
         let metadata = RecoveryMetadataDiskDto {
             snapshot_id: snapshot_id.clone(),
             document_id: document_id.to_owned(),
@@ -135,8 +141,8 @@ impl SheetRecoveryService {
             created_at_unix_ms: u64::try_from(now.as_millis())
                 .map_err(|_| SheetRecoveryError::MetadataInvalid)?,
             created_by_app_version: env!("CARGO_PKG_VERSION").to_owned(),
+            package_sha256: Some(RecoveryMetadataTool::package_sha256(&package)),
         };
-        let package = SheetTkoPackageService::serialize(document, env!("CARGO_PKG_VERSION"))?;
         let metadata = RecoveryMetadataTool::serialize(&metadata)
             .map_err(|_| SheetRecoveryError::MetadataInvalid)?;
         if metadata.len() as u64 > MAX_RECOVERY_METADATA_BYTES {
@@ -242,6 +248,13 @@ impl SheetRecoveryService {
         let metadata = RecoveryMetadataTool::deserialize(&metadata_bytes)
             .map_err(|_| SheetRecoveryError::MetadataInvalid)?;
         let bytes = LocalFileTool::read(&package_path, MAX_TKO_PACKAGE_BYTES)?;
+        // Verify the exact bytes before decoding. Legacy three-part IDs may
+        // lack a digest; removing it from a versioned snapshot is invalid.
+        match &metadata.package_sha256 {
+            Some(expected) if *expected == RecoveryMetadataTool::package_sha256(&bytes) => {}
+            None if id.split('-').count() == 3 => {}
+            _ => return Err(SheetRecoveryError::MetadataInvalid),
+        }
         let document = SheetTkoPackageService::deserialize(&bytes)?;
         if metadata.snapshot_id != id
             || metadata.document_id != document.id.as_str()
@@ -275,9 +288,14 @@ impl SheetRecoveryService {
     }
 
     fn validate_id(id: &str) -> Result<(), SheetRecoveryError> {
-        if id.is_empty()
-            || id.len() > MAX_SHEET_RECOVERY_ID_BYTES
-            || !id.bytes().all(|byte| byte.is_ascii_digit() || byte == b'-')
+        let components: Vec<_> = id.split('-').collect();
+        if id.len() > MAX_SHEET_RECOVERY_ID_BYTES
+            || !components
+                .iter()
+                .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
+            || !(components.len() == 3
+                || (components.len() == 4
+                    && components.last() == Some(&RECOVERY_SNAPSHOT_HASH_VERSION)))
         {
             return Err(SheetRecoveryError::InvalidSnapshotId);
         }
