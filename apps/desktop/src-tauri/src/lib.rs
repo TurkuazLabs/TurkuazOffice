@@ -1,7 +1,8 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src-tauri/src/lib.rs
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/lib.rs
 // # 📌 Amac: Turkuaz Office Desktop Tauri runtime composition rootunu kurar
 // # 📌 Modul - FileType: Desktop - Rust
 // # Version: 0.11.0
+// Writer recovery revision: P0.41 (shared module contract unchanged)
 // # Aciklama: Suite launch hedefi, Writer/Sheet state, chart dahil IPC controller ve Tauri Builder kaydini merkezi baslatir
 // Bagimli Oldugu Katman: Controller -> Service
 
@@ -10,6 +11,11 @@ use std::sync::Mutex;
 use tauri::Manager;
 
 use controllers::desktop_launch_controller::desktop_get_launch_module;
+use controllers::sheet_desktop_controller::{
+    sheet_autosave_document, sheet_close_document, sheet_history_availability, sheet_open_document,
+    sheet_redo, sheet_restore_recovery, sheet_save_document, sheet_save_document_as,
+    sheet_scan_recovery, sheet_undo,
+};
 use controllers::sheet_desktop_controller::{
     sheet_clear_cell, sheet_create_chart, sheet_create_conditional_format, sheet_create_document,
     sheet_create_table, sheet_get_cell_format, sheet_get_chart_data,
@@ -24,9 +30,10 @@ use controllers::writer_desktop_controller::{
     writer_compare_recovery_snapshot, writer_create_document, writer_create_document_from_template,
     writer_create_recovery_snapshot, writer_discard_recovery_snapshot, writer_export_docx,
     writer_export_pdf, writer_get_asset, writer_get_file_session, writer_import_docx,
-    writer_insert_image_data, writer_list_recent_files, writer_list_recovery_snapshots,
-    writer_list_templates, writer_merge_with_previous, writer_open_document,
-    writer_record_recent_file, writer_redo, writer_reload_from_disk, writer_replace_paragraph_text,
+    writer_insert_image_data, writer_list_journal_segments, writer_list_recent_files,
+    writer_list_recovery_snapshots, writer_list_templates, writer_merge_with_previous,
+    writer_open_document, writer_prepare_journal_recovery, writer_record_recent_file, writer_redo,
+    writer_reload_from_disk, writer_replace_all_ranges, writer_replace_paragraph_text,
     writer_replace_range_with_styled_runs, writer_restore_recovery_snapshot, writer_save_document,
     writer_split_paragraph, writer_take_startup_file, writer_undo,
 };
@@ -57,6 +64,16 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             desktop_get_launch_module,
             sheet_create_document,
+            sheet_open_document,
+            sheet_save_document,
+            sheet_save_document_as,
+            sheet_close_document,
+            sheet_history_availability,
+            sheet_undo,
+            sheet_redo,
+            sheet_autosave_document,
+            sheet_scan_recovery,
+            sheet_restore_recovery,
             sheet_create_table,
             sheet_create_chart,
             sheet_remove_chart,
@@ -90,6 +107,8 @@ pub fn run() {
             writer_get_file_session,
             writer_acknowledge_external_change,
             writer_reload_from_disk,
+            writer_list_journal_segments,
+            writer_prepare_journal_recovery,
             writer_list_recovery_snapshots,
             writer_create_recovery_snapshot,
             writer_restore_recovery_snapshot,
@@ -100,6 +119,7 @@ pub fn run() {
             writer_insert_image_data,
             writer_replace_paragraph_text,
             writer_replace_range_with_styled_runs,
+            writer_replace_all_ranges,
             writer_apply_character_style,
             writer_apply_paragraph_alignment,
             writer_split_paragraph,

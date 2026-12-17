@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/config/keyboard.ts
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/config/keyboard.ts
 // # 📌 Amac: Desktop keyboard event key degerlerini merkezi sabit olarak tanimlar
 // # 📌 Modul - FileType: Config - TypeScript
 // # Version: 0.4.1
@@ -8,6 +8,7 @@
 export const KEYBOARD_KEYS = {
   enter: "Enter",
   backspace: "Backspace",
+  delete: "Delete",
   arrowLeft: "ArrowLeft",
   arrowRight: "ArrowRight",
   arrowUp: "ArrowUp",
@@ -16,6 +17,7 @@ export const KEYBOARD_KEYS = {
   end: "End",
   pageUp: "PageUp",
   pageDown: "PageDown",
+  a: "a",
   z: "z",
   y: "y",
   n: "n",
@@ -59,6 +61,7 @@ export const CARET_NAVIGATION_KEYS: readonly string[] = [
 
 
 export const WRITER_SHORTCUT_ACTIONS = {
+  selectAll: "select-all",
   closePrintPreview: "close-print-preview",
   print: "print",
   zoomIn: "zoom-in",
@@ -87,6 +90,7 @@ export type WriterShortcutAction =
   (typeof WRITER_SHORTCUT_ACTIONS)[keyof typeof WRITER_SHORTCUT_ACTIONS];
 
 export const WRITER_ARIA_SHORTCUTS = {
+  selectAll: "Control+A Meta+A",
   newDocument: "Control+N Meta+N",
   open: "Control+O Meta+O",
   find: "Control+F Meta+F",
@@ -112,6 +116,7 @@ export const WRITER_ARIA_SHORTCUTS = {
 
 
 export const WRITER_SHORTCUT_HINTS = {
+  selectAll: "Ctrl+A",
   newDocument: "Ctrl+N",
   open: "Ctrl+O",
   find: "Ctrl+F",
@@ -137,6 +142,8 @@ export const WRITER_SHORTCUT_HINTS = {
 
 
 export const SHEET_SHORTCUT_ACTIONS = {
+  undo: "undo",
+  redo: "redo",
   newDocument: "new-document",
   find: "find",
   bold: "bold",
@@ -154,6 +161,8 @@ export type SheetShortcutAction =
   (typeof SHEET_SHORTCUT_ACTIONS)[keyof typeof SHEET_SHORTCUT_ACTIONS];
 
 export const SHEET_ARIA_SHORTCUTS = {
+  undo: WRITER_ARIA_SHORTCUTS.undo,
+  redo: WRITER_ARIA_SHORTCUTS.redo,
   newDocument: "Control+N Meta+N",
   find: "Control+F Meta+F",
   bold: "Control+B Meta+B",
@@ -172,6 +181,8 @@ export const SHEET_ARIA_SHORTCUTS = {
 } as const;
 
 export const SHEET_SHORTCUT_HINTS = {
+  undo: WRITER_SHORTCUT_HINTS.undo,
+  redo: WRITER_SHORTCUT_HINTS.redo,
   newDocument: "Ctrl+N",
   find: "Ctrl+F",
   bold: "Ctrl+B",

@@ -21,6 +21,41 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  integration-lock-candidate:
+    name: Integration lock candidate (temporary evidence)
+    if: github.event_name == 'pull_request' && github.head_ref == 'integration/community-beta'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: 1.98.1
+      - name: Resolve merged manifest graph and verify lock
+        shell: bash
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/office-integration-lock"
+          cargo metadata --format-version 1 > "$RUNNER_TEMP/office-integration-lock/metadata.json"
+          cargo metadata --locked --format-version 1 > /dev/null
+          cp Cargo.lock "$RUNNER_TEMP/office-integration-lock/Cargo.lock"
+          printf '%s\n' "$PR_HEAD_SHA" > "$RUNNER_TEMP/office-integration-lock/pr-head.txt"
+          git rev-parse HEAD > "$RUNNER_TEMP/office-integration-lock/checkout.txt"
+          (cd "$RUNNER_TEMP/office-integration-lock" && sha256sum Cargo.lock metadata.json pr-head.txt checkout.txt > SHA256SUMS.txt)
+      - name: Upload lock candidate (not accepted until reviewed and committed)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: office-integration-lock-candidate
+          path: ${{ runner.temp }}/office-integration-lock/
+          if-no-files-found: error
+          retention-days: 14
+
   frontend-quality:
     name: Frontend quality
     runs-on: ubuntu-latest

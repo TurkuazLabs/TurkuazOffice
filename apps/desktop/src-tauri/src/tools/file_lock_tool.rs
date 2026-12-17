@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src-tauri/src/tools/file_lock_tool.rs
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/tools/file_lock_tool.rs
 // # 📌 Amac: Turkuaz Office surecleri arasinda cooperative sidecar dosya kilidi saglar
 // # 📌 Modul - FileType: Tool - Rust
 // # Version: 0.2.0
@@ -8,6 +8,7 @@
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::config::constants::{FILE_LOCK_SUFFIX, MAX_FILE_LOCK_BYTES};
@@ -50,21 +51,32 @@ impl FileLockTool {
         Ok(FileLockLease { lock_path, token })
     }
 
+    pub fn verify_owner(lease: &FileLockLease) -> Result<(), FileLockError> {
+        let file = fs::File::open(&lease.lock_path).map_err(|error| {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                FileLockError::Locked
+            } else {
+                FileLockError::ReadFailed
+            }
+        })?;
+        let mut token = String::new();
+        file.take(MAX_FILE_LOCK_BYTES.saturating_add(1))
+            .read_to_string(&mut token)
+            .map_err(|_| FileLockError::ReadFailed)?;
+        if token.len() as u64 > MAX_FILE_LOCK_BYTES {
+            return Err(FileLockError::ReadFailed);
+        }
+        if token != lease.token {
+            return Err(FileLockError::Locked);
+        }
+        Ok(())
+    }
+
     pub fn release(lease: &FileLockLease) -> Result<(), FileLockError> {
         if !lease.lock_path.exists() {
             return Ok(());
         }
-        let mut file = fs::File::open(&lease.lock_path).map_err(|_| FileLockError::ReadFailed)?;
-        let metadata = file.metadata().map_err(|_| FileLockError::ReadFailed)?;
-        if metadata.len() > MAX_FILE_LOCK_BYTES {
-            return Err(FileLockError::ReadFailed);
-        }
-        let mut token = String::new();
-        file.read_to_string(&mut token)
-            .map_err(|_| FileLockError::ReadFailed)?;
-        if token != lease.token {
-            return Err(FileLockError::Locked);
-        }
+        Self::verify_owner(lease)?;
         fs::remove_file(&lease.lock_path).map_err(|_| FileLockError::WriteFailed)
     }
 
@@ -82,7 +94,9 @@ impl FileLockTool {
         let created_at = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(|_| FileLockError::WriteFailed)?
-            .as_millis();
-        Ok(format!("{}:{created_at}", std::process::id()))
+            .as_nanos();
+        static NEXT_TOKEN: AtomicU64 = AtomicU64::new(0);
+        let sequence = NEXT_TOKEN.fetch_add(1, Ordering::Relaxed);
+        Ok(format!("{}:{created_at}:{sequence}", std::process::id()))
     }
 }

@@ -1,8 +1,10 @@
 /*
-# 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/views/app.css
+# 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/views/app.css
 # 📌 Amac: Turkuaz Office Desktop Writer ve Sheet shell, ribbon, grid, page ve statusbar stillerini tanimlar
 # 📌 Modul - FileType: View - CSS
 # Version: 0.12.0
+# Writer recovery UI revision: P0.67
+# Writer menu viewport revision: 0.12.1 (shared UI milestone unchanged)
 # Aciklama: Modern Start Center, ayri Writer/Sheet kimligi, Writer pages/properties layout ve Sheet productivity yuzeylerini ortak UI tokenlariyla tanimlar
 # Bagimli Oldugu Katman: View -> Config
 */
@@ -287,10 +289,7 @@ input {
   white-space: pre;
 }
 
-.writer-paragraph:focus {
-  box-shadow: inset 3px 0 0 var(--to-accent);
-}
-
+/* Editable text uses the native caret; do not draw a second paragraph marker. */
 .writer-paragraph:focus-visible {
   outline: none;
 }
@@ -393,6 +392,7 @@ input {
 
 
 .writer-recovery {
+  min-height: 0;
   overflow: auto;
   padding: var(--to-space-6);
   background: var(--to-bg-app);
@@ -423,14 +423,35 @@ input {
   border-radius: var(--to-radius-sm);
 }
 
+.writer-recovery__group {
+  display: grid;
+  gap: var(--to-space-2);
+  min-width: 0;
+}
+
+.writer-recovery__history {
+  padding: var(--to-space-2) var(--to-space-3);
+  border: 1px solid var(--to-border-soft);
+  border-radius: var(--to-radius-sm);
+}
+
+.writer-recovery__history > summary {
+  cursor: pointer;
+}
+
+.writer-recovery__history > .writer-recovery__item {
+  margin-top: var(--to-space-2);
+}
+
 .writer-recovery__actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--to-space-2);
 }
 
 .writer-recovery__comparison {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: var(--to-space-4);
 }
 
@@ -2589,7 +2610,9 @@ button.start-center__module-card:focus-visible {
 
 @media (max-width: 900px) {
   .writer-menubar {
-    overflow-x: auto;
+    /* A horizontal scroll container clips the vertically positioned menu popups. */
+    flex-wrap: wrap;
+    overflow: visible;
   }
 
   .writer-toolbar__font {
@@ -2664,4 +2687,50 @@ button.start-center__module-card:focus-visible {
 .sheet-find-bar button:disabled {
   opacity: 0.55;
   cursor: not-allowed;
+}
+
+.office-shell--sheet {
+  grid-template-rows: 42px auto minmax(0, 1fr) auto;
+}
+.sheet-bottom-bar {
+  min-width: 0;
+}
+.sheet-bottom-bar .sheet-statusbar {
+  min-height: var(--to-status-height);
+}
+.sheet-worksheet-tabs {
+  display: flex;
+  overflow-x: auto;
+  gap: 4px;
+  padding: 4px 12px;
+  background: var(--to-bg-toolbar);
+  border-top: 1px solid var(--to-border-soft);
+}
+.sheet-worksheet-tabs button {
+  flex: 0 0 auto;
+  color: var(--to-text-primary);
+  background: var(--to-bg-surface);
+  border: 1px solid var(--to-border-soft);
+  border-radius: 4px;
+  padding: 4px 12px;
+}
+.sheet-worksheet-tabs button[aria-pressed="true"] {
+  border-color: var(--to-accent);
+  font-weight: 700;
+}
+
+.sheet-recovery-panel {
+  grid-column: 1 / -1;
+  min-width: 0;
+  min-height: 0;
+}
+.sheet-recovery-panel .writer-recovery__item > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sheet-recovery-panel__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--to-space-3);
 }

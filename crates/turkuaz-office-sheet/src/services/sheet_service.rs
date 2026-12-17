@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/crates/turkuaz-office-sheet/src/services/sheet_service.rs
+// # 📄 Dosya Yolu: REPO_ROOT/crates/turkuaz-office-sheet/src/services/sheet_service.rs
 // # 📌 Amac: Sheet document yasam dongusu, cell validation, table object, conditional formatting, function library, formula evaluation, range summary ve sparse mutation business kurallarini yonetir
 // # 📌 Modul - FileType: Service - Rust
 // Version: 0.8.0
@@ -6,7 +6,7 @@
 // Bagimli Oldugu Katman: Service -> Repo -> Tool
 
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use turkuaz_office_core::config::constants::DEFAULT_DOCUMENT_TITLE;
 use turkuaz_office_core::{DocumentId, DocumentSchemaVersion};
@@ -15,9 +15,11 @@ use crate::config::constants::{
     DEFAULT_TABLE_NAME_PREFIX, DEFAULT_WORKSHEET_NAME, MAX_CELL_DECIMAL_PLACES,
     MAX_CELL_TEXT_LENGTH, MAX_CHART_POINTS, MAX_CHART_TITLE_LENGTH, MAX_CONDITIONAL_FORMAT_RULES,
     MAX_FORMULA_EVALUATION_DEPTH, MAX_FORMULA_RANGE_CELLS, MAX_SHEET_COLUMNS, MAX_SHEET_QUERY_ROWS,
-    MAX_SHEET_ROWS,
+    MAX_SHEET_REVISION, MAX_SHEET_ROWS,
 };
 use crate::repositories::sheet_document_repository::SheetDocumentRepository;
+use crate::services::sheet_history_service::{SheetEdit, SheetHistory};
+use crate::services::sheet_tko_service::{SheetTkoPackageError, SheetTkoPackageService};
 use crate::services::sheet_types::{
     Cell, CellAddress, CellFormat, CellValue, ChartDataPoint, ChartId, ChartType,
     ConditionalFormatRuleId, FormulaCell, SheetChart, SheetConditionalFormatCondition,
@@ -35,6 +37,10 @@ use crate::tools::sheet_id_tool::SheetIdTool;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SheetError {
     DocumentNotFound,
+    RevisionConflict,
+    RevisionExhausted,
+    NothingToUndo,
+    NothingToRedo,
     WorksheetNotFound,
     InvalidCellReference,
     CellOutOfBounds,
@@ -73,6 +79,7 @@ where
 {
     repository: R,
     id_tool: I,
+    histories: HashMap<DocumentId, SheetHistory>,
 }
 
 impl<R, I> SheetService<R, I>
@@ -84,6 +91,7 @@ where
         Self {
             repository,
             id_tool,
+            histories: HashMap::new(),
         }
     }
 
@@ -96,8 +104,14 @@ where
             normalized_title.to_owned()
         };
 
+        let id = loop {
+            let candidate = self.id_tool.next_document_id();
+            if self.repository.find(&candidate).is_none() {
+                break candidate;
+            }
+        };
         let document = SheetDocument {
-            id: self.id_tool.next_document_id(),
+            id,
             title,
             schema_version: DocumentSchemaVersion::current(),
             revision: 0,
@@ -115,8 +129,99 @@ where
         document
     }
 
+    /// Load only fully validated native bytes; never replace an existing document implicitly.
+    pub fn load_tko(&mut self, bytes: &[u8]) -> Result<SheetDocument, SheetTkoPackageError> {
+        let document = SheetTkoPackageService::deserialize(bytes)?;
+        if self.repository.find(&document.id).is_some() {
+            return Err(SheetTkoPackageError::DocumentAlreadyLoaded);
+        }
+        self.repository.save(document.clone());
+        Ok(document)
+    }
+
+    pub fn close_document(&mut self, id: &DocumentId) {
+        self.repository.remove(id);
+        self.histories.remove(id);
+    }
+
     pub fn get_document(&self, id: &DocumentId) -> Option<SheetDocument> {
         self.repository.find(id)
+    }
+
+    fn commit_edit(
+        &mut self,
+        mut document: SheetDocument,
+        inverse: SheetEdit,
+    ) -> Result<SheetDocument, SheetError> {
+        document.revision = document
+            .revision
+            .checked_add(1)
+            .filter(|revision| *revision <= MAX_SHEET_REVISION)
+            .ok_or(SheetError::RevisionExhausted)?;
+        self.histories
+            .entry(document.id.clone())
+            .or_default()
+            .record(inverse);
+        self.repository.save(document.clone());
+        Ok(document)
+    }
+
+    pub fn history_availability(&self, id: &DocumentId) -> Result<(bool, bool), SheetError> {
+        if self.repository.find(id).is_none() {
+            return Err(SheetError::DocumentNotFound);
+        }
+        Ok(self
+            .histories
+            .get(id)
+            .map_or((false, false), SheetHistory::availability))
+    }
+
+    pub fn undo(
+        &mut self,
+        id: &DocumentId,
+        expected_revision: u64,
+    ) -> Result<SheetDocument, SheetError> {
+        self.history_step(id, expected_revision, false)
+    }
+
+    pub fn redo(
+        &mut self,
+        id: &DocumentId,
+        expected_revision: u64,
+    ) -> Result<SheetDocument, SheetError> {
+        self.history_step(id, expected_revision, true)
+    }
+
+    fn history_step(
+        &mut self,
+        id: &DocumentId,
+        expected_revision: u64,
+        redo: bool,
+    ) -> Result<SheetDocument, SheetError> {
+        let mut document = self
+            .repository
+            .find(id)
+            .ok_or(SheetError::DocumentNotFound)?;
+        if document.revision != expected_revision {
+            return Err(SheetError::RevisionConflict);
+        }
+        let revision = document
+            .revision
+            .checked_add(1)
+            .filter(|revision| *revision <= MAX_SHEET_REVISION)
+            .ok_or(SheetError::RevisionExhausted)?;
+        let empty = if redo {
+            SheetError::NothingToRedo
+        } else {
+            SheetError::NothingToUndo
+        };
+        self.histories
+            .get_mut(id)
+            .ok_or(empty)?
+            .step(&mut document, redo)?;
+        document.revision = revision;
+        self.repository.save(document.clone());
+        Ok(document)
     }
 
     pub fn set_cell_by_a1(
@@ -173,10 +278,11 @@ where
             return Ok(document);
         }
 
-        worksheet.cells.insert(address, value);
-        document.revision = document.revision.saturating_add(1);
-        self.repository.save(document.clone());
-        Ok(document)
+        let previous = worksheet.cells.insert(address, value);
+        self.commit_edit(
+            document,
+            SheetEdit::Cell(worksheet_id.clone(), address, previous),
+        )
     }
 
     pub fn clear_cell_by_a1(
@@ -207,9 +313,11 @@ where
             .find(|worksheet| &worksheet.id == worksheet_id)
             .ok_or(SheetError::WorksheetNotFound)?;
 
-        if worksheet.cells.remove(&address).is_some() {
-            document.revision = document.revision.saturating_add(1);
-            self.repository.save(document.clone());
+        if let Some(previous) = worksheet.cells.remove(&address) {
+            return self.commit_edit(
+                document,
+                SheetEdit::Cell(worksheet_id.clone(), address, Some(previous)),
+            );
         }
         Ok(document)
     }
@@ -328,6 +436,16 @@ where
             return Ok(document);
         }
 
+        let inverse = SheetEdit::Format(
+            worksheet_id.clone(),
+            address,
+            document
+                .cell_formats
+                .get(worksheet_id)
+                .and_then(|formats| formats.get(&address))
+                .copied(),
+            document.cell_formats.contains_key(worksheet_id),
+        );
         if format == CellFormat::default() {
             let remove_worksheet_entry =
                 if let Some(formats) = document.cell_formats.get_mut(worksheet_id) {
@@ -347,9 +465,7 @@ where
                 .insert(address, format);
         }
 
-        document.revision = document.revision.saturating_add(1);
-        self.repository.save(document.clone());
-        Ok(document)
+        self.commit_edit(document, inverse)
     }
 
     pub fn cell_format_by_a1(
@@ -414,16 +530,21 @@ where
             return Err(SheetError::TableRangeOverlap);
         }
 
+        let id = loop {
+            let candidate = self.id_tool.next_table_id();
+            if !document.tables.contains_key(&candidate) {
+                break candidate;
+            }
+        };
         let table = SheetTable {
-            id: self.id_tool.next_table_id(),
+            id,
             worksheet_id: worksheet_id.clone(),
             name: Self::next_table_name(&document),
             range,
         };
+        let inverse = SheetEdit::Table(table.id.clone(), None);
         document.tables.insert(table.id.clone(), table);
-        document.revision = document.revision.saturating_add(1);
-        self.repository.save(document.clone());
-        Ok(document)
+        self.commit_edit(document, inverse)
     }
 
     pub fn remove_table(
@@ -435,13 +556,11 @@ where
             .repository
             .find(document_id)
             .ok_or(SheetError::DocumentNotFound)?;
-        if document.tables.remove(table_id).is_none() {
-            return Err(SheetError::TableNotFound);
-        }
-
-        document.revision = document.revision.saturating_add(1);
-        self.repository.save(document.clone());
-        Ok(document)
+        let previous = document
+            .tables
+            .remove(table_id)
+            .ok_or(SheetError::TableNotFound)?;
+        self.commit_edit(document, SheetEdit::Table(table_id.clone(), Some(previous)))
     }
 
     pub fn create_conditional_format(
@@ -477,18 +596,23 @@ where
             .max()
             .unwrap_or(0)
             .saturating_add(1);
+        let id = loop {
+            let candidate = self.id_tool.next_conditional_format_rule_id();
+            if !document.conditional_formats.contains_key(&candidate) {
+                break candidate;
+            }
+        };
         let rule = SheetConditionalFormatRule {
-            id: self.id_tool.next_conditional_format_rule_id(),
+            id,
             worksheet_id: worksheet_id.clone(),
             range,
             condition,
             style,
             priority,
         };
+        let inverse = SheetEdit::Rule(rule.id.clone(), None);
         document.conditional_formats.insert(rule.id.clone(), rule);
-        document.revision = document.revision.saturating_add(1);
-        self.repository.save(document.clone());
-        Ok(document)
+        self.commit_edit(document, inverse)
     }
 
     pub fn remove_conditional_format(
@@ -500,13 +624,11 @@ where
             .repository
             .find(document_id)
             .ok_or(SheetError::DocumentNotFound)?;
-        if document.conditional_formats.remove(rule_id).is_none() {
-            return Err(SheetError::ConditionalFormatRuleNotFound);
-        }
-
-        document.revision = document.revision.saturating_add(1);
-        self.repository.save(document.clone());
-        Ok(document)
+        let previous = document
+            .conditional_formats
+            .remove(rule_id)
+            .ok_or(SheetError::ConditionalFormatRuleNotFound)?;
+        self.commit_edit(document, SheetEdit::Rule(rule_id.clone(), Some(previous)))
     }
 
     pub fn conditional_format_matches(
@@ -718,8 +840,14 @@ where
             return Err(SheetError::WorksheetNotFound);
         }
 
+        let id = loop {
+            let candidate = self.id_tool.next_chart_id();
+            if !document.charts.contains_key(&candidate) {
+                break candidate;
+            }
+        };
         let chart = SheetChart {
-            id: self.id_tool.next_chart_id(),
+            id,
             worksheet_id: worksheet_id.clone(),
             chart_type,
             title: title.trim().to_owned(),
@@ -728,10 +856,9 @@ where
             category_column,
             value_column,
         };
+        let inverse = SheetEdit::Chart(chart.id.clone(), None);
         document.charts.insert(chart.id.clone(), chart);
-        document.revision = document.revision.saturating_add(1);
-        self.repository.save(document.clone());
-        Ok(document)
+        self.commit_edit(document, inverse)
     }
 
     pub fn remove_chart(
@@ -743,12 +870,11 @@ where
             .repository
             .find(document_id)
             .ok_or(SheetError::DocumentNotFound)?;
-        if document.charts.remove(chart_id).is_none() {
-            return Err(SheetError::ChartNotFound);
-        }
-        document.revision = document.revision.saturating_add(1);
-        self.repository.save(document.clone());
-        Ok(document)
+        let previous = document
+            .charts
+            .remove(chart_id)
+            .ok_or(SheetError::ChartNotFound)?;
+        self.commit_edit(document, SheetEdit::Chart(chart_id.clone(), Some(previous)))
     }
 
     pub fn chart_data(
@@ -805,7 +931,7 @@ where
         Ok(points)
     }
 
-    fn validate_chart_definition(
+    pub(crate) fn validate_chart_definition(
         title: &str,
         start_row: u32,
         end_row: u32,
@@ -1158,7 +1284,7 @@ where
         }
     }
 
-    const fn ranges_overlap(left: SheetRange, right: SheetRange) -> bool {
+    pub(crate) const fn ranges_overlap(left: SheetRange, right: SheetRange) -> bool {
         left.start_row <= right.end_row
             && right.start_row <= left.end_row
             && left.start_column <= right.end_column
@@ -1172,7 +1298,7 @@ where
             && address.column <= range.end_column
     }
 
-    fn validate_conditional_format_condition(
+    pub(crate) fn validate_conditional_format_condition(
         condition: &SheetConditionalFormatCondition,
     ) -> Result<(), SheetError> {
         match condition {
@@ -1214,14 +1340,14 @@ where
         }
     }
 
-    fn validate_table_range(range: SheetRange) -> Result<(), SheetError> {
+    pub(crate) fn validate_table_range(range: SheetRange) -> Result<(), SheetError> {
         if range.start_row >= range.end_row {
             return Err(SheetError::InvalidTableRange);
         }
         Self::validate_range(range).map_err(|_| SheetError::InvalidTableRange)
     }
 
-    fn validate_format(format: CellFormat) -> Result<(), SheetError> {
+    pub(crate) fn validate_format(format: CellFormat) -> Result<(), SheetError> {
         if format
             .decimal_places
             .is_some_and(|places| places > MAX_CELL_DECIMAL_PLACES)
@@ -1231,7 +1357,7 @@ where
         Ok(())
     }
 
-    fn validate_range(range: SheetRange) -> Result<(), SheetError> {
+    pub(crate) fn validate_range(range: SheetRange) -> Result<(), SheetError> {
         if range.start_row > range.end_row
             || range.start_column > range.end_column
             || range.end_row >= MAX_SHEET_ROWS
@@ -1269,14 +1395,14 @@ where
         }
     }
 
-    fn validate_address(address: CellAddress) -> Result<(), SheetError> {
+    pub(crate) fn validate_address(address: CellAddress) -> Result<(), SheetError> {
         if address.row >= MAX_SHEET_ROWS || address.column >= MAX_SHEET_COLUMNS {
             return Err(SheetError::CellOutOfBounds);
         }
         Ok(())
     }
 
-    fn validate_value(value: &CellValue) -> Result<(), SheetError> {
+    pub(crate) fn validate_value(value: &CellValue) -> Result<(), SheetError> {
         match value {
             CellValue::Text(text) if text.chars().count() > MAX_CELL_TEXT_LENGTH => {
                 Err(SheetError::CellTextTooLong)

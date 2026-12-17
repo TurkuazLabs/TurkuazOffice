@@ -21,6 +21,7 @@ SHEET_OOXML_VERSION="0.9.0"
 SHEET_FUNCTION_SIDEBAR_VERSION="0.10.0"
 SHEET_CHART_UI_VERSION="0.11.0"
 DESKTOP_UI_REFRESH_VERSION="0.12.0"
+WRITER_RIBBON_VERSION="0.12.1"
 M3_WEB_VERSION="0.4.0"
 
 required_files=(
@@ -75,6 +76,8 @@ required_files=(
   "crates/turkuaz-office-writer/src/services/writer_editor_service.rs"
   "crates/turkuaz-office-writer/src/services/tko_package_service.rs"
   "crates/turkuaz-office-writer/src/services/tko_package_types.rs"
+  "crates/turkuaz-office-core/src/tools/tko_archive_tool.rs"
+  "crates/turkuaz-office-core/src/tools/tko_yaml_tool.rs"
   "crates/turkuaz-office-writer/src/tools/tko_archive_tool.rs"
   "crates/turkuaz-office-writer/src/tools/tko_yaml_tool.rs"
   "crates/turkuaz-office-writer/tests/tko_package_tests.rs"
@@ -256,6 +259,7 @@ required_files=(
   "apps/desktop/src/tools/writer-replace.tool.test.ts"
   "apps/desktop/src/tools/writer-replace-all.tool.ts"
   "apps/desktop/src/tools/writer-replace-all.tool.test.ts"
+  "apps/desktop/src/services/writer-session-replace-all.service.test.ts"
   "apps/desktop/src/services/writer-session-replace.service.test.ts"
   "apps/desktop/src/tools/sheet-find.tool.ts"
   "apps/desktop/src/tools/sheet-find.tool.test.ts"
@@ -523,7 +527,8 @@ grep -q 'codec.inspect(picked.bytes)' "$ROOT/apps/web/src/services/web-import-ex
 grep -q 'codec.reencode(bytes, WEB_APP_VERSION)' "$ROOT/apps/web/src/services/web-import-export.service.ts"
 grep -q 'WEB_BROWSER_IMPORT_MAX_BYTES = 16 \* 1024 \* 1024' "$ROOT/apps/web/src/config/runtime-config.ts"
 grep -q 'WEB_DOWNLOAD_URL_REVOKE_DELAY_MS = 1_000' "$ROOT/apps/web/src/config/runtime-config.ts"
-grep -q 'MAX_TKO_PACKAGE_BYTES: u64 = 16 \* 1024 \* 1024' "$ROOT/crates/turkuaz-office-writer/src/config/constants.rs"
+grep -q 'MAX_TKO_PACKAGE_BYTES: u64 = 16 \* 1024 \* 1024' "$ROOT/crates/turkuaz-office-core/src/config/constants.rs"
+grep -q 'MAX_TKO_PACKAGE_BYTES' "$ROOT/crates/turkuaz-office-writer/src/config/constants.rs"
 grep -q 'nativeTkoCodecAvailable: this.writerTkoTool !== null' "$ROOT/apps/web/src/services/web-import-export.service.ts"
 grep -q 'BrowserFileTransferTool(document, URL)' "$ROOT/apps/web/src/main.tsx"
 grep -q 'loadedCore.writerTkoTool' "$ROOT/apps/web/src/main.tsx"
@@ -655,8 +660,10 @@ fi
 grep -q 'package_v1:' "$ROOT/config/project.yml"
 grep -q 'direct_target_truncate_allowed: false' "$ROOT/config/project.yml"
 grep -q 'TKO_MANIFEST_ENTRY' "$ROOT/crates/turkuaz-office-writer/src/services/tko_package_service.rs"
-grep -q 'CompressionMethod::Stored' "$ROOT/crates/turkuaz-office-writer/src/tools/tko_archive_tool.rs"
-grep -q 'DirectoryEntryUnsupported' "$ROOT/crates/turkuaz-office-writer/src/tools/tko_archive_tool.rs"
+grep -q 'CompressionMethod::Stored' "$ROOT/crates/turkuaz-office-core/src/tools/tko_archive_tool.rs"
+grep -q 'DirectoryEntryUnsupported' "$ROOT/crates/turkuaz-office-core/src/tools/tko_archive_tool.rs"
+grep -q 'turkuaz_office_core::tools::tko_archive_tool' "$ROOT/crates/turkuaz-office-writer/src/tools/tko_archive_tool.rs"
+grep -q 'turkuaz_office_core::tools::tko_yaml_tool' "$ROOT/crates/turkuaz-office-writer/src/tools/tko_yaml_tool.rs"
 grep -q 'write_safe_replace' "$ROOT/apps/desktop/src-tauri/src/tools/local_file_tool.rs"
 grep -q 'writerOpenDocument' "$ROOT/apps/desktop/src/config/ipc-commands.ts"
 grep -q 'writerSaveDocument' "$ROOT/apps/desktop/src/config/ipc-commands.ts"
@@ -897,6 +904,17 @@ grep -q 'plan.revision' "$ROOT/apps/desktop/src/services/writer-session.service.
 grep -q 'expectedRevision' "$ROOT/apps/desktop/src/tools/tauri-writer.tool.ts"
 grep -q 'expected_revision: Option<u64>' "$ROOT/apps/desktop/src-tauri/src/controllers/writer_desktop_controller.rs"
 grep -q 'ERROR_DOCUMENT_REVISION_CONFLICT' "$ROOT/apps/desktop/src-tauri/src/services/writer_desktop_service.rs"
+grep -q 'replace_all_ranges_checked' "$ROOT/apps/desktop/src-tauri/src/services/writer_desktop_service.rs"
+grep -q 'writer_replace_all_ranges' "$ROOT/apps/desktop/src-tauri/src/lib.rs"
+grep -q 'writerReplaceAllRanges' "$ROOT/apps/desktop/src/config/ipc-commands.ts"
+grep -q 'replaceAllFoundMatches' "$ROOT/apps/desktop/src/services/writer-session.service.ts"
+grep -q 'canReplaceAllFoundMatches' "$ROOT/apps/desktop/src/controllers/writer.controller.ts"
+grep -q 'writerReplaceAll' "$ROOT/apps/desktop/src/views/writer-find-bar.tsx"
+grep -q 'writerReplaceAll' "$ROOT/apps/desktop/src/language/tr.ts"
+grep -q 'writerReplaceAll' "$ROOT/apps/desktop/src/language/en.ts"
+grep -q 'WriterReplaceBatchEntryDto' "$ROOT/apps/desktop/src-tauri/src/controllers/writer_desktop_controller.rs"
+grep -q 'writer_replace_all_commits_multi_match_unicode_batch_with_one_undo' "$ROOT/apps/desktop/src-tauri/tests/writer_desktop_service_tests.rs"
+
 grep -q 'writer_replace_rejects_stale_revision_before_history_is_mutated' "$ROOT/apps/desktop/src-tauri/tests/writer_desktop_service_tests.rs"
 grep -q 'replaceFoundMatch' "$ROOT/apps/desktop/src/views/writer-find-bar.tsx"
 grep -q 'writerReplaceOne' "$ROOT/apps/desktop/src/language/tr.ts"
@@ -1208,7 +1226,6 @@ for desktop_ui_refresh_file in \
   "$ROOT/apps/desktop/src/views/start-center.tsx" \
   "$ROOT/apps/desktop/src/views/suite-icon.tsx" \
   "$ROOT/apps/desktop/src/views/suite-titlebar.tsx" \
-  "$ROOT/apps/desktop/src/views/writer-ribbon.tsx" \
   "$ROOT/apps/desktop/src/views/writer-shell.tsx" \
   "$ROOT/apps/desktop/src/views/sheet-menubar.tsx" \
   "$ROOT/apps/desktop/src/views/sheet-shell.tsx" \
@@ -1219,6 +1236,8 @@ for desktop_ui_refresh_file in \
   "$ROOT/apps/desktop/src-tauri/src/tools/desktop_launch_tool.rs"; do
   grep -q "Version: $DESKTOP_UI_REFRESH_VERSION" "$desktop_ui_refresh_file"
 done
+
+grep -q "Version: $WRITER_RIBBON_VERSION" "$ROOT/apps/desktop/src/views/writer-ribbon.tsx"
 
 grep -q 'DesktopLaunchModule::Home' "$ROOT/apps/desktop/src-tauri/src/tools/desktop_launch_tool.rs"
 grep -q 'writer-editor-layout' "$ROOT/apps/desktop/src/views/writer-shell.tsx"
