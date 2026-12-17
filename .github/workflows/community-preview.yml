@@ -1,7 +1,7 @@
 # 📄 Dosya Yolu: REPO_ROOT/.github/workflows/community-preview.yml
 # 📌 Amac: Community Writer Preview icin Windows raw EXE ve Linux DEB/AppImage paketlerini gercek CI runner'larinda uretir
 # 📌 Modul - FileType: Config - YAML
-# Version: 0.3.21
+# Version: 0.3.22
 # Aciklama: Pull request ve manuel calistirmalarda TurkuazInstaller icin ham EXE, SHA-256 checksum ve GitHub Actions artifactlari uretir
 # Bagimli Oldugu Katman: CI | Distribution
 
@@ -317,16 +317,6 @@ jobs:
           Write-Host 'PASS: installed Writer round trip and owned uninstall preserve unowned data.'
           # Never recursively remove the target; the disposable runner owns it.
 
-      - name: Upload TurkuazInstaller Windows setup
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: turkuaz-office-community-turkuaz-installer-v0.2.24
-          path: |
-            dist/turkuaz-installer/TurkuazOffice.tzpkg
-            dist/turkuaz-installer/TurkuazOffice-Setup.exe
-            dist/turkuaz-installer/SHA256SUMS.txt
-          if-no-files-found: error
-
       - name: Windows native Sheet launch smoke
         shell: pwsh
         run: ./tools/test-sheet-native-launch.ps1 -Application target/release/turkuaz-office-desktop.exe -Evidence dist/sheet-native-launch
@@ -373,6 +363,28 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Payload inventory failed' }
           python tools/collect-distribution-inventory.py --package $setup --scan-root $setupScan --sbom $setupBom --output (Join-Path $evidence 'windows-setup.json') --lock Cargo.lock --lock apps/desktop/package-lock.json --lock turkuaz-installer-source/rust/Cargo.lock --native-package $package --native-payload $payload
           if ($LASTEXITCODE -ne 0) { throw 'Setup inventory failed' }
+
+      - name: Bind verified Windows package provenance to downloadable preview
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = 'dist/turkuaz-installer'
+          $report = Join-Path $env:RUNNER_TEMP 'office-windows-inventory/windows-setup.json'
+          $provenance = Join-Path $out 'BUILD_PROVENANCE.json'
+          Copy-Item -LiteralPath $report -Destination $provenance
+          $hash = (Get-FileHash -LiteralPath $provenance -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  BUILD_PROVENANCE.json" | Add-Content -LiteralPath (Join-Path $out 'SHA256SUMS.txt') -Encoding ascii
+
+      - name: Upload TurkuazInstaller Windows setup
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: turkuaz-office-community-turkuaz-installer-v0.2.24
+          path: |
+            dist/turkuaz-installer/TurkuazOffice.tzpkg
+            dist/turkuaz-installer/TurkuazOffice-Setup.exe
+            dist/turkuaz-installer/SHA256SUMS.txt
+            dist/turkuaz-installer/BUILD_PROVENANCE.json
+          if-no-files-found: error
 
       - name: Collect pinned installer registry license and notice evidence
         shell: pwsh

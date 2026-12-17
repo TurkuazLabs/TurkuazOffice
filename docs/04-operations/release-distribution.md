@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/04-operations/release-distribution.md
 Amac: Windows Linux ve gelecek platformlar icin build, signing, updater ve paket dagitim sinirlarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.8
+Version: 0.2.9
 Aciklama: Release artifactlarinin izlenebilir ve dogrulanabilir olmasini saglayan operasyon politikasi
 Bagimli Oldugu Katman: Documentation
 -->
@@ -51,6 +51,18 @@ Auto-updater default olarak signed manifest ve integrity check kullanmadan etkin
 ## Reproducibility
 
 CI build metadata; git commit, platform, toolchain ve dependency lock bilgisini artefact metadata'ya yazar.
+
+Windows native preview, Desktop package.json surumunu ve
+`com.turkuazlabs.office` kimligini kullanir. Mevcut Python envanter
+dogrulayicisi .tzpkg v2 dosya/dizin envanteri, kaynak EXE boyut/SHA256,
+Setup overlay hash, pinli installer kaynak SHA ve Git-tracked lockfile
+butunlugunu denetler. Setup raporu ayni artifactta
+`BUILD_PROVENANCE.json` olarak SHA256SUMS.txt ile birlikte sunulur.
+Rapor aday checkout/PR SHA, CI run/attempt, mimari, paket boyut/hash,
+installer v0.2.24 ve SBOM kapsamini kaydeder; runtime testi, imza,
+lisans ve production onayi yerine gecmez. Ayri native kurulum ve
+kaldirma kabul adimlari korunur. Velopack #71 ve CMS #75 deneyleri
+mevcut native Rust paket kontrati yerine kullanilmaz.
 
 ## Rollback
 

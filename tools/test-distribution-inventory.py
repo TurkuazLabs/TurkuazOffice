@@ -1,7 +1,7 @@
 # Dosya Yolu: REPO_ROOT/tools/test-distribution-inventory.py
 # Amac: Paket envanteri butunluk ve kapsam sinirlarini test eder
 # Modul - FileType: Test - Python
-# Version: 0.1.2
+# Version: 0.1.3
 # Aciklama: Sentetik dosya ve arsiv fixture testleri
 # Bagimli Oldugu Katman: Test -> Tool
 
@@ -70,6 +70,17 @@ class DistributionTests(unittest.TestCase):
     def test_unexpected_archive_entry(self):
         self.native_fixture(extra=True)
         with self.assertRaisesRegex(ValueError, "Unexpected native archive"):
+            inventory.verify_native_payload(self.package, self.payload, "0.3.1")
+
+    def test_native_directory_inventory(self):
+        self.native_fixture()
+        with zipfile.ZipFile(self.package, "a") as archive:
+            archive.writestr("payload/", "")
+        self.assertEqual(inventory.verify_native_payload(self.package, self.payload, "0.3.1")["archive_size_bytes"],
+                         self.package.stat().st_size)
+        with zipfile.ZipFile(self.package, "a") as archive:
+            archive.writestr("unexpected/", "")
+        with self.assertRaisesRegex(ValueError, "directory inventory"):
             inventory.verify_native_payload(self.package, self.payload, "0.3.1")
 
     def test_native_metadata_mismatch(self):

@@ -1,7 +1,7 @@
 # Dosya Yolu: REPO_ROOT/tools/collect-distribution-inventory.py
 # Amac: Gercek preview paketi ve taranan dosyalari SHA256 ile baglar
 # Modul - FileType: Tool - Python
-# Version: 0.1.2
+# Version: 0.1.3
 # Aciklama: Paket dosya envanteri, SBOM kapsam siniri ve build kimligi
 # Bagimli Oldugu Katman: CI -> Tool
 
@@ -49,6 +49,9 @@ def file_inventory(root):
 def verify_native_payload(package, payload, product_version):
     with zipfile.ZipFile(package) as archive:
         files = [entry for entry in archive.infolist() if not entry.is_dir()]
+        directories = [entry.filename for entry in archive.infolist() if entry.is_dir()]
+        if directories not in ([], ["payload/"]):
+            raise ValueError("Unexpected native archive directory inventory")
         names = sorted(entry.filename for entry in files)
         if names != ["payload/turkuaz-office-desktop.exe", "turkuaz-package.json"]:
             raise ValueError("Unexpected native archive file inventory")
@@ -67,7 +70,8 @@ def verify_native_payload(package, payload, product_version):
             embedded_digest = hashlib.file_digest(stream, "sha256").hexdigest()
         if embedded_digest != digest(payload):
             raise ValueError("Native archive payload digest mismatch")
-        return {"archive_sha256": digest(package), "payload_sha256": embedded_digest,
+        return {"archive_sha256": digest(package), "archive_size_bytes": package.stat().st_size,
+                "payload_sha256": embedded_digest,
                 "entries": [{"path": e.filename, "size_bytes": e.file_size} for e in files]}
 
 
@@ -160,6 +164,9 @@ def main():
         parser.error("Native package and payload must be provided together")
     product_version = json.loads(Path("apps/desktop/package.json").read_text(encoding="utf-8"))["version"]
     if args.native_package:
+        report["channel"] = "unsigned-ci-preview"
+        report["installer_version"] = "0.2.24"
+        report["runner_arch"] = os.environ["RUNNER_ARCH"]
         report["native_archive"] = verify_native_payload(args.native_package, args.native_payload, product_version)
         report["unsigned_setup_overlay"] = verify_unsigned_setup(args.package, args.native_package)
         report["installer_source_sha"] = subprocess.check_output(
