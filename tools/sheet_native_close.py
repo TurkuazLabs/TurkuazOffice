@@ -1,14 +1,15 @@
 # Dosya Yolu: REPO_ROOT/tools/sheet_native_close.py
 # Amac: Izole Linux CI ortaminda gercek native pencere kapatma istegi
 # Modul - FileType: Test Tool - Python
-# Version: 0.1.0
+# Version: 0.1.1
 # Aciklama: WM_DELETE_WINDOW, surec kimligi ve sahipli GTK dialog eylemi
 # Bagimli Oldugu Katman: Test -> X11 -> AT-SPI
 
 import ctypes as C
 from contextlib import ExitStack
 from pathlib import Path
-import time
+import json
+import subprocess
 
 from writer_native_accessibility import Accessibility, ENABLED, SENSITIVE, SHOWING
 from writer_native_workflow import (
@@ -107,30 +108,74 @@ def current_dialog(parent, pid):
                        lambda window: transient_owner(window_properties(window)))
 
 
-def select_dialog_action(bridge, pid, messages, labels):
+def normalized(value):
+    return " ".join(value.split())
+
+
+def button_label(value):
+    return normalized(value).removeprefix("_")
+
+
+def matching_message(values, messages):
+    return bool({normalized(value) for value in values}
+                .intersection(normalized(message) for message in messages))
+
+
+def accessible_values(bridge, stack, obj, name, role):
+    values = [name]
+    if role in ("label", "text", "paragraph", "alert"):
+        iface = bridge.accessible_get_text_iface(obj)
+        if iface:
+            text = bridge.own(stack, iface)
+            length = bridge.call("text_get_character_count", text)
+            if 0 < length <= 4096:
+                values.append(bridge.string("text_get_text", text, 0, length))
+    return values
+
+
+def select_dialog_action(bridge, pid, messages, labels, diagnostic):
     with ExitStack() as stack:
         desktop = bridge.own(stack, bridge.get_desktop(0))
         apps = [obj for obj in bridge.children(stack, desktop)
                 if bridge.call("accessible_get_process_id", obj) == pid]
+        diagnostic.clear()
+        diagnostic["matching_apps"] = len(apps)
         if len(apps) != 1:
             return False
-        dialogs = [obj for obj in bridge.children(stack, apps[0])
-                   if bridge.string("accessible_get_name", obj) in CLOSE_TITLES
-                   and bridge.state(stack, obj, SHOWING)]
-        if len(dialogs) != 1:
-            return False
-        names, buttons = set(), []
-        for obj in bridge.descendants(stack, dialogs[0]):
-            if not bridge.state(stack, obj, SHOWING):
-                continue
+        dialogs = []
+        diagnostic["top_level"] = []
+        for obj in bridge.children(stack, apps[0]):
             name = bridge.string("accessible_get_name", obj)
-            names.add(name)
-            if (name in labels and bridge.string("accessible_get_role_name", obj) in ("button", "push button")
-                    and bridge.state(stack, obj, ENABLED, SENSITIVE, SHOWING)):
-                buttons.append(obj)
-        if not names.intersection(messages) or len(buttons) != 1:
+            role = bridge.string("accessible_get_role_name", obj)
+            showing = bridge.state(stack, obj, SHOWING)
+            diagnostic["top_level"].append({"name": name, "role": role, "showing": showing})
+            # GTK accessibility can name a dialog by its message instead of
+            # the X11 caption. X11 ownership is independently checked before
+            # each action; only inspect visible modal roles or exact titles.
+            if showing and (name in CLOSE_TITLES or role in ("dialog", "alert")):
+                dialogs.append(obj)
+        diagnostic["dialogs"] = []
+        matches = []
+        for dialog in dialogs:
+            values, buttons, nodes = [], [], []
+            diagnostic["dialogs"].append(nodes)
+            for obj in bridge.descendants(stack, dialog):
+                if not bridge.state(stack, obj, SHOWING):
+                    continue
+                name = bridge.string("accessible_get_name", obj)
+                role = bridge.string("accessible_get_role_name", obj)
+                fields = accessible_values(bridge, stack, obj, name, role)
+                values.extend(fields)
+                nodes.append({"role": role, "values": fields})
+                if (button_label(name) in labels and role in ("button", "push button")
+                        and bridge.state(stack, obj, ENABLED, SENSITIVE, SHOWING)):
+                    buttons.append(obj)
+            if matching_message(values, messages) and len(buttons) == 1:
+                matches.append(buttons[0])
+        diagnostic["matching_actions"] = len(matches)
+        if len(matches) != 1:
             return False
-        action = bridge.own(stack, bridge.accessible_get_action_iface(buttons[0]))
+        action = bridge.own(stack, bridge.accessible_get_action_iface(matches[0]))
         indices = [i for i in range(bridge.call("action_get_n_actions", action))
                    if bridge.string("action_get_name", action, i) == "click"]
         if len(indices) != 1:
@@ -149,13 +194,26 @@ def choose_close(parent, pid, messages, labels, evidence, name, wait_for):
     bridge = Accessibility()
     if bridge.init() != 0:
         raise RuntimeError("AT-SPI initialization failed")
+    diagnostic = {}
     try:
         bridge.set_timeout(2000, 2000)
         def accept():
             if current_dialog(parent, pid) != dialog:
                 raise ValueError("Native close dialog identity changed before action")
-            return select_dialog_action(bridge, pid, messages, labels)
+            return select_dialog_action(bridge, pid, messages, labels, diagnostic)
         wait_for(name + " exact message and button", accept, 15)
+    except Exception:
+        # Only the isolated synthetic CI display; capture before cleanup.
+        try:
+            subprocess.run(["scrot", str(evidence / (name + "-failure.png"))],
+                           timeout=5, check=True, capture_output=True)
+        except (OSError, subprocess.SubprocessError):
+            pass
+        raise
     finally:
+        (evidence / (name + "-accessibility.json")).write_text(
+            json.dumps(diagnostic, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
         bridge.exit()
     wait_for(name + " dialog dismissed", lambda: dialog not in visible_windows())

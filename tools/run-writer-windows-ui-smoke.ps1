@@ -1,7 +1,7 @@
 ﻿# Dosya Yolu: REPO_ROOT/tools/run-writer-windows-ui-smoke.ps1
 # Amac: Staged Windows Writer EXE uzerinde native UI Automation kabul testi.
 # Modul - FileType: Test - PowerShell
-# Version: 0.2.17
+# Version: 0.2.18
 # Aciklama: Hosted CI, izole state, native UIA ve kullanici klavye girisi; debug portu yok.
 # Bagimli Oldugu Katman: CI -> Desktop View
 
@@ -982,6 +982,9 @@ try {
     # Require a genuinely different blank document before using Open. A
     # no-op Open cannot pass by observing the previously displayed content.
     Focus-Editor $process 1
+    # Saved status can arrive before the WebView restores exact editor focus.
+    # Use the same single-keystroke readiness gate as Open and history.
+    Wait-HistoryReady $process 1 @($first, $second) $final 'New'
     Send-WriterKeys $process '^n'
     $blank = Wait-Document $process @('') -1 'New blank document'
     if ($blank -ne 0) { throw 'New document revision is not zero.' }

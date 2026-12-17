@@ -1,13 +1,13 @@
 # Dosya Yolu: REPO_ROOT/tools/test_sheet_native_close.py
 # Amac: Native close test hedefi ve X11 protokol kontrati
 # Modul - FileType: Test - Python
-# Version: 0.1.0
+# Version: 0.1.1
 # Aciklama: Gercek pencere aksiyonu CI WebView testinde calisir
 # Bagimli Oldugu Katman: Test -> Tool
 
 import unittest
 
-from sheet_native_close import close_event, find_dialog
+from sheet_native_close import button_label, close_event, find_dialog, matching_message
 
 
 class CloseTargetTests(unittest.TestCase):
@@ -27,6 +27,16 @@ class CloseTargetTests(unittest.TestCase):
         owners = {1: None, 2: 1, 3: 1, 4: 1, 5: 999}
         self.assertEqual(find_dialog(set(titles), 1, 10, titles.get, pids.get, owners.get), 2)
         self.assertIsNone(find_dialog({1, 3, 4, 5}, 1, 10, titles.get, pids.get, owners.get))
+
+    def test_exact_message_normalizes_whitespace_only(self):
+        self.assertTrue(matching_message(["Close   anyway?\n"], {"Close anyway?"}))
+        self.assertFalse(matching_message(["Other. Close anyway?"], {"Close anyway?"}))
+        self.assertFalse(matching_message(["Close anyway"], {"Close anyway?"}))
+
+    def test_gtk_button_mnemonic(self):
+        self.assertEqual(button_label("_Cancel"), "Cancel")
+        self.assertEqual(button_label("  No  "), "No")
+        self.assertNotEqual(button_label("Cancel everything"), "Cancel")
 
     def test_ambiguous_dialog_fails(self):
         with self.assertRaisesRegex(ValueError, "Ambiguous"):
