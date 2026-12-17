@@ -1,7 +1,7 @@
 ﻿# Dosya Yolu: REPO_ROOT/tools/run-writer-windows-ui-smoke.ps1
 # Amac: Staged Windows Writer EXE uzerinde native UI Automation kabul testi.
 # Modul - FileType: Test - PowerShell
-# Version: 0.2.18
+# Version: 0.2.19
 # Aciklama: Hosted CI, izole state, native UIA ve kullanici klavye girisi; debug portu yok.
 # Bagimli Oldugu Katman: CI -> Desktop View
 
@@ -789,6 +789,10 @@ try {
     $initialTyping = Wait-Document $process @('') -1 'Ordinary typing blank document'
     if ($initialTyping -ne 0) { throw 'Ordinary typing document is not new.' }
     Focus-Editor $process 0
+    # UIA can observe the initial blank editor before WebView focus settles.
+    # Require stable exact focus before the first physical keyboard input.
+    # Do not retry the text input; duplicate text remains a test failure.
+    Wait-HistoryReady $process 0 @('') $initialTyping 'Initial ordinary typing'
     Send-WriterKeys $process 'burak'
     $word = Wait-Document $process @('burak') $initialTyping 'Typed burak once'
     # Do not refocus, reposition the caret or select all between words.
