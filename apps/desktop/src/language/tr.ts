@@ -1,7 +1,9 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/language/tr.ts
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/language/tr.ts
 // # 📌 Amac: Turkuaz Office Desktop Turkce UI metinlerini merkezi saglar
 // # 📌 Modul - FileType: Language - TypeScript
 // # Version: 0.12.0
+// Writer clipboard retry revision: 0.12.1 (shared UI milestone unchanged)
+// Writer recovery revision: P0.68 (shared module contract unchanged)
 // # Aciklama: Writer ve Sheet modul, ribbon, grid, Functions/Charts ve status alanlari icin ASCII Turkce label kaynagidir
 // Bagimli Oldugu Katman: Language
 
@@ -160,6 +162,7 @@ export const TR_LABELS: Readonly<Record<DesktopLabelKey, string>> = {
   writerReady: "Writer hazir",
   writerLoading: "Writer yukleniyor",
   writerError: "Writer islemi tamamlanamadi",
+  writerSplitClipboardRetry: "Kesme veya yapıştırma uygulanmadı. Paragraf bölme işlemi tamamlandıktan sonra tekrar deneyin.",
   revision: "Revizyon",
   paragraphs: "Paragraf",
   offlineLocal: "Yerel oturum",
@@ -233,25 +236,38 @@ export const TR_LABELS: Readonly<Record<DesktopLabelKey, string>> = {
   open: "Ac",
   saveAs: "Farkli Kaydet",
   tkoFileFilter: "Turkuaz Office Belgesi",
-  unsavedChangesTitle: "Kaydedilmemis Degisiklikler",
+  closeSaveMessage: "Belgedeki değişiklikler kaydedilsin mi?",
+  closeDiscard: "Kaydetme",
+  closeCancel: "İptal",
+  unsavedChangesTitle: "Kaydedilmemiş Değişiklikler",
   unsavedChangesMessage: "Kaydedilmemis degisiklikler kaybolacak. Devam edilsin mi?",
   unsavedState: "Kaydedilmedi",
   savedState: "Kaydedildi",
   untitledDocument: "Adsiz Belge",
-  recoveryTitle: "Kurtarilabilir Belgeler",
-  recoveryDescription: "Onceki oturumdan kurtarma snapshotlari bulundu.",
+  journalRecovery: "İşlem günlüğü",
+  journalUnavailable: "Kurtarma günlüğüne erişilemiyor",
+  journalNewerIncomplete: "Daha yeni revizyon eksik veya geçersiz",
+  journalPrepare: "Kurtarma kopyasını hazırla",
+  journalRefresh: "Günlükleri yenile",
+  journalDefer: "Kurtarmadan devam et",
+  recoveryTitle: "Kurtarılabilir Belgeler",
+  recoveryDescription: "Kaydedilmemiş değişiklikler için kurtarma kopyaları bulundu. Her belgenin en yeni kopyası önde gösterilir.",
   recover: "Kurtar",
-  compare: "Karsilastir",
+  compare: "Karşılaştır",
   discard: "Sil",
   close: "Kapat",
   recoverySource: "Kaynak",
+  recoveryNeverSaved: "Henüz dosyaya kaydedilmedi",
+  recoveryTime: "Kopya zamanı",
+  recoveryOlderVersions: "Önceki kurtarma kopyaları",
   recoveryRevision: "Kurtarma Revizyonu",
-  savedRevision: "Kayitli Revizyon",
-  sourceUnavailable: "Kaynak dosya kullanilamiyor",
-  recoveryCopy: "Kurtarma Kopyasi",
+  savedRevision: "Kayıtlı Revizyon",
+  sourceUnavailable: "Kaynak dosya kullanılamıyor",
+  recoveryCopy: "Kurtarma Kopyası",
   diskCopy: "Diskteki Kopya",
   autosaveRecovery: "Kurtarma snapshoti hazir",
   autosaveRecoveryFailed: "Kurtarma snapshoti yazilamadi",
+  journalRecoveryDegraded: "Son kurtarma kopyası için işlem günlüğü kullanılamadı; normal kurtarma kopyası kaydedildi",
   fileLocked: "Dosya kilitli",
   fileLockedDescription: "Bu belge baska bir Turkuaz Office sureci tarafindan kullaniliyor. Salt okunur acildi.",
   externalChangeTitle: "Diskte degisiklik algilandi",

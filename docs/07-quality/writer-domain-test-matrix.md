@@ -1,10 +1,11 @@
-# 📄 Dosya Yolu: E:/Projects/TurkuazOffice/docs/07-quality/writer-domain-test-matrix.md
-# 📌 Amac: Writer v0.2.0 headless domain test kapsamini ve cikis bariyerini ayrintili tanimlar
-# 📌 Modul - FileType: Docs - Markdown
-# Version: 0.2.0
-# Aciklama: Domain tree, command, selection, history ve TKO logical profile test matrix'ini tutar
-
+<!--
+Dosya Yolu: REPO_ROOT/docs/07-quality/writer-domain-test-matrix.md
+Amac: Writer domain test kapsamini ve cikis bariyerini tanimlar
+Modul - FileType: Docs - Markdown
+Version: 0.2.0
+Aciklama: Domain tree, command, selection, history ve TKO logical profile test matrix'ini tutar
 Bagimli Oldugu Katman: Documentation
+-->
 
 # Writer Domain Test Matrix
 
@@ -31,6 +32,17 @@ Bagimli Oldugu Katman: Documentation
 
 - SplitParagraph prefix/suffix text'i iki paragraph'a ayirir.
 - Split sonrasi yeni paragraph stabil NodeId alir.
+- Desktop Enter, bekleyen DOM metni ile split'i tek native batch ve tek history adiminda uygular.
+- Split offset'i onceki run ID yerine batch sonrasi Unicode scalar konumuna cozulur.
+- Gecersiz split offset'i belgeyi ve undo history'yi degistirmez.
+- Frontend yeni focus tercihini korur ve tek IPC istegi gonderir.
+- Split beklerken normal insertText ve tekrar Enter girdileri sirali native replay ile islenir.
+- Native onayi alinmadan buffer entry silinmez; islenemeyen normal metin mevcut view'da kopyalanabilir olarak gosterilir.
+- Unicode scalar caret, sonraki paragraf suffix'i ve kullanicinin baska focus tercihi korunur.
+- Bekleyen Enter sirasinda Backspace/Delete sirali islenir; grapheme sinirlari Unicode scalar offset'e cevrilir, stil koruyan native range silme kullanilir.
+- Paragraf sinirinda silme native adjacency kontrolu ile merge eder; desteklenmeyen blok gecisi hata olarak kalir.
+- Split bekleyen editor'un flush/blur istegi eski DOM metnini tekrar commit etmez; flush mevcut split islemini bekler.
+- Acik P0: Gercek Windows hizli typing/Enter/delete ve hata sonrasi remount kabul testi; IME, modifier ile silme, cut/paste, navigation ve crash-durable buffer kapsami henuz tamamlanmadi.
 - MergeParagraph sadece adjacent paragraph icin kabul edilir.
 - InsertTable rows/columns limitlerini Config'ten uygular.
 - Her table cell canonical paragraph/run ile baslar.
@@ -46,10 +58,24 @@ Bagimli Oldugu Katman: Documentation
 
 - Image insert asset registry ve ImageBlock'u ayni snapshot'ta undo/redo eder.
 - Her successful command undo snapshot uretir.
+- Split replay sirasinda ardarda hazir normal text girdileri tek native replace ve tek undo adiminda birlestirilir.
+- Enter ve Backspace/Delete gruplama siniridir; IPC sirasinda gelen yeni girdiler ayri buffer entry olarak korunur.
+- Basarisiz text batch hicbir entry'yi onaylamaz; tum bekleyen girdiler kurtarma icin kalir.
 - Yeni command redo stack'i temizler.
 - Undo exact onceki content state'ini geri getirir.
 - Redo undo edilen state'i tekrar uygular.
 - Revision undo/redo ile geriye gitmez; monotonik artar.
+- Active editor onceki canonical metni tasiyorsa undo/redo snapshot'i ekranda uygulanir; daha yeni DOM draft'i ve IME korunur.
+- History istegi belge kimligine baglanir; kuyrukta belge degisirse ya da read-only olursa native history calismaz.
+- History baslamadan aktif draft commit'i siraya alinir; devam eden history serisinde ayni draft tekrar commit edilmez.
+- Aktif editor canonical metinden farkli kalirsa history istegi veri kaybini onlemek icin uygulanmaz.
+- Undo/redo sonrasi onceki selection Unicode scalar uzunluguna sinirlanir; kaldirilan split paragrafi icin onceki kalan paragrafin eski sonu kullanilir.
+- Klavye history islemi sonrasi editor focus geri verilir; kullanici baska bir kontrole gectiyse focus zorlanmaz.
+- Geri yonlu ayni paragraf selection anchor/focus sirasi DOM round-trip boyunca korunur.
+- Normal insertText icin 180 ms canonical commit araligi korunur; 900 ms idle, kelime/noktalama siniri, navigation, blur, IME veya clipboard grup siniridir.
+- Native history sadece tek plain InsertText batch ve ayni paragraph scope/typing token icin eski undo snapshot'i tekrar kullanir; her commit revision ilerletir.
+- Styled insert, replace/delete, split ve undo/redo yeni history siniri olusturur; legacy callers optional group olmadan mevcut semantigi korur.
+- Acik: Gercek Windows history/caret, klavye ve bekleyen history sirasinda yeni input kabul testi; cross-paragraph selection, tam history caret kaydi ve ileri Word benzeri gruplama henuz kapsam disi.
 - History Config limitini asinca en eski snapshot drop edilir.
 
 ## TKO logical profile

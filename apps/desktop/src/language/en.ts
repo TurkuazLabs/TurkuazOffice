@@ -1,7 +1,9 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/language/en.ts
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/language/en.ts
 // # 📌 Amac: Turkuaz Office Desktop English UI metinlerini merkezi saglar
 // # 📌 Modul - FileType: Language - TypeScript
 // Version: 0.12.0
+// Writer clipboard retry revision: 0.12.1 (shared UI milestone unchanged)
+// Writer recovery revision: P0.68 (shared module contract unchanged)
 // Aciklama: Writer and Sheet module, ribbon, grid, file/recovery, print and status labels for en-US
 // Bagimli Oldugu Katman: Language
 
@@ -161,6 +163,7 @@ export const EN_LABELS: Readonly<Record<DesktopLabelKey, string>> = {
   writerReady: "Writer ready",
   writerLoading: "Writer loading",
   writerError: "Writer operation failed",
+  writerSplitClipboardRetry: "Cut or paste was not applied. Retry after the paragraph split finishes.",
   revision: "Revision",
   paragraphs: "Paragraphs",
   offlineLocal: "Local session",
@@ -233,18 +236,30 @@ export const EN_LABELS: Readonly<Record<DesktopLabelKey, string>> = {
   alignRightShort: "R",
   alignJustifyShort: "J",
   tkoFileFilter: "Turkuaz Office Document",
+  closeSaveMessage: "Save changes to the document?",
+  closeDiscard: "Don’t Save",
+  closeCancel: "Cancel",
   unsavedChangesTitle: "Unsaved Changes",
   unsavedChangesMessage: "Unsaved changes will be lost. Continue?",
   unsavedState: "Unsaved",
   savedState: "Saved",
   untitledDocument: "Untitled Document",
+  journalRecovery: "Operation journal",
+  journalUnavailable: "Recovery journal unavailable",
+  journalNewerIncomplete: "Newer revision incomplete or invalid",
+  journalPrepare: "Prepare recovery copy",
+  journalRefresh: "Refresh journals",
+  journalDefer: "Continue without recovery",
   recoveryTitle: "Recoverable Documents",
-  recoveryDescription: "Recovery snapshots from the previous session were found.",
+  recoveryDescription: "Recovery copies of unsaved changes were found. The newest copy of each document is shown first.",
   recover: "Recover",
   compare: "Compare",
   discard: "Delete",
   close: "Close",
   recoverySource: "Source",
+  recoveryNeverSaved: "Not yet saved to a file",
+  recoveryTime: "Copy time",
+  recoveryOlderVersions: "Previous recovery copies",
   recoveryRevision: "Recovery Revision",
   savedRevision: "Saved Revision",
   sourceUnavailable: "Source file unavailable",
@@ -252,6 +267,7 @@ export const EN_LABELS: Readonly<Record<DesktopLabelKey, string>> = {
   diskCopy: "Disk Copy",
   autosaveRecovery: "Recovery snapshot ready",
   autosaveRecoveryFailed: "Recovery snapshot could not be written",
+  journalRecoveryDegraded: "Recovery journal unavailable for last snapshot; ordinary recovery copy saved",
   fileLocked: "File locked",
   fileLockedDescription: "This document is being used by another Turkuaz Office process. It was opened read-only.",
   externalChangeTitle: "External change detected",
