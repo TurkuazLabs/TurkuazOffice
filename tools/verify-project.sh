@@ -21,6 +21,7 @@ SHEET_OOXML_VERSION="0.9.0"
 SHEET_FUNCTION_SIDEBAR_VERSION="0.10.0"
 SHEET_CHART_UI_VERSION="0.11.0"
 DESKTOP_UI_REFRESH_VERSION="0.12.0"
+WRITER_RIBBON_VERSION="0.12.1"
 M3_WEB_VERSION="0.4.0"
 
 required_files=(
@@ -256,6 +257,7 @@ required_files=(
   "apps/desktop/src/tools/writer-replace.tool.test.ts"
   "apps/desktop/src/tools/writer-replace-all.tool.ts"
   "apps/desktop/src/tools/writer-replace-all.tool.test.ts"
+  "apps/desktop/src/services/writer-session-replace-all.service.test.ts"
   "apps/desktop/src/services/writer-session-replace.service.test.ts"
   "apps/desktop/src/tools/sheet-find.tool.ts"
   "apps/desktop/src/tools/sheet-find.tool.test.ts"
@@ -887,6 +889,12 @@ grep -q 'expected_revision: Option<u64>' "$ROOT/apps/desktop/src-tauri/src/contr
 grep -q 'ERROR_DOCUMENT_REVISION_CONFLICT' "$ROOT/apps/desktop/src-tauri/src/services/writer_desktop_service.rs"
 grep -q 'replace_all_ranges_checked' "$ROOT/apps/desktop/src-tauri/src/services/writer_desktop_service.rs"
 grep -q 'writer_replace_all_ranges' "$ROOT/apps/desktop/src-tauri/src/lib.rs"
+grep -q 'writerReplaceAllRanges' "$ROOT/apps/desktop/src/config/ipc-commands.ts"
+grep -q 'replaceAllFoundMatches' "$ROOT/apps/desktop/src/services/writer-session.service.ts"
+grep -q 'canReplaceAllFoundMatches' "$ROOT/apps/desktop/src/controllers/writer.controller.ts"
+grep -q 'writerReplaceAll' "$ROOT/apps/desktop/src/views/writer-find-bar.tsx"
+grep -q 'writerReplaceAll' "$ROOT/apps/desktop/src/language/tr.ts"
+grep -q 'writerReplaceAll' "$ROOT/apps/desktop/src/language/en.ts"
 grep -q 'WriterReplaceBatchEntryDto' "$ROOT/apps/desktop/src-tauri/src/controllers/writer_desktop_controller.rs"
 grep -q 'writer_replace_all_commits_multi_match_unicode_batch_with_one_undo' "$ROOT/apps/desktop/src-tauri/tests/writer_desktop_service_tests.rs"
 
@@ -1201,7 +1209,6 @@ for desktop_ui_refresh_file in \
   "$ROOT/apps/desktop/src/views/start-center.tsx" \
   "$ROOT/apps/desktop/src/views/suite-icon.tsx" \
   "$ROOT/apps/desktop/src/views/suite-titlebar.tsx" \
-  "$ROOT/apps/desktop/src/views/writer-ribbon.tsx" \
   "$ROOT/apps/desktop/src/views/writer-shell.tsx" \
   "$ROOT/apps/desktop/src/views/sheet-menubar.tsx" \
   "$ROOT/apps/desktop/src/views/sheet-shell.tsx" \
@@ -1212,6 +1219,8 @@ for desktop_ui_refresh_file in \
   "$ROOT/apps/desktop/src-tauri/src/tools/desktop_launch_tool.rs"; do
   grep -q "Version: $DESKTOP_UI_REFRESH_VERSION" "$desktop_ui_refresh_file"
 done
+
+grep -q "Version: $WRITER_RIBBON_VERSION" "$ROOT/apps/desktop/src/views/writer-ribbon.tsx"
 
 grep -q 'DesktopLaunchModule::Home' "$ROOT/apps/desktop/src-tauri/src/tools/desktop_launch_tool.rs"
 grep -q 'writer-editor-layout' "$ROOT/apps/desktop/src/views/writer-shell.tsx"

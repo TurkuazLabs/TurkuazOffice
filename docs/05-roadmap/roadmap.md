@@ -1,10 +1,11 @@
-# 📄 Dosya Yolu: E:/Projects/TurkuazOffice/docs/05-roadmap/roadmap.md
-# 📌 Amac: Turkuaz Office milestone sirasini ve roadmap deviation yasagini tanimlar
-# 📌 Modul - FileType: Docs - Markdown
-# Version: 0.3.1
-# Aciklama: Foundation, Writer, Sheet engine, Sheet Desktop baseline ve takip eden platform milestone sirasini sabitler
-
+<!--
+Dosya Yolu: REPO_ROOT/docs/05-roadmap/roadmap.md
+Amac: Turkuaz Office milestone sirasini ve roadmap deviation yasagini tanimlar
+Modul - FileType: Docs - Markdown
+Version: 0.3.1
+Aciklama: Foundation, Writer, Sheet engine, Sheet Desktop baseline ve takip eden platform milestone sirasini sabitler
 Bagimli Oldugu Katman: Documentation
+-->
 
 # Roadmap
 
@@ -95,6 +96,8 @@ Durum: Feature kapsami tamamlandi. v0.3.1 Community Preview hardening ile compil
 M1 feature kapsaminda planlanan alt fazlar tamamlandi.
 
 v0.3.1 Community Preview release gate; frontend build/test, Rust check/fmt/clippy/test ve Windows/Linux bundle artifactlari ile kapanir.
+
+Writer P0.64 stabilization: CI ve kurulu uygulama kabul testleri `9fa5120` icin basarili; kullanicinin gercek Windows makinesindeki cift yazma duzeltmesi kabul sonucu bekleniyor. Ayrintili kanit, kapsam disi senaryolar ve test artifacti icin [Autosave Recovery Test Matrix](../07-quality/autosave-recovery-test-matrix.md#p064---writer-stabilization-acceptance-checkpoint-2026-12-13) kaydina bakin. Bu checkpoint production release veya yeni milestone onayi degildir.
 
 ## M2 - Sheet v0.3.0
 
@@ -283,6 +286,17 @@ Durum: PR icinde backend + Rust acceptance; UI AKTIF DEGIL.
 - Validated araliklar mevcut domain `execute_batch` uzerinden tek transaction ve tek undo/redo snapshot'i olarak islenir. Domain ikinci command'de hata verirse clone disina hicbir belge/history kaydi yazilmaz.
 - Rust acceptance: ayni paragrafta iki eslesme, Unicode, tek Undo/Redo; stale revision reddi, overlap reddi ve basarili ilk komuttan sonra ikinci komut hatasinda tam rollback.
 - Replace All gorunur UI, Ctrl+H, Sheet Replace ve harici disk senkronizasyonu hala kapsam disi. Browser kaynakli canli DOM typing ve busy queue siniri denetlenmeden yeni buton acilmayacak.
+
+## R2.ae - Writer Replace All visible workflow v0.1.0
+
+Durum: PR icinde; Windows/Linux test + paket CI ve merge bitmeden release degil.
+
+- Writer Bul panelindeki mevcut yeni metin girdisi icin gercek `Tumunu Degistir` eylemi; secili tek Find sonucu gerektirmez.
+- Eylem ancak canonical preflight tam, gecersiz olmayan, en fazla 1000 eslesmeli ve salt-okunur olmayan Writer belgesinde etkinlesir. Overlap ve Turkish locale/Unicode scalar offsetleri korunur.
+- Writer Controller -> WriterSessionService -> TauriWriterTool -> `writer_replace_all_ranges` native IPC -> Rust atomic `execute_batch` gercek üretim yoludur.
+- Mutation queue icinde doc id/revision, stale query, salt-okunur kilit ve commit edilmemis aktif DOM text yeniden kontrol edilir; native tarafta zorunlu expected-revision ve dosya kilidi tekrar kontrol edilir.
+- Tek IPC/tek belge revizyonu/tek Undo+Redo. Hata durumunda belgeye kismi edit veya history commit yazilmaz.
+- Sheet hala salt-okunur Find; Ctrl+H, regex, cross-paragraph replacement ve 1000+ eslesme destegi ayri gelecektir.
 
 ## M3 - Web v0.4.0
 

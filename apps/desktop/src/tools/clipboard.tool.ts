@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/tools/clipboard.tool.ts
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/tools/clipboard.tool.ts
 // # 📌 Amac: Browser ClipboardEvent ve DataTransfer API detaylarini Service katmanindan izole eder
 // # 📌 Modul - FileType: Tool - TypeScript
 // # Version: 0.2.0
@@ -72,16 +72,18 @@ export class ClipboardTool {
       return false;
     }
 
-    let wrote = false;
-    wrote = this.writeType(clipboardData, WRITER_CLIPBOARD_MIME.plainText, payload.plainText) || wrote;
-    wrote = this.writeType(clipboardData, WRITER_CLIPBOARD_MIME.html, payload.html) || wrote;
-    wrote =
-      this.writeType(clipboardData, WRITER_CLIPBOARD_MIME.internal, payload.internalFragment) || wrote;
-
-    if (wrote) {
-      event.preventDefault();
+    const wrote = this.writeType(clipboardData, WRITER_CLIPBOARD_MIME.plainText, payload.plainText);
+    if (!wrote) {
+      return false;
     }
-    return wrote;
+    if (payload.html !== "") {
+      this.writeType(clipboardData, WRITER_CLIPBOARD_MIME.html, payload.html);
+    }
+    if (payload.internalFragment !== "") {
+      this.writeType(clipboardData, WRITER_CLIPBOARD_MIME.internal, payload.internalFragment);
+    }
+    event.preventDefault();
+    return true;
   }
 
   public consume(event: ClipboardEvent): void {

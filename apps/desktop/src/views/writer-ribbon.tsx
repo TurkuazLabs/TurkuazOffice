@@ -1,13 +1,13 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/views/writer-ribbon.tsx
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/views/writer-ribbon.tsx
 // # 📌 Amac: Writer klasik menu ve iki katmanli kelime islemci arac cubugunu render eder
 // # 📌 Modul - FileType: View - TSX
-// Version: 0.12.0
+// Version: 0.12.1
 // Aciklama: LibreOffice benzeri menu satiri, standart belge komutlari, font ve paragraph kontrollerini Turkuaz Office kimligiyle sunar
 // Bagimli Oldugu Katman: View -> Controller -> Language -> Config
 
-import { For, Show } from "solid-js";
+import { For, onCleanup, onMount, Show } from "solid-js";
 
-import { WRITER_ARIA_SHORTCUTS, WRITER_SHORTCUT_HINTS } from "../config/keyboard";
+import { KEYBOARD_KEYS, WRITER_ARIA_SHORTCUTS, WRITER_SHORTCUT_HINTS } from "../config/keyboard";
 import { RECENT_FILES_RIBBON_LIMIT } from "../config/recent-files";
 import {
   WRITER_ALIGNMENT_COMMANDS,
@@ -117,6 +117,66 @@ function AlignmentIcon(props: { readonly alignment: WriterTextAlignmentView }) {
 }
 
 export function WriterRibbon(props: WriterRibbonProps) {
+  let menuBar!: HTMLElement;
+
+  const closeMenus = (except?: HTMLDetailsElement): void => {
+    for (const menu of menuBar.querySelectorAll<HTMLDetailsElement>("details.writer-menu[open]")) {
+      if (menu !== except) {
+        menu.open = false;
+      }
+    }
+  };
+
+  const onMenuClick = (event: MouseEvent): void => {
+    if (!(event.target instanceof Element)) {
+      return;
+    }
+    const summary = event.target.closest("summary");
+    const menu = summary?.parentElement;
+    if (menu instanceof HTMLDetailsElement && menuBar.contains(menu)) {
+      event.preventDefault();
+      const shouldOpen = !menu.open;
+      closeMenus();
+      menu.open = shouldOpen;
+      return;
+    }
+    if (event.target.closest(".writer-menu__popup button")) {
+      closeMenus();
+    }
+  };
+
+  const onOutsidePointer = (event: PointerEvent): void => {
+    if (event.target instanceof Node && !menuBar.contains(event.target)) {
+      closeMenus();
+    }
+  };
+
+  const onMenuEscape = (event: KeyboardEvent): void => {
+    if (event.key.toLowerCase() !== KEYBOARD_KEYS.escape || event.isComposing) {
+      return;
+    }
+    const open = menuBar.querySelector<HTMLDetailsElement>("details.writer-menu[open]");
+    if (open === null) {
+      return;
+    }
+    const focusWasInside = menuBar.contains(document.activeElement);
+    closeMenus();
+    if (focusWasInside) {
+      open.querySelector<HTMLElement>("summary")?.focus();
+    }
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
+  onMount(() => {
+    document.addEventListener("pointerdown", onOutsidePointer, true);
+    document.addEventListener("keydown", onMenuEscape, true);
+  });
+  onCleanup(() => {
+    document.removeEventListener("pointerdown", onOutsidePointer, true);
+    document.removeEventListener("keydown", onMenuEscape, true);
+  });
+
   const formatState = () => props.controller.formatState();
   const preserveEditorSelection = (event: MouseEvent) => event.preventDefault();
   const flushBeforeSelectFocus = () => void props.controller.flushFocusedParagraph();
@@ -140,7 +200,7 @@ export function WriterRibbon(props: WriterRibbonProps) {
 
   return (
     <section class="writer-ribbon" aria-label={props.language.text("ribbonLabel")}>
-      <nav class="writer-menubar" aria-label={props.language.text("ribbonLabel")}>
+      <nav ref={menuBar} class="writer-menubar" aria-label={props.language.text("ribbonLabel")} onClick={onMenuClick}>
         <details class="writer-menu">
           <summary>{props.language.text("menuFile")}</summary>
           <div class="writer-menu__popup">
