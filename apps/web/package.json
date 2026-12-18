@@ -1,6 +1,6 @@
 {
   "_turkuaz_header": [
-    "# 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/web/package.json",
+    "# 📄 Dosya Yolu: REPO_ROOT/apps/web/package.json",
     "# 📌 Amac: M3 Web SolidJS istemci bagimliliklarini ve build-test scriptlerini tanimlar",
     "# 📌 Modul - FileType: Web - JSON",
     "# Version: 0.4.0",
@@ -15,14 +15,16 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "smoke:wasm": "playwright test"
   },
   "dependencies": {
     "solid-js": "1.9.21"
   },
   "devDependencies": {
-    "typescript": "7.0.2",
+    "@playwright/test": "1.63.0",
     "jsdom": "30.1.1",
+    "typescript": "7.0.2",
     "vite": "8.4.4",
     "vite-plugin-solid": "2.11.14",
     "vitest": "5.1.2"

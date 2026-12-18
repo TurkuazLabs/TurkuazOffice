@@ -2,7 +2,7 @@
 # 📄 Dosya Yolu: REPO_ROOT/tools/verify-project.sh
 # 📌 Amac: Linux ve CI ortaminda M1 Writer, M2/R2 Sheet ve M3 Web foundation proje kontratlarini dogrular
 # 📌 Modul - FileType: Tool - Shell
-# Version: 0.12.6
+# Version: 0.12.7
 # Aciklama: Umbrella release versionini korur; M3 Web ve Desktop Start Center/Writer/Sheet UI refresh kontratlarini uygular
 # Bagimli Oldugu Katman: Tool
 
@@ -396,6 +396,10 @@ required_files=(
   "docs/08-implementation/m3-web-wasm-bindgen-artifacts-v0.4.0.md"
   "docs/07-quality/m3-web-wasm-bindgen-artifact-test-matrix.md"
   "docs/08-implementation/m3-web-wasm-runtime-loader-v0.4.0.md"
+  "apps/web/playwright.config.ts"
+  "apps/web/tests/smoke/wasm-runtime.spec.ts"
+  "docs/07-quality/m3-web-wasm-browser-smoke-test-matrix.md"
+  "docs/08-implementation/m3-web-wasm-browser-smoke-v0.4.0.md"
   "docs/08-implementation/m3-web-indexeddb-persistence-v0.4.0.md"
   "docs/07-quality/m3-web-indexeddb-persistence-test-matrix.md"
   "docs/08-implementation/m3-web-browser-file-transfer-v0.4.0.md"
@@ -525,6 +529,11 @@ grep -q 'wasm_target: wasm32-unknown-unknown' "$ROOT/config/project.yml"
 grep -q 'wasm_binding: generated_artifact_runtime_loader' "$ROOT/config/project.yml"
 grep -q 'wasm_bindgen_version: 0.2.129' "$ROOT/config/project.yml"
 grep -q 'wasm_artifact_ci: true' "$ROOT/config/project.yml"
+grep -q 'wasm_browser_smoke_ci: true' "$ROOT/config/project.yml"
+grep -q 'wasm_browser_smoke_engine: chromium' "$ROOT/config/project.yml"
+grep -Fq 'name: Chromium WASM Runtime Smoke' "$ROOT/.github/workflows/workspace-ci.yml"
+grep -Fq 'run: npm run smoke:wasm' "$ROOT/.github/workflows/workspace-ci.yml"
+grep -Fq 'M3 Web WASM Browser Smoke v0.4.0' "$ROOT/docs/08-implementation/m3-web-wasm-browser-smoke-v0.4.0.md"
 grep -q 'wasm_bridge_crate: turkuaz-office-web-bridge' "$ROOT/config/project.yml"
 grep -q 'wasm_binding_url: /wasm/turkuaz_office_web_bridge.js' "$ROOT/config/project.yml"
 python3 - "$ROOT" "$M3_WEB_VERSION" <<'PY'
