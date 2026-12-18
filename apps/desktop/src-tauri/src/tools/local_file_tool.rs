@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src-tauri/src/tools/local_file_tool.rs
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/tools/local_file_tool.rs
 // # 📌 Amac: Desktop yerel dosya okuma ve failure-safe replace yazma adaptorunu saglar
 // # 📌 Modul - FileType: Tool - Rust
 // # Version: 0.2.0
@@ -49,6 +49,14 @@ impl LocalFileTool {
         Ok(Self::normalize_canonical_path(canonical))
     }
 
+    pub fn canonicalize_directory(path: &Path) -> Result<PathBuf, LocalFileError> {
+        if !path.is_dir() {
+            return Err(LocalFileError::InvalidPath);
+        }
+        let canonical = fs::canonicalize(path).map_err(|_| LocalFileError::InvalidPath)?;
+        Ok(Self::normalize_canonical_path(canonical))
+    }
+
     #[cfg(target_os = "windows")]
     fn normalize_canonical_path(path: PathBuf) -> PathBuf {
         let text = path.to_string_lossy();
@@ -87,6 +95,32 @@ impl LocalFileTool {
         Ok(files)
     }
 
+    /// None indicates a bounded scan was exceeded; never return an incomplete inventory.
+    pub fn list_directory_bounded(
+        directory: &Path,
+        max_entries: usize,
+    ) -> Result<Option<Vec<PathBuf>>, LocalFileError> {
+        let entries = match fs::read_dir(directory) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(Some(Vec::new()));
+            }
+            Err(_) => return Err(LocalFileError::ReadFailed),
+        };
+        let mut paths = Vec::new();
+        for entry in entries {
+            if paths.len() >= max_entries {
+                return Ok(None);
+            }
+            paths.push(entry.map_err(|_| LocalFileError::ReadFailed)?.path());
+        }
+        Ok(Some(paths))
+    }
+
+    pub fn is_regular_file(path: &Path) -> bool {
+        fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_type().is_file())
+    }
+
     pub fn remove_file_if_exists(path: &Path) -> Result<(), LocalFileError> {
         if !path.exists() {
             return Ok(());
@@ -103,9 +137,10 @@ impl LocalFileTool {
             return Err(LocalFileError::PackageTooLarge);
         }
 
-        let mut file = File::open(path).map_err(|_| LocalFileError::ReadFailed)?;
+        let file = File::open(path).map_err(|_| LocalFileError::ReadFailed)?;
         let mut bytes = Vec::with_capacity(metadata.len().min(usize::MAX as u64) as usize);
-        file.read_to_end(&mut bytes)
+        file.take(max_bytes.saturating_add(1))
+            .read_to_end(&mut bytes)
             .map_err(|_| LocalFileError::ReadFailed)?;
         if bytes.len() as u64 > max_bytes {
             return Err(LocalFileError::PackageTooLarge);
@@ -114,6 +149,16 @@ impl LocalFileTool {
     }
 
     pub fn write_safe_replace(path: &Path, bytes: &[u8]) -> Result<(), LocalFileError> {
+        Self::write_staged(path, bytes, true)
+    }
+
+    /// Publish a complete new file without replacing an existing path.
+    /// Filesystems without hard-link support fail closed.
+    pub fn write_safe_new(path: &Path, bytes: &[u8]) -> Result<(), LocalFileError> {
+        Self::write_staged(path, bytes, false)
+    }
+
+    fn write_staged(path: &Path, bytes: &[u8], replace: bool) -> Result<(), LocalFileError> {
         let parent = path
             .parent()
             .filter(|value| !value.as_os_str().is_empty())
@@ -144,8 +189,12 @@ impl LocalFileTool {
         }
         drop(temp);
 
-        let result = Self::replace_file(&temp_path, path, &backup_path);
-        if result.is_err() {
+        let result = if replace {
+            Self::replace_file(&temp_path, path, &backup_path)
+        } else {
+            fs::hard_link(&temp_path, path).map_err(|_| LocalFileError::WriteFailed)
+        };
+        if !replace || result.is_err() {
             let _ = fs::remove_file(&temp_path);
         }
         result

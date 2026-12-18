@@ -1,11 +1,12 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/views/sheet-shell.tsx
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/views/sheet-shell.tsx
 // # 📌 Amac: Turkuaz Office Desktop Sheet grid, format, formula ve filter/sort yuzeyini render eder
 // # 📌 Modul - FileType: View - TSX
 // Version: 0.12.0
+// Sheet remount revision: 0.12.1 (shared UI milestone unchanged)
 // Aciklama: Hybrid menu, table/filter, conditional formatting, Functions/Charts sidebar, formula bari, grid, properties dock ve status View'larini birlestirir
 // Bagimli Oldugu Katman: View -> Controller -> Repo -> Tool -> Language
 
-import { createSignal, For, Match, onCleanup, onMount, Show, Switch } from "solid-js";
+import { createEffect, createSignal, For, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 
 import {
   SHEET_FUNCTION_BUTTON_TEXT,
@@ -32,6 +33,7 @@ import {
 import { SHEET_GRID_EDITOR_CLASS, SHEET_GRID_EDITOR_SELECTOR } from "../config/dom-contract";
 import type { SheetController } from "../controllers/sheet.controller";
 import type { LanguageService } from "../language/language-service";
+import { sheetDiagnosticCode, sheetErrorMessage } from "../language/sheet-error-message";
 import type { SheetSessionRepository } from "../repositories/sheet-session.repository";
 import { shortcutBelongsToOtherTextControl } from "../tools/shortcut-focus.tool";
 import {
@@ -43,6 +45,7 @@ import { SheetFunctionsSidebar } from "./sheet-functions-sidebar";
 import { SheetFindBar } from "./sheet-find-bar";
 import type { SheetFindMatch } from "../tools/sheet-find.tool";
 import { SheetMenubar } from "./sheet-menubar";
+import { SheetRecoveryPanel } from "./sheet-recovery-panel";
 import { SheetPropertiesSidebar } from "./sheet-properties-sidebar";
 import { SuiteTitlebar } from "./suite-titlebar";
 import type {
@@ -74,6 +77,7 @@ const DECIMAL_PLACE_OPTIONS = Array.from(
 export function SheetShell(props: SheetShellProps) {
   const [editingReference, setEditingReference] = createSignal<string | null>(null);
   const [editingDraft, setEditingDraft] = createSignal("");
+  const [editingBaseline, setEditingBaseline] = createSignal("");
   const [formulaEditing, setFormulaEditing] = createSignal(false);
   const [formulaDraft, setFormulaDraft] = createSignal("");
   const [filterMode, setFilterMode] = createSignal<SheetFilterModeView>("none");
@@ -84,6 +88,8 @@ export function SheetShell(props: SheetShellProps) {
   const [chartsOpen, setChartsOpen] = createSignal(false);
   const [queryOpen, setQueryOpen] = createSignal(false);
   const [findOpen, setFindOpen] = createSignal(false);
+  const [recoveryOpen, setRecoveryOpen] = createSignal(false);
+  let mounted = true;
   let findInput: HTMLInputElement | undefined;
   const [conditionalFormatOpen, setConditionalFormatOpen] = createSignal(false);
   const [conditionalMode, setConditionalMode] =
@@ -95,14 +101,23 @@ export function SheetShell(props: SheetShellProps) {
 
   onMount(() => {
     window.addEventListener("keydown", onShortcut);
-    void props.controller.initializeSession();
+    // Startup recovery is only automatic for a session without a document.
+    // Returning from another suite module must not hide the active workbook
+    // behind an earlier recovery scan. Manual recovery remains available.
+    const startupRecovery = props.repository.document() === null;
+    void props.controller.initializeSession().then(() => {
+      if (mounted && startupRecovery && ((props.repository.recoveryScan()?.candidates.length ?? 0) > 0 || props.repository.recoveryError() !== null)) {
+        setRecoveryOpen(true);
+      }
+    });
   });
 
   onCleanup(() => {
+    mounted = false;
     window.removeEventListener("keydown", onShortcut);
   });
 
-  const activeWorksheet = () => props.repository.document()?.worksheets[0] ?? null;
+  const activeWorksheet = () => props.repository.activeWorksheet() ?? null;
   const selectedFormat = () => props.repository.selection()?.format ?? null;
 
   const tableAtAddress = (row: number, column: number): SheetTableView | null => {
@@ -241,6 +256,7 @@ export function SheetShell(props: SheetShellProps) {
   const beginCellEdit = (reference: string, value: string): void => {
     setEditingReference(reference);
     setEditingDraft(value);
+    setEditingBaseline(value);
   };
 
   const editorValue = (reference: string, row: number, column: number): string =>
@@ -346,7 +362,41 @@ export function SheetShell(props: SheetShellProps) {
     }
   };
 
+  const historyEditingActive = () =>
+    formulaEditing() || (editingReference() !== null && editingDraft() !== editingBaseline());
+
+  createEffect(() => props.repository.setPendingDraft(historyEditingActive()));
+
+  const canStepHistory = (redo: boolean): boolean =>
+    props.repository.status() !== "loading" && !recoveryOpen() &&
+    !historyEditingActive() &&
+    (redo ? props.repository.history().canRedo : props.repository.history().canUndo);
+
+  const stepHistory = async (redo: boolean): Promise<void> => {
+    if (!canStepHistory(redo)) {
+      return;
+    }
+    // An unchanged focused grid input is not a draft. Suppress its blur commit
+    // before the canonical history step so it cannot overwrite the result.
+    const reference = editingReference();
+    const focused = document.activeElement;
+    if (reference !== null && focused instanceof HTMLInputElement &&
+        focused.matches(SHEET_GRID_EDITOR_SELECTOR)) {
+      suppressBlurCommitReference = reference;
+      focused.blur();
+    }
+    cancelActiveEdit();
+    const changed = redo ? await props.controller.redo() : await props.controller.undo();
+    if (changed) {
+      setFindOpen(false);
+      resetQueryControls();
+    }
+  };
+
   const onShortcut = (event: KeyboardEvent): void => {
+    if (recoveryOpen() || props.repository.recoveryBusy()) {
+      return;
+    }
     const action = props.controller.resolveKeyboardShortcut({
       key: event.key,
       ctrlKey: event.ctrlKey,
@@ -356,6 +406,7 @@ export function SheetShell(props: SheetShellProps) {
       altGraphKey: event.getModifierState(KEYBOARD_MODIFIER_STATES.altGraph),
       isComposing: event.isComposing,
       editingActive: editingReference() !== null || formulaEditing(),
+      historyEditingActive: historyEditingActive(),
     });
     if (action === null) {
       return;
@@ -375,6 +426,12 @@ export function SheetShell(props: SheetShellProps) {
     switch (action) {
       case SHEET_SHORTCUT_ACTIONS.newDocument:
         void createDocument();
+        return;
+      case SHEET_SHORTCUT_ACTIONS.undo:
+        void stepHistory(false);
+        return;
+      case SHEET_SHORTCUT_ACTIONS.redo:
+        void stepHistory(true);
         return;
       case SHEET_SHORTCUT_ACTIONS.find:
         openFind();
@@ -473,9 +530,45 @@ export function SheetShell(props: SheetShellProps) {
   };
 
   const createDocument = async (): Promise<void> => {
+    if (historyEditingActive()) {
+      return;
+    }
     if (await props.controller.createDocument()) {
       setFindOpen(false);
       resetQueryControls();
+    }
+  };
+
+  const openRecovery = async (): Promise<void> => {
+    if (editingReference() !== null || formulaEditing() || props.repository.recoveryBusy()) {
+      return;
+    }
+    setRecoveryOpen(true);
+    setFindOpen(false);
+    await props.controller.scanRecovery();
+  };
+
+  const restoreRecovery = async (snapshotId: string): Promise<void> => {
+    if (await props.controller.restoreRecovery(snapshotId)) {
+      setRecoveryOpen(false);
+      resetQueryControls();
+    }
+  };
+
+  const openDocument = async (): Promise<void> => {
+    if (editingReference() !== null || formulaEditing()) {
+      return;
+    }
+    if (await props.controller.openDocument()) {
+      setRecoveryOpen(false);
+      setFindOpen(false);
+      resetQueryControls();
+    }
+  };
+
+  const saveDocument = (saveAs = false): void => {
+    if (editingReference() === null && !formulaEditing()) {
+      void props.controller.saveDocument(saveAs);
     }
   };
 
@@ -592,7 +685,7 @@ export function SheetShell(props: SheetShellProps) {
       return "-";
     }
     if (selection.evaluationErrorCode !== null) {
-      return selection.evaluationErrorCode;
+      return sheetErrorMessage(props.language, selection.evaluationErrorCode);
     }
     return selection.evaluatedValue === null ? "" : valueText(selection.evaluatedValue);
   };
@@ -616,7 +709,7 @@ export function SheetShell(props: SheetShellProps) {
       return props.language.text("sheetLoading");
     }
     if (props.repository.status() === "error") {
-      return `${props.language.text("sheetError")}: ${props.repository.errorCode() ?? "-"}`;
+      return sheetErrorMessage(props.language, props.repository.errorCode()) || props.language.text("sheetError");
     }
     return props.language.text("sheetReady");
   };
@@ -628,10 +721,15 @@ export function SheetShell(props: SheetShellProps) {
         moduleName={props.language.text("sheetModule")}
         documentName={props.repository.document()?.title ?? props.language.text("sheetModule")}
         language={props.language}
-        onHome={props.onHome}
+        onHome={props.onHome === undefined ? undefined : () => {
+          if (props.controller.canLeaveSheetView()) {
+            props.onHome?.();
+          }
+        }}
       />
 
       <div class="sheet-command-area">
+        <Show when={!recoveryOpen()}>
         <SheetMenubar
           language={props.language}
           propertiesOpen={propertiesOpen()}
@@ -647,7 +745,17 @@ export function SheetShell(props: SheetShellProps) {
           canCreateTable={canCreateTable()}
           canRemoveTable={selectedTable() !== null}
           onNewDocument={() => void createDocument()}
+          onOpenDocument={() => void openDocument()}
+          onSaveDocument={() => saveDocument()}
+          onSaveAs={() => saveDocument(true)}
+          onRecovery={() => void openRecovery()}
+          fileBusy={props.repository.status() === "loading" || props.repository.recoveryBusy() || recoveryOpen() || editingReference() !== null || formulaEditing()}
+          hasDocument={props.repository.document() !== null}
           onFind={openFind}
+          canUndo={canStepHistory(false)}
+          canRedo={canStepHistory(true)}
+          onUndo={() => void stepHistory(false)}
+          onRedo={() => void stepHistory(true)}
           onToggleProperties={togglePropertiesSidebar}
           onToggleQuery={() => setQueryOpen((value) => !value)}
           onToggleConditionalFormat={() => setConditionalFormatOpen((value) => !value)}
@@ -856,8 +964,8 @@ export function SheetShell(props: SheetShellProps) {
           >
             {props.language.text("sheetClearQuery")}
           </button>
-          <span class="sheet-query-bar__error" aria-live="polite">
-            {props.repository.rowQueryErrorCode() ?? ""}
+          <span class="sheet-query-bar__error" aria-live="polite" data-error-code={sheetDiagnosticCode(props.repository.rowQueryErrorCode())}>
+            {sheetErrorMessage(props.language, props.repository.rowQueryErrorCode())}
           </span>
           </div>
         </Show>
@@ -943,8 +1051,8 @@ export function SheetShell(props: SheetShellProps) {
             >
               {props.language.text("sheetConditionalRemove")}
             </button>
-            <span class="sheet-query-bar__error" aria-live="polite">
-              {props.repository.conditionalFormatErrorCode() ?? ""}
+            <span class="sheet-query-bar__error" aria-live="polite" data-error-code={sheetDiagnosticCode(props.repository.conditionalFormatErrorCode())}>
+              {sheetErrorMessage(props.language, props.repository.conditionalFormatErrorCode())}
             </span>
           </div>
         </Show>
@@ -990,14 +1098,24 @@ export function SheetShell(props: SheetShellProps) {
               }
             }}
           />
-          <span class="sheet-formula-bar__evaluated">
+          <span class="sheet-formula-bar__evaluated" data-error-code={sheetDiagnosticCode(props.repository.selection()?.evaluationErrorCode)}>
             {props.language.text("sheetEvaluatedValue")}: {evaluatedText()}
           </span>
         </div>
+        </Show>
       </div>
 
       <div class="sheet-body">
         <Switch>
+        <Match when={recoveryOpen()}>
+          <SheetRecoveryPanel
+            repository={props.repository}
+            language={props.language}
+            onRefresh={() => void props.controller.scanRecovery()}
+            onRestore={(id) => void restoreRecovery(id)}
+            onClose={() => setRecoveryOpen(false)}
+          />
+        </Match>
         <Match when={props.repository.document() !== null}>
           <main class="sheet-workspace">
             <table class="sheet-grid" aria-label={props.language.text("sheetGridLabel")}>
@@ -1185,7 +1303,7 @@ export function SheetShell(props: SheetShellProps) {
           </main>
         </Match>
         </Switch>
-        <Show when={propertiesOpen()}>
+        <Show when={!recoveryOpen() && propertiesOpen()}>
           <SheetPropertiesSidebar
             controller={props.controller}
             repository={props.repository}
@@ -1193,14 +1311,14 @@ export function SheetShell(props: SheetShellProps) {
             onClose={() => setPropertiesOpen(false)}
           />
         </Show>
-        <Show when={functionsOpen()}>
+        <Show when={!recoveryOpen() && functionsOpen()}>
           <SheetFunctionsSidebar
             language={props.language}
             onClose={() => setFunctionsOpen(false)}
             onInsertDraft={insertFunctionDraft}
           />
         </Show>
-        <Show when={chartsOpen()}>
+        <Show when={!recoveryOpen() && chartsOpen()}>
           <SheetChartsSidebar
             controller={props.controller}
             repository={props.repository}
@@ -1210,8 +1328,37 @@ export function SheetShell(props: SheetShellProps) {
         </Show>
       </div>
 
+      <div class="sheet-bottom-bar">
+        <nav class="sheet-worksheet-tabs" aria-label={props.language.text("sheetWorksheets")}>
+          <For each={props.repository.document()?.worksheets ?? []}>
+            {(worksheet) => (
+              <button
+                type="button"
+                aria-pressed={activeWorksheet()?.id === worksheet.id}
+                disabled={recoveryOpen() || props.repository.status() === "loading" || editingReference() !== null || formulaEditing()}
+                onClick={async () => {
+                  if (await props.controller.selectWorksheet(worksheet.id)) {
+                    setFindOpen(false);
+                    resetQueryControls();
+                  }
+                }}
+              >
+                {worksheet.name}
+              </button>
+            )}
+          </For>
+        </nav>
       <footer class="sheet-statusbar">
-        <span>{statusText()}</span>
+        <span aria-live="polite" data-error-code={sheetDiagnosticCode(props.repository.errorCode())}>{statusText()}</span>
+        <Show when={props.repository.closeError() !== null}>
+          <span role="alert" data-error-code={sheetDiagnosticCode(props.repository.closeError())}>{sheetErrorMessage(props.language, props.repository.closeError())}</span>
+        </Show>
+        <Show when={props.repository.autosaveError() !== null}>
+          <span role="alert" data-error-code={sheetDiagnosticCode(props.repository.autosaveError())}>{props.language.text("autosaveRecoveryFailed")}: {sheetErrorMessage(props.language, props.repository.autosaveError())}</span>
+        </Show>
+        <Show when={props.repository.autosaveError() === null && props.repository.dirty() && props.repository.autosaveReceipt()?.revision === props.repository.document()?.revision && props.repository.autosaveReceipt() !== null}>
+          <span>{props.language.text("autosaveRecovery")}</span>
+        </Show>
         <span>
           {props.language.text("sheetSelectedCell")}: {props.repository.selection()?.reference ?? "-"}
         </span>
@@ -1235,7 +1382,7 @@ export function SheetShell(props: SheetShellProps) {
           </Show>
         </Show>
         <Show when={props.repository.rangeSummaryErrorCode() !== null}>
-          <span>{props.repository.rangeSummaryErrorCode()}</span>
+          <span role="status" data-error-code={sheetDiagnosticCode(props.repository.rangeSummaryErrorCode())}>{sheetErrorMessage(props.language, props.repository.rangeSummaryErrorCode())}</span>
         </Show>
         <span class="sheet-statusbar__spacer" />
         <span>
@@ -1254,6 +1401,7 @@ export function SheetShell(props: SheetShellProps) {
           {props.language.text("sheetCharts")}: {props.repository.document()?.charts.length ?? 0}
         </span>
       </footer>
+      </div>
     </div>
   );
 }

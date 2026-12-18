@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/services/keyboard-shortcut.service.test.ts
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/services/keyboard-shortcut.service.test.ts
 // # 📌 Amac: Writer keyboard-only shortcut routing, context block ve print-preview davranisini regression testiyle dogrular
 // # 📌 Modul - FileType: Test - TypeScript
 // Version: 0.4.1
@@ -35,6 +35,7 @@ describe("KeyboardShortcutService", () => {
   const service = new KeyboardShortcutService();
 
   it.each([
+    ["a", WRITER_SHORTCUT_ACTIONS.selectAll],
     ["n", WRITER_SHORTCUT_ACTIONS.newDocument],
     ["o", WRITER_SHORTCUT_ACTIONS.open],
     ["f", WRITER_SHORTCUT_ACTIONS.find],
@@ -79,6 +80,15 @@ describe("KeyboardShortcutService", () => {
     expect(
       service.resolve(input("o", { ctrlKey: false, metaKey: true })),
     ).toBe(WRITER_SHORTCUT_ACTIONS.open);
+  });
+
+  it("scopes select all to unshifted Ctrl/Meta outside preview and recovery", () => {
+    expect(service.resolve(input("A", { ctrlKey: false, metaKey: true }))).toBe(WRITER_SHORTCUT_ACTIONS.selectAll);
+    expect(service.resolve(input("a", { shiftKey: true }))).toBeNull();
+    expect(service.resolve(input("a", { printPreviewOpen: true }))).toBeNull();
+    expect(service.resolve(input("a", { recoveryBlocking: true }))).toBeNull();
+    expect(service.resolve(input("a", { isComposing: true }))).toBeNull();
+    expect(service.resolve(input("a", { altGraphKey: true }))).toBeNull();
   });
 
   it("blocks edit shortcuts during IME composition", () => {

@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/crates/turkuaz-office-sheet/src/repositories/sheet_document_repository.rs
+// # 📄 Dosya Yolu: REPO_ROOT/crates/turkuaz-office-sheet/src/repositories/sheet_document_repository.rs
 // # 📌 Amac: Sheet document storage kontratini Service katmanindan ayirir
 // # 📌 Modul - FileType: Repo - Rust
 // Version: 0.3.0
@@ -14,6 +14,7 @@ use crate::services::sheet_types::SheetDocument;
 pub trait SheetDocumentRepository {
     fn save(&mut self, document: SheetDocument);
     fn find(&self, id: &DocumentId) -> Option<SheetDocument>;
+    fn remove(&mut self, id: &DocumentId);
 }
 
 #[derive(Default)]
@@ -30,6 +31,10 @@ impl InMemorySheetDocumentRepository {
 impl SheetDocumentRepository for InMemorySheetDocumentRepository {
     fn save(&mut self, document: SheetDocument) {
         self.documents.insert(document.id.clone(), document);
+    }
+
+    fn remove(&mut self, id: &DocumentId) {
+        self.documents.remove(id);
     }
 
     fn find(&self, id: &DocumentId) -> Option<SheetDocument> {

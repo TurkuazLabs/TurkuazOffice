@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/config/clipboard.ts
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/config/clipboard.ts
 // # 📌 Amac: Writer clipboard MIME, schema, limit ve sanitizer sabitlerini merkezi tutar
 // # 📌 Modul - FileType: Config - TypeScript
 // # Version: 0.2.0
@@ -14,6 +14,7 @@ export const WRITER_CLIPBOARD_MIME = {
 export const WRITER_CLIPBOARD_FRAGMENT_KIND = "turkuaz-writer-styled-fragment";
 export const WRITER_CLIPBOARD_FRAGMENT_SCHEMA_VERSION = 1;
 export const WRITER_CLIPBOARD_MAX_RUNS = 1_024;
+export const WRITER_CLIPBOARD_MAX_PARAGRAPHS = 1_024;
 export const WRITER_CLIPBOARD_MAX_TEXT_LENGTH = 1_000_000;
 export const WRITER_CLIPBOARD_MAX_PAYLOAD_CHARS = 2_000_000;
 export const WRITER_CLIPBOARD_MAX_IMAGE_BYTES = 8 * 1024 * 1024;

@@ -1,8 +1,8 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src-tauri/src/tools/desktop_launch_tool.rs
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/tools/desktop_launch_tool.rs
 // # 📌 Amac: Desktop suite baslatma argumanindan Baslangic Merkezi, Writer veya Sheet hedefini belirler
 // # 📌 Modul - FileType: Tool - Rust
 // Version: 0.12.0
-// Aciklama: Varsayilan suite girisini Baslangic Merkezi yapar; --module writer/sheet/home kontratini parse eder
+// Aciklama: Acik modul hedefini korur; gecerli startup TKO varsa Writer, diger durumda Home
 // Bagimli Oldugu Katman: Tool
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -36,8 +36,8 @@ pub struct DesktopLaunchTool;
 
 impl DesktopLaunchTool {
     #[must_use]
-    pub fn from_environment() -> DesktopLaunchModule {
-        Self::from_args(std::env::args())
+    pub fn from_environment(has_startup_file: bool) -> DesktopLaunchModule {
+        Self::from_args_with_startup_file(std::env::args(), has_startup_file)
     }
 
     #[must_use]
@@ -46,23 +46,40 @@ impl DesktopLaunchTool {
         I: IntoIterator<Item = S>,
         S: AsRef<str>,
     {
+        Self::from_args_with_startup_file(args, false)
+    }
+
+    /// args includes argv[0]. The flag comes from the already validated
+    /// one-shot startup file service, never from a filename suffix alone.
+    #[must_use]
+    pub fn from_args_with_startup_file<I, S>(args: I, has_file: bool) -> DesktopLaunchModule
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
         let args = args
             .into_iter()
+            .skip(1)
             .map(|value| value.as_ref().to_owned())
             .collect::<Vec<_>>();
 
         for (index, value) in args.iter().enumerate() {
-            if value == "--module"
-                && let Some(module) = args.get(index + 1)
-            {
-                return Self::parse_module(module);
+            if value == "--module" {
+                return match args.get(index + 1) {
+                    Some(module) => Self::parse_module(module),
+                    None => DesktopLaunchModule::Home,
+                };
             }
             if let Some(module) = value.strip_prefix("--module=") {
                 return Self::parse_module(module);
             }
         }
 
-        DesktopLaunchModule::Home
+        if has_file {
+            DesktopLaunchModule::Writer
+        } else {
+            DesktopLaunchModule::Home
+        }
     }
 
     fn parse_module(value: &str) -> DesktopLaunchModule {
@@ -86,6 +103,42 @@ mod tests {
             DesktopLaunchTool::from_args(["turkuaz-office.exe"]),
             DesktopLaunchModule::Home
         );
+    }
+
+    #[test]
+    fn validated_startup_file_selects_writer_without_explicit_module() {
+        assert_eq!(
+            DesktopLaunchTool::from_args_with_startup_file(
+                ["turkuaz-office.exe", "native file.tko"],
+                true,
+            ),
+            DesktopLaunchModule::Writer
+        );
+        assert_eq!(
+            DesktopLaunchTool::from_args_with_startup_file(
+                ["turkuaz-office.exe", "missing.tko"],
+                false,
+            ),
+            DesktopLaunchModule::Home
+        );
+    }
+
+    #[test]
+    fn explicit_module_and_malformed_flag_take_precedence() {
+        for (argument, expected) in [
+            ("--module=sheet", DesktopLaunchModule::Sheet),
+            ("--module=home", DesktopLaunchModule::Home),
+            ("--module=unknown", DesktopLaunchModule::Home),
+            ("--module", DesktopLaunchModule::Home),
+        ] {
+            assert_eq!(
+                DesktopLaunchTool::from_args_with_startup_file(
+                    ["turkuaz-office.exe", "native.tko", argument],
+                    true,
+                ),
+                expected
+            );
+        }
     }
 
     #[test]

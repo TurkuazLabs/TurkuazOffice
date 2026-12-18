@@ -1,4 +1,4 @@
-# 📄 Dosya Yolu: E:/Projects/TurkuazOffice/config/project.yml
+# 📄 Dosya Yolu: REPO_ROOT/config/project.yml
 # 📌 Amac: Platform kapsamini, native belge kontratini ve aktif foundation hardening kurallarini merkezi konfigurasyonda tanimlar
 # 📌 Modul - FileType: Config - YAML
 # Version: 0.3.1
@@ -74,6 +74,8 @@ desktop_ui:
   suite_entrypoints: start_menu_shortcuts
   in_app_module_switcher: true
   default_launch_module: home
+  validated_tko_launch_module: writer_without_explicit_module
+  windows_suite_shortcut_registration: pending_installer_support
   windows_console_window: false
   start_center: true
   distinct_application_icons: true
@@ -104,6 +106,8 @@ web_client:
   wasm_binding_url: /wasm/turkuaz_office_web_bridge.js
   wasm_bindgen_version: 0.2.129
   wasm_artifact_ci: true
+  wasm_browser_smoke_ci: true
+  wasm_browser_smoke_engine: chromium
   import_export: tko_session_composed
   browser_file_picker: html_input_file
   browser_download: blob_object_url
@@ -289,8 +293,9 @@ desktop_file_associations:
   recovery_precedence: true
   running_instance_handoff: false
   windows:
-    installer_target: nsis
-    association_supported: true
+    installer_target: turkuaz_installer_native
+    association_supported: false
+    association_registration: pending_installer_support
   linux:
     installer_target: deb
     portable_target: appimage

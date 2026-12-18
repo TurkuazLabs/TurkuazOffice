@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/crates/turkuaz-office-sheet/src/config/constants.rs
+// # 📄 Dosya Yolu: REPO_ROOT/crates/turkuaz-office-sheet/src/config/constants.rs
 // # 📌 Amac: Sheet grid, formula, format, table, conditional formatting, function library ve query limitlerini merkezi tanimlar
 // # 📌 Modul - FileType: Config - Rust
 // Version: 0.8.0
@@ -39,3 +39,17 @@ pub const MAX_CONDITIONAL_FORMAT_RULES: usize = 512;
 
 pub const MAX_CHART_TITLE_LENGTH: usize = 128;
 pub const MAX_CHART_POINTS: usize = 1_000;
+
+// Native Sheet TKO v1 profile bounds (separate from grid limits).
+pub const SHEET_DOCUMENT_KIND: &str = "sheet";
+pub const TKO_SHEET_CONTENT_ENTRY: &str = "content/sheet.yml";
+pub const SHEET_TKO_FORMAT_VERSION: u32 = 1;
+pub const MAX_SHEET_TKO_WORKSHEETS: usize = 256;
+pub const MAX_SHEET_TKO_TABLES: usize = 1_024;
+pub const MAX_SHEET_TKO_CHARTS: usize = 1_024;
+
+// Session-only inverse edits; no full workbook snapshots retained.
+pub const MAX_SHEET_HISTORY_ENTRIES: usize = 100;
+
+// Exact integer range shared by native YAML and JavaScript document revisions.
+pub const MAX_SHEET_REVISION: u64 = 9_007_199_254_740_991;
