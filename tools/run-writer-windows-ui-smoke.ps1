@@ -1,7 +1,7 @@
 ﻿# Dosya Yolu: REPO_ROOT/tools/run-writer-windows-ui-smoke.ps1
 # Amac: Staged Windows Writer EXE uzerinde native UI Automation kabul testi.
 # Modul - FileType: Test - PowerShell
-# Version: 0.2.19
+# Version: 0.2.20
 # Aciklama: Hosted CI, izole state, native UIA ve kullanici klavye girisi; debug portu yok.
 # Bagimli Oldugu Katman: CI -> Desktop View
 
@@ -170,10 +170,21 @@ function Wait-Condition([string]$Label, [scriptblock]$Check) {
     throw "$Label timed out. Last transient error: $last"
 }
 
-function Start-Writer([string]$Profile, [string]$StateRoot = $root, [switch]$WithoutJournal) {
+function Start-Writer([string]$Profile, [string]$StateRoot = $root, [switch]$WithoutJournal, [string]$StartupFile = '') {
     $start = New-Object System.Diagnostics.ProcessStartInfo
     $start.FileName = $Exe
-    $start.Arguments = '--module=writer'
+    if ($StartupFile -ne '') {
+        if (-not [IO.Path]::IsPathRooted($StartupFile) -or
+            -not (Test-Path -LiteralPath $StartupFile -PathType Leaf) -or
+            [IO.Path]::GetExtension($StartupFile) -ine '.tko' -or
+            $StartupFile.Contains('"')) {
+            throw 'Unexpected startup document path.'
+        }
+        # No --module: exercise the exact native file-association argv contract.
+        $start.Arguments = '"' + $StartupFile + '"'
+    } else {
+        $start.Arguments = '--module=writer'
+    }
     $start.WorkingDirectory = $StateRoot
     $start.UseShellExecute = $false
     $start.EnvironmentVariables['LOCALAPPDATA'] = $StateRoot
@@ -972,7 +983,7 @@ try {
 
     # Save the recovered copy through the existing native dialog. The file
     # never existed before this test and remains inside the disposable root.
-    $savedPath = Join-Path $root 'writer-roundtrip.tko'
+    $savedPath = Join-Path $root 'writer roundtrip.tko'
     if (Test-Path -LiteralPath $savedPath) { throw 'Unexpected preexisting test document.' }
     Focus-Editor $process 1
     $writerHandle = $process.MainWindowHandle
@@ -1011,6 +1022,23 @@ try {
     if ($afterMenus -ne $final -or (Get-FileHash -LiteralPath $savedPath -Algorithm SHA256).Hash -ne $hash) {
         throw 'Menu navigation modified the document or saved package.'
     }
+    # New process and empty profile. No dialog or module argument may mask
+    # a missing native startup-file route. Preserve source package bytes.
+    if (-not $process.CloseMainWindow()) { throw 'Saved Writer refused close request.' }
+    Wait-GracefulWriterExit $process
+    $process = $null
+    $coldRoot = Join-Path $root 'cold-start-state'
+    New-Item -ItemType Directory -Path $coldRoot | Out-Null
+    $process = Start-Writer 'cold-start-profile' -StateRoot $coldRoot -WithoutJournal -StartupFile $savedPath
+    $coldOpened = Wait-Document $process @($first, $second) ($final - 1) 'Cold-start TKO exact Writer paragraphs'
+    Wait-SavedPath $process $savedPath
+    if ($coldOpened -ne $final -or (Get-FileHash -LiteralPath $savedPath -Algorithm SHA256).Hash -ne $hash) {
+        throw 'Cold-start document revision or SHA256 mismatch.'
+    }
+    if (-not $process.CloseMainWindow()) { throw 'Cold-start Writer refused close request.' }
+    Wait-GracefulWriterExit $process
+    $process = $null
+    Write-Host 'PASS: native TKO path-only cold-start, Writer window, exact text/revision/path and unchanged SHA256.'
 } catch {
     Write-WriterDiagnostics $process
     throw

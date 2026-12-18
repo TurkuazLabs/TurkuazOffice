@@ -236,6 +236,11 @@ impl WriterDesktopService {
         Ok(view)
     }
 
+    #[must_use]
+    pub fn has_startup_file(&self) -> bool {
+        self.startup_file_service.has_pending_file()
+    }
+
     pub fn take_startup_file(&mut self) -> Option<String> {
         self.startup_file_service.take()
     }

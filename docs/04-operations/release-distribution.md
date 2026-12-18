@@ -2,7 +2,7 @@
 Dosya Yolu: REPO_ROOT/docs/04-operations/release-distribution.md
 Amac: Windows Linux ve gelecek platformlar icin build, signing, updater ve paket dagitim sinirlarini tanimlar
 Modul - FileType: Docs - Markdown
-Version: 0.2.9
+Version: 0.2.10
 Aciklama: Release artifactlarinin izlenebilir ve dogrulanabilir olmasini saglayan operasyon politikasi
 Bagimli Oldugu Katman: Documentation
 -->
@@ -71,14 +71,20 @@ Schema migration forward-only olsa bile application update rollback durumunda fu
 
 ## Native TKO file association
 
-M1 Desktop Writer native .tko association'i bundle-time installer metadata ile kurulur.
+M1 Desktop Writer native .tko association'i Linux DEB bundle metadata
+ile desteklenir. Windows native Installer paketi icin association
+registration henuz kabul edilmemistir.
 
-- Windows: npm run tauri:build:windows -> raw EXE; mevcut community-preview akisinda pinli TurkuazInstaller ile unsigned Setup uretilir.
+- Windows: npm run tauri:build:windows -> raw EXE; mevcut community-preview akisinda pinli TurkuazInstaller ile unsigned Setup uretilir. Bu pin tek EXE giris noktasi ve urun/kaldirma kisayolunu destekler; Writer/Sheet parametrik Start Menu ve TKO registry association #74 altinda bekler.
 - Linux: npm run tauri:build:linux -> DEB + AppImage.
 - MIME: application/x-turkuaz-office.
 - DEB association metadata tasir.
 - AppImage portable build association kaydini garanti etmez.
 
-Association ile cold-start edilen process, path'i process argument olarak alir. StartupArgumentsTool ve StartupFileService yalniz existing canonical .tko path'i kabul eder.
+Association veya path-only cold-start process argumentini alir.
+StartupArgumentsTool ve StartupFileService yalniz existing canonical .tko
+path'i kabul eder. Acik --module hedefi yoksa bu dogrulanmis state Writer
+launch hedefini secer; yoksa Home. Native UIA raw/installed EXE testi
+path-only acilisi dogrular; Windows Shell association kaydi kaniti degildir.
 
 Calisan uygulamaya ikinci file-open isteginin tek instance'a aktarimi bu M1 minimumunun disindadir.

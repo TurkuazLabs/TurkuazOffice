@@ -9,7 +9,7 @@ Bagimli Oldugu Katman: View | Tool | Controller | Config | Distribution
 
 # Desktop Suite Entrypoints v0.5.0
 
-Dokuman revizyonu: 0.5.1; feature milestone degismedi.
+Dokuman revizyonu: 0.5.2; feature milestone degismedi.
 
 ## Guncel karar
 
@@ -20,8 +20,13 @@ modul View yeniden mount edilse de korunur. Tek native close listener
 iki modulun degisikliklerini kontrol eder; iptal islemi belgeyi korur.
 
 Native Tool, `--module writer`, `--module sheet`, `--module home`
-ve equals bicimini parse eder. Bilinmeyen hedef Home olur. Controller
-typed launch hedefini frontend composition rootuna aktarir.
+ve equals bicimini parse eder. Acik hedef (bilinmeyen/eksik hedefte Home)
+onceliklidir. Acik hedef yoksa yalniz mevcut, canonical native TKO
+startup dosyasi Writer'i acar. Dosya secimi ve tek kullanimlik state
+ayni StartupFileService uzerinden gelir; suffix-only tahmin yapilmaz.
+Composition root modu bir kez hesaplar; native title ve IPC ayni
+managed typed degeri kullanir. Writer'in mevcut recovery onceligi ve
+one-shot open yolu degismez.
 Release Windows binary `windows_subsystem = "windows"` kullanir.
 
 ## Tarihsel #33 ile uzlastirma
@@ -44,11 +49,21 @@ verisinin korunmasi ayri kabul testidir. Bunlar yerel unsigned
 install-local-self testi veya --module launch testiyle tamamlanmis
 sayilmaz. Yeni NSIS veya ikinci installer olusturulmaz.
 
+Pinli TurkuazInstaller 10101dee8b6efe4775f5cf72aa05f3a3da934bfa
+v0.2.24 `build-package` tek EXE giris noktasini destekler; Windows
+Shell adapteri urun ve kaldirma kisayolu yonetir, parametrik Writer/Sheet
+girisleri ve TKO association envanteri henuz pakette ifade edilemiyor.
+Bu dagitim gereksinimleri #74'te acik tutulur; Office calisma aninda
+registry veya kisayol uretmez.
+
 ## Kanit
 
 - `apps/desktop/src-tauri/src/tools/desktop_launch_tool.rs`: launch
   hedefi unit testleri.
 - `apps/desktop/src/main.tsx`: ortak oturum ve native close guard.
+- `tools/run-writer-windows-ui-smoke.ps1`: kaydedilmis TKO'yu bos
+  profil ile yalniz path argumani kullanarak raw ve installed EXE'de
+  dogrulayan native UIA kabul adimi. Yeni aday CI sonucu beklenir.
 - `tools/test-windows-preview-install.ps1`: unsigned yerel kurulum
   ve native pencere; Start Menu/association kabulunun yerine gecmez.
 - [PR #94](https://github.com/TurkuazLabs/TurkuazOffice/pull/94) ve

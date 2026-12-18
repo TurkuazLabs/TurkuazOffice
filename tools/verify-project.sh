@@ -2,7 +2,7 @@
 # 📄 Dosya Yolu: REPO_ROOT/tools/verify-project.sh
 # 📌 Amac: Linux ve CI ortaminda M1 Writer, M2/R2 Sheet ve M3 Web foundation proje kontratlarini dogrular
 # 📌 Modul - FileType: Tool - Shell
-# Version: 0.12.7
+# Version: 0.12.8
 # Aciklama: Umbrella release versionini korur; M3 Web ve Desktop Start Center/Writer/Sheet UI refresh kontratlarini uygular
 # Bagimli Oldugu Katman: Tool
 
@@ -695,6 +695,8 @@ grep -q 'capabilities: \["main-capability"\]' "$ROOT/apps/desktop/src-tauri/taur
 grep -q 'suite_entrypoints: start_menu_shortcuts' "$ROOT/config/project.yml"
 grep -q 'in_app_module_switcher: true' "$ROOT/config/project.yml"
 grep -q 'default_launch_module: home' "$ROOT/config/project.yml"
+grep -q 'validated_tko_launch_module: writer_without_explicit_module' "$ROOT/config/project.yml"
+grep -q 'windows_suite_shortcut_registration: pending_installer_support' "$ROOT/config/project.yml"
 grep -q 'start_center: true' "$ROOT/config/project.yml"
 grep -q 'distinct_application_icons: true' "$ROOT/config/project.yml"
 grep -q 'StartCenter' "$ROOT/apps/desktop/src/main.tsx"
@@ -883,6 +885,11 @@ grep -q 'recent_record_does_not_change_native_file_session' "$ROOT/apps/desktop/
 
 grep -q 'desktop_file_associations:' "$ROOT/config/project.yml"
 grep -q 'running_instance_handoff: false' "$ROOT/config/project.yml"
+grep -q 'installer_target: turkuaz_installer_native' "$ROOT/config/project.yml"
+grep -q 'association_registration: pending_installer_support' "$ROOT/config/project.yml"
+grep -Fq 'WriterDesktopService::new()' "$ROOT/apps/desktop/src-tauri/src/lib.rs"
+grep -Fq 'writer_service.has_startup_file()' "$ROOT/apps/desktop/src-tauri/src/lib.rs"
+grep -Fq 'Cold-start TKO exact Writer paragraphs' "$ROOT/tools/run-writer-windows-ui-smoke.ps1"
 grep -q 'fileAssociations' "$ROOT/apps/desktop/src-tauri/tauri.conf.json5"
 grep -q 'application/x-turkuaz-office' "$ROOT/apps/desktop/src-tauri/tauri.conf.json5"
 grep -q '"tauri:build:windows": "tauri build --no-bundle"' "$ROOT/apps/desktop/package.json"

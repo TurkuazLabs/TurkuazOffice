@@ -74,6 +74,8 @@ desktop_ui:
   suite_entrypoints: start_menu_shortcuts
   in_app_module_switcher: true
   default_launch_module: home
+  validated_tko_launch_module: writer_without_explicit_module
+  windows_suite_shortcut_registration: pending_installer_support
   windows_console_window: false
   start_center: true
   distinct_application_icons: true
@@ -291,8 +293,9 @@ desktop_file_associations:
   recovery_precedence: true
   running_instance_handoff: false
   windows:
-    installer_target: nsis
-    association_supported: true
+    installer_target: turkuaz_installer_native
+    association_supported: false
+    association_registration: pending_installer_support
   linux:
     installer_target: deb
     portable_target: appimage

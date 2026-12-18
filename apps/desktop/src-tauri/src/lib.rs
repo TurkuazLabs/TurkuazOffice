@@ -50,12 +50,16 @@ pub mod views;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let writer_service = WriterDesktopService::new();
+    // Share the same validated pending file decision with the one-shot
+    // Writer service; the window title and IPC cannot diverge.
+    let launch_module = DesktopLaunchTool::from_environment(writer_service.has_startup_file());
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .manage(Mutex::new(WriterDesktopService::new()))
+        .manage(Mutex::new(writer_service))
         .manage(Mutex::new(SheetDesktopService::new()))
-        .setup(|app| {
-            let launch_module = DesktopLaunchTool::from_environment();
+        .manage(launch_module)
+        .setup(move |app| {
             if let Some(window) = app.get_webview_window("main") {
                 window.set_title(launch_module.window_title())?;
             }
