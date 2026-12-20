@@ -43,3 +43,18 @@ Bagimli Oldugu Katman: View -> Controller -> Language -> Config
 | Frontend | Yerel TypeScript/Vite build PASS; 41 dosya, 378 test PASS |
 | Native platform | Yeni commit exact-head CI ve GUI/kurulum kaniti beklenir; yerel Chromium smoke NOT RUN |
 | Tema | Mevcut light/dark renk tokenlari; dedicated Turkuaz ve tam thema preference/auto kabul kapisi halen acik |
+
+## P0.13.1 - Tema tercihi ve native gorunum
+
+| Kabul | Beklenen / kanit |
+| --- | --- |
+| Manuel | Acik, Koyu ve Turkuaz ayri secilebilir; TR/EN label, anlik uygulama |
+| Otomatik | Varsayilan 07:00-19:00; gece yarisi gecisleri, sistem tercihi ve unavailable fallback |
+| Kalicilik | Yerel tercih saklanir; gecersiz veri guvenli default; reset yalniz gorunumu etkiler |
+| Turkuaz | Onaylanan koyu turkuaz chrome, beyaz sayfa/grid; token tabanli, ayri koyu tema |
+| Erisilebilirlik | Writer ve Sheet mevcut klavye kisayolu ARIA bildirimleri korunur |
+| Frontend | TypeScript/Vite build PASS, 44 dosya ve 408 test PASS |
+| Linux native smoke | Paket WebView icinde uc tema, 54 px sol panel, beyaz Turkuaz grid ve tek popup; uc ekran goruntusu ve menu kaniti |
+| Windows / Linux exact-head | CI ve kurulum kabul kaniti bu aday icin beklenir; yerel native GUI NOT RUN |
+
+P0.13 tema acigi bu dilimde uygulandi; Sheet baski/onizleme/PDF hala desteklenmez. Native acceptance isleri basarili sayilmaz, CI kaniti gerekir.

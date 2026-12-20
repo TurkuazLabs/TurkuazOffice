@@ -1,7 +1,8 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/views/sheet-menubar.tsx
 // # 📌 Amac: Modern spreadsheet uygulamalarindaki menu/ribbon akisina uygun Sheet menu satirini sunar
 // # 📌 Modul - FileType: View - TSX
-// Version: 0.13.0
+// Version: 0.12.0
+// Office quick actions and themes revision: 0.13.1 (shared milestone unchanged)
 // Aciklama: Dosya, Giris, Ekle, Bicim, Veri, Formuller, Gorunum ve Yardim siralamasinda gercek Sheet komutlarini gruplar
 // Bagimli Oldugu Katman: View -> Language
 
@@ -54,7 +55,7 @@ export function SheetMenubar(props: SheetMenubarProps) {
       <details class="sheet-menu">
         <summary>{props.language.text("menuFile")}</summary>
         <div class="sheet-menu__popup">
-          <button type="button" disabled={props.fileBusy} onClick={props.onNewDocument}>
+          <button type="button" disabled={props.fileBusy} aria-keyshortcuts={SHEET_ARIA_SHORTCUTS.newDocument} onClick={props.onNewDocument}>
             <span>{props.language.text("sheetNewDocument")}</span>
             <kbd>{SHEET_SHORTCUT_HINTS.newDocument}</kbd>
           </button>

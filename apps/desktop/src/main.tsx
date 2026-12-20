@@ -54,9 +54,11 @@ async function bootstrapDesktopSuite(): Promise<void> {
     },
   );
 
+  const stopTheme = APP_CONTAINER.themePreferenceService.start();
   render(
     () => {
       onCleanup(stopCloseGuard);
+      onCleanup(stopTheme);
       onCleanup(APP_CONTAINER.sheetController.startAutosave());
       return (
       <Switch>
@@ -65,6 +67,7 @@ async function bootstrapDesktopSuite(): Promise<void> {
             controller={APP_CONTAINER.writerController}
             repository={APP_CONTAINER.writerSessionRepository}
             language={APP_CONTAINER.languageService}
+            theme={APP_CONTAINER.themePreferenceService}
             onHome={() => openModule(OFFICE_MODULES.home)}
           />
         </Match>
@@ -73,12 +76,14 @@ async function bootstrapDesktopSuite(): Promise<void> {
             controller={APP_CONTAINER.sheetController}
             repository={APP_CONTAINER.sheetSessionRepository}
             language={APP_CONTAINER.languageService}
+            theme={APP_CONTAINER.themePreferenceService}
             onHome={() => openModule(OFFICE_MODULES.home)}
           />
         </Match>
         <Match when={true}>
           <StartCenter
             language={APP_CONTAINER.languageService}
+            theme={APP_CONTAINER.themePreferenceService}
             onOpenWriter={() => openModule(OFFICE_MODULES.writer)}
             onOpenSheet={() => openModule(OFFICE_MODULES.sheet)}
           />

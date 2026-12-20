@@ -50,7 +50,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-office-theme]) {
     --to-bg-app: #11191d;
     --to-bg-surface: #1d282d;
     --to-bg-toolbar: #172126;
@@ -60,4 +60,93 @@
     --to-text-secondary: #aebdc4;
     --to-shadow-page: 0 12px 34px rgb(0 0 0 / 34%);
   }
+}
+
+/* BURAK-THEME-001 semantic palette adapter: DevStandards v3.6.0
+   95f9ea8361a83fe71d93b470db725437115c9476 / design/tokens/{light,dark,turkuaz}.json. */
+:root[data-office-theme="light"] {
+  --to-theme-background: #F8FAFC;
+  --to-theme-surface: #FFFFFF;
+  --to-theme-surface-muted: #F1F5F9;
+  --to-theme-text: #0F172A;
+  --to-theme-text-muted: #475569;
+  --to-theme-primary: #0F766E;
+  --to-theme-on-primary: #FFFFFF;
+  --to-theme-accent: #0D9488;
+  --to-theme-border: #64748B;
+  --to-theme-focus: #115E59;
+  --to-theme-success: #166534;
+  --to-theme-warning: #92400E;
+  --to-theme-error: #B91C1C;
+  --to-theme-info: #1D4ED8;
+  color-scheme: light;
+}
+
+:root[data-office-theme="dark"] {
+  --to-theme-background: #0F172A;
+  --to-theme-surface: #1E293B;
+  --to-theme-surface-muted: #334155;
+  --to-theme-text: #F8FAFC;
+  --to-theme-text-muted: #CBD5E1;
+  --to-theme-primary: #5EEAD4;
+  --to-theme-on-primary: #042F2E;
+  --to-theme-accent: #2DD4BF;
+  --to-theme-border: #94A3B8;
+  --to-theme-focus: #5EEAD4;
+  --to-theme-success: #86EFAC;
+  --to-theme-warning: #FDE68A;
+  --to-theme-error: #FCA5A5;
+  --to-theme-info: #93C5FD;
+  color-scheme: dark;
+}
+
+:root[data-office-theme="turkuaz"] {
+  --to-theme-background: #E9FBF9;
+  --to-theme-surface: #FFFFFF;
+  --to-theme-surface-muted: #CCFBF1;
+  --to-theme-text: #115E59;
+  --to-theme-text-muted: #475569;
+  --to-theme-primary: #0F766E;
+  --to-theme-on-primary: #FFFFFF;
+  --to-theme-accent: #0D9488;
+  --to-theme-border: #0F766E;
+  --to-theme-focus: #115E59;
+  --to-theme-success: #166534;
+  --to-theme-warning: #92400E;
+  --to-theme-error: #B91C1C;
+  --to-theme-info: #1D4ED8;
+  color-scheme: light;
+}
+
+:root[data-office-theme] {
+  --to-bg-app: var(--to-theme-background);
+  --to-bg-surface: var(--to-theme-surface);
+  --to-bg-toolbar: var(--to-theme-surface-muted);
+  --to-bg-toolbar-hover: color-mix(in srgb, var(--to-theme-surface-muted) 84%, var(--to-theme-text) 16%);
+  --to-border-soft: var(--to-theme-border);
+  --to-border-focus: var(--to-theme-focus);
+  --to-text-primary: var(--to-theme-text);
+  --to-text-secondary: var(--to-theme-text-muted);
+  --to-text-heading: var(--to-theme-text);
+  --to-accent: var(--to-theme-primary);
+  --to-accent-strong: var(--to-theme-primary);
+  --to-on-primary: var(--to-theme-on-primary);
+  --to-danger: var(--to-theme-error);
+  --to-document-border: color-mix(in srgb, var(--to-theme-border) 38%, var(--to-theme-surface));
+}
+
+/* Approved Office-specific dark-teal chrome, separate from the canonical
+   Turkuaz light document and shared semantic palette. */
+:root[data-office-theme="turkuaz"] {
+  --to-office-chrome-app: #101e24;
+  --to-office-chrome-surface: #1b2d34;
+  --to-office-chrome-toolbar: #15252b;
+  --to-office-chrome-hover: #2a4149;
+  --to-office-chrome-border: #78949b;
+  --to-office-chrome-text: #f8fafc;
+  --to-office-chrome-muted: #cbd5e1;
+  --to-office-chrome-primary: #5eead4;
+  --to-office-chrome-on-primary: #042f2e;
+  --to-office-chrome-focus: #5eead4;
+  --to-office-chrome-error: #fca5a5;
 }

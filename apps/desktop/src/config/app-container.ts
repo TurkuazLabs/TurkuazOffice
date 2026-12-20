@@ -9,6 +9,8 @@ import { SheetController } from "../controllers/sheet.controller";
 import { WriterController } from "../controllers/writer.controller";
 import { ClipboardService } from "../services/clipboard.service";
 import { LanguageService } from "../language/language-service";
+import { ThemePreferenceService } from "../services/theme-preference.service";
+import { ThemePreferenceTool } from "../tools/theme-preference.tool";
 import { LanguagePreferenceService } from "../services/language-preference.service";
 import { KeyboardShortcutService } from "../services/keyboard-shortcut.service";
 import { SheetSessionRepository } from "../repositories/sheet-session.repository";
@@ -30,6 +32,7 @@ import { TauriSheetTool } from "../tools/tauri-sheet.tool";
 import { TauriWriterTool } from "../tools/tauri-writer.tool";
 import { TextOffsetTool } from "../tools/text-offset.tool";
 
+const themePreferenceService = new ThemePreferenceService(new ThemePreferenceTool());
 const languageService = new LanguageService();
 const languagePreferenceTool = new LanguagePreferenceTool();
 const languagePreferenceService = new LanguagePreferenceService(
@@ -79,6 +82,7 @@ const clipboardService = new ClipboardService(
 const keyboardShortcutService = new KeyboardShortcutService();
 
 export const APP_CONTAINER = {
+  themePreferenceService,
   sheetController: new SheetController(
     sheetSessionService,
     sheetKeyboardShortcutService,

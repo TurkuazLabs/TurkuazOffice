@@ -3,7 +3,7 @@
 # Amac: DEB paketinden gercek Linux Tauri WebView suite smoke testi
 # Modul - Test Python
 # Version: 0.1.2
-# Aciklama: PR #83 WebDriver altyapisi; paket butunlugu ve suite navigasyonu
+# Aciklama: Paket butunlugu, suite navigasyonu, Writer ve Sheet gorunum smoke
 # Bagimli Oldugu Katman: CI -> Native WebView -> Desktop UI
 
 import argparse
@@ -174,6 +174,67 @@ def verify_payload(package, root, inventory, identity):
     return application, actual["sha256"]
 
 
+def run_sheet_appearance(session, evidence, report):
+    """Verify the packaged WebView, not a DOM-only fixture."""
+    session.click(".theme-settings > summary")
+    wait_for("appearance settings", lambda: session.visible(".theme-settings select"))
+    colors = {}
+    for theme in ("light", "dark", "turkuaz"):
+        session.execute("""
+            const choice = document.querySelector(".theme-settings select");
+            choice.value = arguments[0];
+            choice.dispatchEvent(new Event("change", {bubbles: true}));
+        """, theme)
+        session.click(".theme-settings__actions button[type=submit]")
+        wait_for(f"resolved appearance {theme}", lambda: session.execute(
+            "return document.documentElement.dataset.officeTheme === arguments[0];", theme))
+        appearance = session.execute("""
+            const rail = document.querySelector(".suite-quick-actions");
+            const work = document.querySelector(".sheet-workspace");
+            const grid = document.querySelector(".sheet-grid");
+            return {
+                rail: getComputedStyle(rail).backgroundColor,
+                surface: getComputedStyle(grid).backgroundColor,
+                width: rail.getBoundingClientRect().width,
+                railRight: rail.getBoundingClientRect().right,
+                workLeft: work.getBoundingClientRect().left,
+            };
+        """)
+        if not 52 <= appearance["width"] <= 56 or appearance["workLeft"] < appearance["railRight"] - 1:
+            raise RuntimeError(f"Sheet quick action rail layout: {appearance}")
+        colors[theme] = appearance["rail"]
+        if theme == "turkuaz" and appearance["surface"] != "rgb(255, 255, 255)":
+            raise RuntimeError(f"Turkuaz Sheet surface is not white: {appearance}")
+        session.click(".theme-settings > summary")
+        wait_for("closed appearance settings", lambda: not session.visible(".theme-settings select"))
+        session.screenshot(evidence / f"sheet-theme-{theme}.png")
+        session.click(".theme-settings > summary")
+        wait_for("reopened appearance settings", lambda: session.visible(".theme-settings select")
+                 and session.execute("return document.querySelector('.theme-settings select').value === arguments[0];", theme))
+    if len(set(colors.values())) != 3:
+        raise RuntimeError(f"Appearance palettes are not distinct: {colors}")
+    report["checks"].extend(["native_sheet_theme_choices", "native_sheet_quick_actions_layout"])
+    session.click(".theme-settings__actions button[type=button]")
+    wait_for("automatic appearance reset", lambda: session.execute("""
+        return document.querySelector(".theme-settings select").value === "auto"
+            && ["light", "dark"].includes(document.documentElement.dataset.officeTheme);
+    """))
+    session.click(".theme-settings > summary")
+    session.click(".sheet-menubar > details:nth-of-type(1) > summary")
+    wait_for("open file menu", lambda: session.visible(".sheet-menu[open] > .sheet-menu__popup"))
+    session.click(".sheet-menubar > details:nth-of-type(2) > summary")
+    wait_for("exclusive edit menu", lambda: session.execute("""
+        const menus = Array.from(document.querySelectorAll(".sheet-menu"));
+        return !!menus[1].open && menus.filter(menu => menu.open).length === 1
+            && menus.filter(menu => !menu.open).every(menu =>
+                getComputedStyle(menu.querySelector(".sheet-menu__popup")).display === "none");
+    """))
+    session.screenshot(evidence / "sheet-exclusive-menu.png")
+    session.click(".sheet-menubar > details:nth-of-type(2) > summary")
+    wait_for("closed menus", lambda: not session.visible(".sheet-menu[open] > .sheet-menu__popup"))
+    report["checks"].append("native_sheet_exclusive_menus")
+
+
 def run(package, root, inventory_path, evidence, driver):
     repo = Path(__file__).resolve().parent.parent
     identity = {
@@ -221,6 +282,10 @@ def run(package, root, inventory_path, evidence, driver):
                     if module == "writer":
                         report["stage"] = "writer_document_workflow"
                         run_writer_workflow(session, profile, evidence, report, wait_for)
+                        report["stage"] = "suite_navigation"
+                    else:
+                        report["stage"] = "sheet_appearance_workflow"
+                        run_sheet_appearance(session, evidence, report)
                         report["stage"] = "suite_navigation"
                     session.click(HOME_BUTTON)
                     wait_for("return to start center", lambda: session.visible(HOME_VIEW))

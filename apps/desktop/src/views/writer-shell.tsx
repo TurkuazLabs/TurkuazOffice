@@ -1,7 +1,8 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/views/writer-shell.tsx
 // # 📌 Amac: Turkuaz Office Desktop Writer ana pencere kompozisyonunu render eder
 // # 📌 Modul - FileType: View - TSX
-// # Version: 0.13.0
+// # Version: 0.12.0
+// Office quick actions and themes revision: 0.13.1 (shared milestone unchanged)
 // Writer recovery revision: P0.45 (shared module contract unchanged)
 // # Aciklama: Modul secici, ribbon, rich-text page, loading/error ve statusbar View'larini birlestirir
 // Bagimli Oldugu Katman: View -> Controller -> Repo -> Language
@@ -20,6 +21,7 @@ import { WriterPrintPreview } from "./writer-print-preview";
 import { WriterDocxCompatibilityBanner } from "./writer-docx-compatibility-banner";
 import { WriterFileProtectionBanner } from "./writer-file-protection-banner";
 import { WriterFindBar } from "./writer-find-bar";
+import type { ThemePreferenceService } from "../services/theme-preference.service";
 import { SuiteTitlebar } from "./suite-titlebar";
 import { SuiteQuickActions, type SuiteQuickAction } from "./suite-quick-actions";
 import { WriterStatusbar } from "./writer-statusbar";
@@ -30,6 +32,7 @@ interface WriterShellProps {
   readonly controller: WriterController;
   readonly repository: WriterSessionRepository;
   readonly language: LanguageService;
+  readonly theme?: ThemePreferenceService;
   readonly onHome?: () => void;
 }
 
@@ -391,6 +394,7 @@ export function WriterShell(props: WriterShellProps) {
       <SuiteTitlebar
         moduleIcon="writer"
         moduleName={props.language.text("writerModule")}
+        theme={props.theme}
         documentName={props.repository.filePath() ?? props.language.text("untitledDocument")}
         language={props.language}
         onHome={props.onHome}

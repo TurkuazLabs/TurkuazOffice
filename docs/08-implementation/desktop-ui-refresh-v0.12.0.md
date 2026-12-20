@@ -80,3 +80,12 @@ v0.12.0 sonrasinda Start Center Son Belgeler alaninin gercek recent-file read-mo
 - BLOCKERS: Sheet baski/PDF ve tam uc-tema ayarlari, gercek Windows/Linux native UI goruntu kabul testi sonraki kapilardir. Mevcut sistem-temali CSS sag paneldeki sabit acik rengi kaldirir; Turkuaz secilebilir tema tamamlandi iddiasi yoktur.
 
 Yerel TypeScript/Vite build ve 41 test dosyasi, 378 test PASS. Native WebView ve Windows kurulum kaniti yeni commit CI sonucuna baglidir. Yerel Chromium binary bulunmadigindan gercek browser/layout smoke NOT RUN; jsdom regresyonu native GUI kaniti degildir.
+
+## P0.13.1 - Office gorunum tercihi
+
+- Mevcut Desktop app container, typed Language, theme preference Service ve yerel platform Tool kullanilir. Ayri UI uygulamasi veya belge formati degisikligi yoktur.
+- Pinned DevStandards v3.6.0 (`95f9ea8361a83fe71d93b470db725437115c9476`) tema token rolleri ve tema resolution fixture'i kullanilir. Kullanici onayli Turkuaz konsepti icin urune ozel koyu turkuaz chrome + acik belge yuzeyi ayristirilir; Light/Dark kendi paletleridir.
+- Start Center ve Writer/Sheet titlebar'da gorunum ayari: Auto, Light, Dark, Turkuaz. Auto yerel saat (varsayilan 07:00-19:00), kullanici araligi/gece yarisi veya sistem tercihi; sistem kullanilamazsa saat fallback. Tercih dogrulanarak yerel saklanir, gorunum reset diger ayarlari etkilemez.
+- Writer menu ARIA shortcut kontrati ve Sheet New shortcut geri korunur; gercek handler olmayan Sheet Open/Save icin ARIA kisayolu iddiasi yoktur.
+- Yerel build ve 44 test dosyasi / 408 test PASS. Linux DEB native smoke'a uc tema, quick-action rail, tek popup ve ekran goruntuleri eklendi; yeni aday exact-head CI/Windows kurulum kaniti beklenir. Yerel GUI NOT RUN.
+- P0.13'teki tema acigi kod ve unit test duzeyinde tamamlandi. Sheet baski/onizleme/PDF ayri yetenek kapisi olarak acik; production release yoktur.

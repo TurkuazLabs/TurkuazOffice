@@ -1,7 +1,8 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/views/sheet-shell.tsx
 // # 📌 Amac: Turkuaz Office Desktop Sheet grid, format, formula ve filter/sort yuzeyini render eder
 // # 📌 Modul - FileType: View - TSX
-// Version: 0.13.0
+// Version: 0.12.0
+// Office quick actions and themes revision: 0.13.1 (shared milestone unchanged)
 // Sheet remount revision: 0.12.1 (shared UI milestone unchanged)
 // Aciklama: Hybrid menu, table/filter, conditional formatting, Functions/Charts sidebar, formula bari, grid, properties dock ve status View'larini birlestirir
 // Bagimli Oldugu Katman: View -> Controller -> Repo -> Tool -> Language
@@ -47,6 +48,7 @@ import type { SheetFindMatch } from "../tools/sheet-find.tool";
 import { SheetMenubar } from "./sheet-menubar";
 import { SheetRecoveryPanel } from "./sheet-recovery-panel";
 import { SheetPropertiesSidebar } from "./sheet-properties-sidebar";
+import type { ThemePreferenceService } from "../services/theme-preference.service";
 import { SuiteTitlebar } from "./suite-titlebar";
 import { SuiteQuickActions, type SuiteQuickAction } from "./suite-quick-actions";
 import type {
@@ -64,6 +66,7 @@ interface SheetShellProps {
   readonly controller: SheetController;
   readonly repository: SheetSessionRepository;
   readonly language: LanguageService;
+  readonly theme?: ThemePreferenceService;
   readonly onHome?: () => void;
 }
 
@@ -754,6 +757,7 @@ export function SheetShell(props: SheetShellProps) {
       <SuiteTitlebar
         moduleIcon="sheet"
         moduleName={props.language.text("sheetModule")}
+        theme={props.theme}
         documentName={props.repository.document()?.title ?? props.language.text("sheetModule")}
         language={props.language}
         onHome={props.onHome === undefined ? undefined : () => {

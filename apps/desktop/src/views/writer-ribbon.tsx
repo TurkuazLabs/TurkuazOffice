@@ -1,7 +1,8 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/views/writer-ribbon.tsx
 // # 📌 Amac: Writer klasik menu ve baglamsal bicimlendirme arac cubugunu render eder
 // # 📌 Modul - FileType: View - TSX
-// Version: 0.13.0
+// Version: 0.12.1
+// Office quick actions and themes revision: 0.13.1 (shared milestone unchanged)
 // Aciklama: Dosya menusu, font ve paragraf kontrollerini sunar; hizli dosya aksiyonlari ortak sol paneldedir
 // Bagimli Oldugu Katman: View -> Controller -> Language -> Config
 
@@ -86,19 +87,19 @@ export function WriterRibbon(props: WriterRibbonProps) {
         <details class="writer-menu">
           <summary>{props.language.text("menuFile")}</summary>
           <div class="writer-menu__popup">
-            <button type="button" onClick={() => void props.controller.createDocument()}>
+            <button type="button" aria-keyshortcuts={WRITER_ARIA_SHORTCUTS.newDocument} onClick={() => void props.controller.createDocument()}>
               <span>{props.language.text("newDocument")}</span>
               <kbd>{WRITER_SHORTCUT_HINTS.newDocument}</kbd>
             </button>
-            <button type="button" onClick={() => void props.controller.openDocument()}>
+            <button type="button" aria-keyshortcuts={WRITER_ARIA_SHORTCUTS.open} onClick={() => void props.controller.openDocument()}>
               <span>{props.language.text("open")}</span>
               <kbd>{WRITER_SHORTCUT_HINTS.open}</kbd>
             </button>
-            <button type="button" onClick={() => void props.controller.saveDocument()}>
+            <button type="button" aria-keyshortcuts={WRITER_ARIA_SHORTCUTS.save} onClick={() => void props.controller.saveDocument()}>
               <span>{props.language.text("save")}</span>
               <kbd>{WRITER_SHORTCUT_HINTS.save}</kbd>
             </button>
-            <button type="button" onClick={() => void props.controller.saveDocumentAs()}>
+            <button type="button" aria-keyshortcuts={WRITER_ARIA_SHORTCUTS.saveAs} onClick={() => void props.controller.saveDocumentAs()}>
               <span>{props.language.text("saveAs")}</span>
               <kbd>{WRITER_SHORTCUT_HINTS.saveAs}</kbd>
             </button>
@@ -112,11 +113,11 @@ export function WriterRibbon(props: WriterRibbonProps) {
             <button type="button" onClick={() => void props.controller.exportPdf()}>
               {props.language.text("exportPdf")}
             </button>
-            <button type="button" onClick={() => void props.controller.printDocument()}>
+            <button type="button" aria-keyshortcuts={WRITER_ARIA_SHORTCUTS.print} onClick={() => void props.controller.printDocument()}>
               <span>{props.language.text("print")}</span>
               <kbd>{WRITER_SHORTCUT_HINTS.print}</kbd>
             </button>
-            <button type="button" onClick={() => void props.controller.openPrintPreview()}>
+            <button type="button" aria-keyshortcuts={WRITER_ARIA_SHORTCUTS.printPreview} onClick={() => void props.controller.openPrintPreview()}>
               <span>{props.language.text("printPreviewTitle")}</span>
               <kbd>{WRITER_SHORTCUT_HINTS.printPreview}</kbd>
             </button>
@@ -152,11 +153,11 @@ export function WriterRibbon(props: WriterRibbonProps) {
         <details class="writer-menu">
           <summary>{props.language.text("menuEdit")}</summary>
           <div class="writer-menu__popup">
-            <button type="button" onClick={() => void props.controller.undo()}>
+            <button type="button" aria-keyshortcuts={WRITER_ARIA_SHORTCUTS.undo} onClick={() => void props.controller.undo()}>
               <span>{props.language.text("undo")}</span>
               <kbd>{WRITER_SHORTCUT_HINTS.undo}</kbd>
             </button>
-            <button type="button" onClick={() => void props.controller.redo()}>
+            <button type="button" aria-keyshortcuts={WRITER_ARIA_SHORTCUTS.redo} onClick={() => void props.controller.redo()}>
               <span>{props.language.text("redo")}</span>
               <kbd>{WRITER_SHORTCUT_HINTS.redo}</kbd>
             </button>

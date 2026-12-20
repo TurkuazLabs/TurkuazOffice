@@ -2864,3 +2864,147 @@ button.start-center__module-card:focus-visible {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* Shared theme binding; colors remain in ui-tokens.css. */
+:root[data-office-theme] .office-shell--writer,
+:root[data-office-theme] .office-shell--sheet {
+  --to-accent: var(--to-theme-primary);
+  --to-accent-strong: var(--to-theme-primary);
+  --to-border-focus: var(--to-theme-focus);
+}
+:root[data-office-theme="turkuaz"] .office-shell {
+  color-scheme: dark;
+  --to-bg-app: var(--to-office-chrome-app);
+  --to-bg-surface: var(--to-office-chrome-surface);
+  --to-bg-toolbar: var(--to-office-chrome-toolbar);
+  --to-bg-toolbar-hover: var(--to-office-chrome-hover);
+  --to-border-soft: var(--to-office-chrome-border);
+  --to-border-focus: var(--to-office-chrome-focus);
+  --to-text-primary: var(--to-office-chrome-text);
+  --to-text-secondary: var(--to-office-chrome-muted);
+  --to-text-heading: var(--to-office-chrome-text);
+  --to-accent: var(--to-office-chrome-primary);
+  --to-accent-strong: var(--to-office-chrome-primary);
+  --to-on-primary: var(--to-office-chrome-on-primary);
+  --to-danger: var(--to-office-chrome-error);
+  background: var(--to-bg-app);
+  color: var(--to-text-primary);
+}
+:root[data-office-theme="turkuaz"] .sheet-grid,
+:root[data-office-theme="turkuaz"] .writer-page {
+  color-scheme: light;
+  --to-bg-surface: var(--to-theme-surface);
+  --to-bg-toolbar: var(--to-theme-surface-muted);
+  --to-bg-toolbar-hover: var(--to-theme-surface-muted);
+  --to-border-soft: var(--to-document-border);
+  --to-border-focus: var(--to-theme-focus);
+  --to-accent: var(--to-theme-accent);
+  --to-text-primary: var(--to-theme-text);
+  --to-text-secondary: var(--to-theme-text-muted);
+  background: var(--to-bg-surface);
+  color: var(--to-text-primary);
+}
+:root[data-office-theme="turkuaz"] .sheet-grid__column-header,
+:root[data-office-theme="turkuaz"] .sheet-grid__row-header,
+:root[data-office-theme="turkuaz"] .sheet-grid__corner {
+  background: var(--to-office-chrome-toolbar);
+  color: var(--to-office-chrome-text);
+}
+:root[data-office-theme] .sheet-grid__cell--selected {
+  box-shadow: inset 0 0 0 2px var(--to-border-focus);
+}
+:root[data-office-theme] .toolbar-button--primary,
+:root[data-office-theme] .office-module-switcher__button--active {
+  color: var(--to-on-primary);
+}
+:root[data-office-theme] .start-center,
+:root[data-office-theme] .start-center__sidebar,
+:root[data-office-theme] .start-center__module-card,
+:root[data-office-theme] .start-center__search,
+:root[data-office-theme] .start-center__empty-card,
+:root[data-office-theme] .start-center__template-grid button {
+  background: var(--to-bg-surface);
+  border-color: var(--to-border-soft);
+  color: var(--to-text-primary);
+}
+:root[data-office-theme] .start-center__content {
+  background: var(--to-bg-app);
+}
+:root[data-office-theme] .start-center__eyebrow,
+:root[data-office-theme] .start-center__nav-item--active,
+:root[data-office-theme] .start-center__module-arrow {
+  color: var(--to-text-primary);
+  background: var(--to-bg-toolbar);
+}
+:root[data-office-theme] .start-center__template-grid button:hover,
+:root[data-office-theme] .start-center__template-grid button:focus-visible {
+  background: var(--to-bg-toolbar-hover);
+  border-color: var(--to-border-focus);
+}
+.theme-settings {
+  position: relative;
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--to-text-primary);
+}
+.theme-settings > summary {
+  padding: 6px 10px;
+  border: 1px solid var(--to-border-soft);
+  border-radius: var(--to-radius-sm);
+  cursor: pointer;
+}
+.theme-settings__panel {
+  position: absolute;
+  top: calc(100% + 4px);
+  inset-inline-end: 0;
+  z-index: 80;
+  display: grid;
+  gap: var(--to-space-2);
+  width: min(270px, calc(100vw - 24px));
+  padding: var(--to-space-3);
+  border: 1px solid var(--to-border-soft);
+  border-radius: var(--to-radius-md);
+  background: var(--to-bg-surface);
+  box-shadow: var(--to-shadow-page);
+}
+.theme-settings:not([open]) > .theme-settings__panel { display: none; }
+.theme-settings__panel label {
+  display: grid;
+  gap: var(--to-space-1);
+}
+.theme-settings__panel select,
+.theme-settings__panel input,
+.theme-settings__actions button {
+  min-height: 30px;
+  min-width: 0;
+  padding: var(--to-space-1);
+  border: 1px solid var(--to-border-soft);
+  border-radius: var(--to-radius-sm);
+  color: var(--to-text-primary);
+  background: var(--to-bg-toolbar);
+}
+.theme-settings__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--to-space-1);
+}
+.theme-settings :focus-visible {
+  outline: 2px solid var(--to-border-focus);
+  outline-offset: 1px;
+}
+.office-titlebar:has(.theme-settings[open]),
+.start-center__hero:has(.theme-settings[open]) {
+  position: relative;
+  z-index: 80;
+}
+
+/* The printable document must not inherit a dark screen palette. */
+@media print {
+  :root[data-office-theme] .writer-print-preview .writer-page {
+    background: #ffffff;
+    color: #000000;
+  }
+  :root[data-office-theme] .writer-print-preview .writer-paragraph {
+    color: #000000;
+  }
+}
