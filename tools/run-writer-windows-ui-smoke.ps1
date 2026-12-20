@@ -1,7 +1,7 @@
 ﻿# Dosya Yolu: REPO_ROOT/tools/run-writer-windows-ui-smoke.ps1
 # Amac: Staged Windows Writer EXE uzerinde native UI Automation kabul testi.
 # Modul - FileType: Test - PowerShell
-# Version: 0.2.20
+# Version: 0.13.3
 # Aciklama: Hosted CI, izole state, native UIA ve kullanici klavye girisi; debug portu yok.
 # Bagimli Oldugu Katman: CI -> Desktop View
 
@@ -769,6 +769,22 @@ function Request-WriterClose($Process) {
     return $handle
 }
 
+function Assert-WriterLockState([string]$DocumentPath, [bool]$ExpectedActive) {
+    $folder = Split-Path -Parent $DocumentPath
+    $name = '.' + [IO.Path]::GetFileName($DocumentPath) + '.turkuaz.lock'
+    # Enumerate hidden entries rather than opening the exclusively held file.
+    $locks = @(Get-ChildItem -LiteralPath $folder -Force -File |
+        Where-Object { $_.Name -ceq $name })
+    if ($ExpectedActive) {
+        if ($locks.Count -ne 1 -or
+            ($locks[0].Attributes -band [IO.FileAttributes]::Hidden) -eq 0) {
+            throw 'Writer active sidecar is missing or not hidden.'
+        }
+    } elseif ($locks.Count -ne 0) {
+        throw 'Writer closed document left a sidecar on disk.'
+    }
+}
+
 function Wait-GracefulWriterExit($Process) {
     if (-not $Process.WaitForExit(15000) -or $Process.ExitCode -ne 0) {
         throw 'Approved Writer close did not exit successfully.'
@@ -852,12 +868,14 @@ try {
     Send-WriterKeys $process '^s'
     Submit-FileDialog $process $writerHandle $ordinaryPath 'Save'
     Wait-SavedPath $process $ordinaryPath
+    Assert-WriterLockState $ordinaryPath $true
     $ordinaryHash = (Get-FileHash -LiteralPath $ordinaryPath -Algorithm SHA256).Hash
     if ((Get-Item -LiteralPath $ordinaryPath).Length -eq 0) { throw 'Ordinary document is empty.' }
     Focus-Editor $process 2
     Send-WriterKeys $process '^n'
     $ordinaryBlank = Wait-Document $process @('') -1 'Ordinary new blank document'
     if ($ordinaryBlank -ne 0) { throw 'Ordinary new document revision is not zero.' }
+    Assert-WriterLockState $ordinaryPath $false
     Focus-Editor $process 0
     # A newly mounted empty paragraph can appear before WebView focus settles.
     # Require the existing exact-state readiness gate; send Ctrl+O only once.
@@ -870,10 +888,12 @@ try {
     if ($ordinaryOpened -ne $middle -or (Get-FileHash -LiteralPath $ordinaryPath -Algorithm SHA256).Hash -ne $ordinaryHash) {
         throw 'Ordinary typing persistence integrity failed.'
     }
+    Assert-WriterLockState $ordinaryPath $true
     Write-Host 'PASS: default autosave, repeated words, middle edit and persisted TKO integrity.'
     $null = Request-WriterClose $process
     Wait-GracefulWriterExit $process
     $process = $null
+    Assert-WriterLockState $ordinaryPath $false
 
     # Separate ordinary-runtime root: discard must remove only this test
     # document's recovery, and Cancel must keep both text and recovery.
@@ -918,6 +938,7 @@ try {
     $process = $null
     if (-not (Test-Path -LiteralPath $closeSavePath -PathType Leaf) -or
         (Get-Item -LiteralPath $closeSavePath).Length -eq 0) { throw 'Save-close file missing.' }
+    Assert-WriterLockState $closeSavePath $false
     $closeHash = (Get-FileHash -LiteralPath $closeSavePath -Algorithm SHA256).Hash
     $process = Start-Writer 'webview-saved' -StateRoot $closeRoot -WithoutJournal
     $blankAfterSave = Wait-Document $process @('') -1 'Restart after save-close is blank'
@@ -938,7 +959,8 @@ try {
     $null = Request-WriterClose $process
     Wait-GracefulWriterExit $process
     $process = $null
-    Write-Host 'PASS: normal close Cancel, Discard, Save, restart and exact TKO integrity.'
+    Assert-WriterLockState $closeSavePath $false
+    Write-Host 'PASS: normal close Cancel, Discard, Save, restart, lock cleanup and exact TKO integrity.'
 
     $process = Start-Writer 'webview-first'
     $initial = Wait-Document $process @('') -1 'Blank Writer UIA editor'
@@ -1022,11 +1044,13 @@ try {
     if ($afterMenus -ne $final -or (Get-FileHash -LiteralPath $savedPath -Algorithm SHA256).Hash -ne $hash) {
         throw 'Menu navigation modified the document or saved package.'
     }
+    Assert-WriterLockState $savedPath $true
     # New process and empty profile. No dialog or module argument may mask
     # a missing native startup-file route. Preserve source package bytes.
     if (-not $process.CloseMainWindow()) { throw 'Saved Writer refused close request.' }
     Wait-GracefulWriterExit $process
     $process = $null
+    Assert-WriterLockState $savedPath $false
     $coldRoot = Join-Path $root 'cold-start-state'
     New-Item -ItemType Directory -Path $coldRoot | Out-Null
     $process = Start-Writer 'cold-start-profile' -StateRoot $coldRoot -WithoutJournal -StartupFile $savedPath
@@ -1038,7 +1062,22 @@ try {
     if (-not $process.CloseMainWindow()) { throw 'Cold-start Writer refused close request.' }
     Wait-GracefulWriterExit $process
     $process = $null
-    Write-Host 'PASS: native TKO path-only cold-start, Writer window, exact text/revision/path and unchanged SHA256.'
+    Assert-WriterLockState $savedPath $false
+    Write-Host 'PASS: native TKO path-only cold-start, Writer window, exact text/revision/path, clean lock and unchanged SHA256.'
+    # Real saved document, real native process termination: no Rust destructor
+    # or ordinary window close is available. The OS must remove the sidecar.
+    $process = Start-Writer 'cold-start-crash' -StateRoot $coldRoot -WithoutJournal -StartupFile $savedPath
+    $crashOpened = Wait-Document $process @($first, $second) ($final - 1) 'Crash fixture TKO opened'
+    Wait-SavedPath $process $savedPath
+    if ($crashOpened -ne $final) { throw 'Crash fixture revision mismatch.' }
+    Assert-WriterLockState $savedPath $true
+    Stop-Writer $process
+    $process = $null
+    Assert-WriterLockState $savedPath $false
+    if ((Get-FileHash -LiteralPath $savedPath -Algorithm SHA256).Hash -ne $hash) {
+        throw 'Termination changed the saved TKO.'
+    }
+    Write-Host 'PASS: hidden live lock and OS cleanup after forced termination.'
 } catch {
     Write-WriterDiagnostics $process
     throw

@@ -1,7 +1,7 @@
 // Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/tests/sheet_native_open_tests.rs
 // Amac: Sheet backend native open ve hata izolasyonu
 // Modul - Test Rust
-// Version: 0.1.0
+// Version: 0.13.3
 // Aciklama: Local TKO dosyasindan canonical belge yukleme
 // Bagimli Oldugu Katman: Service -> Tool
 
@@ -51,8 +51,8 @@ fn native_sheet_open_reads_file_and_preserves_existing_on_failure() {
             .open_document(corrupt.to_str().expect("path"))
             .is_err()
     );
-    let lease = FileLockTool::acquire(&corrupt).expect("failed open released lease");
-    FileLockTool::release(&lease).expect("release");
+    let mut lease = FileLockTool::acquire(&corrupt).expect("failed open released lease");
+    FileLockTool::release(&mut lease).expect("release");
     let wrong = directory.join("workbook.txt");
     fs::write(&wrong, b"invalid").expect("fixture");
     assert!(

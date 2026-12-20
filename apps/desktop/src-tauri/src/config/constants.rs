@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/config/constants.rs
 // # 📌 Amac: Desktop Rust shell error code ve state sabitlerini merkezi tutar
 // # 📌 Modul - FileType: Config - Rust
-// # Version: 0.8.12
+// # Version: 0.13.3
 // # Aciklama: Writer, Sheet, storage, recovery ve Service katmanlarinda magic string kullanilmasini engeller
 // Bagimli Oldugu Katman: Config
 
@@ -91,6 +91,16 @@ pub const ERROR_FILE_LOCKED: &str = "writer.file_locked";
 pub const ERROR_EXTERNAL_CHANGE_CONFLICT: &str = "writer.external_change_conflict";
 pub const FILE_LOCK_SUFFIX: &str = "turkuaz.lock";
 pub const MAX_FILE_LOCK_BYTES: u64 = 4096;
+#[cfg(windows)]
+pub const WINDOWS_FILE_ATTRIBUTE_HIDDEN: u32 = 0x0000_0002;
+#[cfg(windows)]
+pub const WINDOWS_FILE_FLAG_DELETE_ON_CLOSE: u32 = 0x0400_0000;
+#[cfg(windows)]
+pub const WINDOWS_FILE_SHARE_NONE: u32 = 0;
+#[cfg(windows)]
+pub const WINDOWS_ERROR_SHARING_VIOLATION: i32 = 32;
+#[cfg(windows)]
+pub const WINDOWS_ERROR_DELETE_PENDING: i32 = 303;
 
 pub const ERROR_RECOVERY_INVALID: &str = "writer.recovery_invalid";
 pub const ERROR_RECOVERY_NOT_FOUND: &str = "writer.recovery_not_found";

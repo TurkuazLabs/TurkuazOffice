@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/lib.rs
 // # 📌 Amac: Turkuaz Office Desktop Tauri runtime composition rootunu kurar
 // # 📌 Modul - FileType: Desktop - Rust
-// # Version: 0.11.0
+// # Version: 0.13.3
 // Writer recovery revision: P0.41 (shared module contract unchanged)
 // # Aciklama: Suite launch hedefi, Writer/Sheet state, chart dahil IPC controller ve Tauri Builder kaydini merkezi baslatir
 // Bagimli Oldugu Katman: Controller -> Service
@@ -131,6 +131,29 @@ pub fn run() {
             writer_undo,
             writer_redo,
         ])
-        .run(tauri::generate_context!())
-        .expect("desktop.tauri_runtime_failed");
+        .build(tauri::generate_context!())
+        .expect("desktop.tauri_runtime_failed")
+        .run(|handle, event| {
+            // Unlike ExitRequested, Exit cannot be cancelled by the user's
+            // unsaved changes prompt. Do not release leases on window close
+            // requests, module switching or failed save/discard decisions.
+            if matches!(event, tauri::RunEvent::Exit) {
+                let writer_cleanup = handle
+                    .state::<Mutex<WriterDesktopService>>()
+                    .lock()
+                    .map(|mut service| service.release_application_lock().is_ok())
+                    .unwrap_or(false);
+                let sheet_cleanup = handle
+                    .state::<Mutex<SheetDesktopService>>()
+                    .lock()
+                    .map(|mut service| service.release_application_locks().is_ok())
+                    .unwrap_or(false);
+                if !writer_cleanup {
+                    eprintln!("desktop.writer_lock_cleanup_failed");
+                }
+                if !sheet_cleanup {
+                    eprintln!("desktop.sheet_lock_cleanup_failed");
+                }
+            }
+        });
 }

@@ -1,7 +1,7 @@
 // Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/tests/sheet_native_save_tests.rs
 // Amac: Sheet native save, revision ve overwrite korumasini dogrular
 // Modul - Test Rust
-// Version: 0.2.0
+// Version: 0.13.3
 // Aciklama: Gercek temp dosyalarinda new/save, conflict ve lock regression
 // Bagimli Oldugu Katman: Service -> Tool
 
@@ -122,10 +122,10 @@ fn saved_baseline_rejects_conflicts_and_unapproved_path_changes() {
         Err(SheetStorageError::SaveAsRequired)
     );
     assert!(!other.exists());
-    assert_eq!(
+    assert!(matches!(
         FileLockTool::acquire(Path::new(&saved.path)),
         Err(FileLockError::Locked)
-    );
+    ));
 
     fs::write(&path, b"external edit").expect("edit");
     assert_eq!(
@@ -165,8 +165,8 @@ fn save_as_preserves_source_and_switches_normal_save_baseline() {
     assert_eq!(receipt.revision, changed.revision);
     assert_eq!(fs::read(&source).expect("source unchanged"), original);
     assert!(receipt.previous_lock_released);
-    let source_lease = FileLockTool::acquire(Path::new(&first.path)).expect("old lock released");
-    FileLockTool::release(&source_lease).expect("release old");
+    let mut source_lease = FileLockTool::acquire(Path::new(&first.path)).expect("old lock released");
+    FileLockTool::release(&mut source_lease).expect("release old");
     let mut reopened = SheetDesktopService::new();
     assert!(matches!(
         reopened.open_document(&receipt.path),
@@ -207,7 +207,7 @@ fn failed_save_as_preserves_active_path_and_existing_destination() {
         .expect("first save");
     let original = fs::read(&source).expect("source");
     fs::write(&target, b"existing").expect("occupied target");
-    let lease = FileLockTool::acquire(&locked).expect("target lock");
+    let mut lease = FileLockTool::acquire(&locked).expect("target lock");
     assert_eq!(
         desktop.save_document_as(&created.id, created.revision, &first.path),
         Err(SheetStorageError::SaveAsSamePath)
@@ -220,7 +220,7 @@ fn failed_save_as_preserves_active_path_and_existing_destination() {
         desktop.save_document_as(&created.id, created.revision, text(&locked)),
         Err(SheetStorageError::Lock(FileLockError::Locked))
     );
-    FileLockTool::release(&lease).expect("release");
+    FileLockTool::release(&mut lease).expect("release");
     assert!(
         desktop
             .save_document_as(&created.id, created.revision, text(&target))
@@ -307,10 +307,10 @@ fn close_requires_current_revision_and_explicit_discard_of_dirty_document() {
         desktop.close_document(&changed.id, changed.revision, false),
         Err(SheetStorageError::UnsavedChanges)
     );
-    assert_eq!(
+    assert!(matches!(
         FileLockTool::acquire(Path::new(&saved.path)),
         Err(FileLockError::Locked)
-    );
+    ));
     desktop
         .close_document(&changed.id, changed.revision, true)
         .expect("discard");
@@ -319,6 +319,7 @@ fn close_requires_current_revision_and_explicit_discard_of_dirty_document() {
     assert_eq!(reopened, created);
 }
 
+#[cfg(not(windows))]
 #[test]
 fn lost_lock_blocks_save_and_never_removes_replacement_owner() {
     let dir = TempDirectory::new();
@@ -335,7 +336,7 @@ fn lost_lock_blocks_save_and_never_removes_replacement_owner() {
         desktop.save_document(&document.id, document.revision, &saved.path),
         Err(SheetStorageError::Lock(FileLockError::Locked))
     );
-    let other = FileLockTool::acquire(Path::new(&saved.path)).expect("replacement owner");
+    let mut other = FileLockTool::acquire(Path::new(&saved.path)).expect("replacement owner");
     assert_eq!(
         desktop.save_document(&document.id, document.revision, &saved.path),
         Err(SheetStorageError::Lock(FileLockError::Locked))
@@ -343,7 +344,7 @@ fn lost_lock_blocks_save_and_never_removes_replacement_owner() {
     drop(desktop);
     FileLockTool::verify_owner(&other).expect("foreign lock preserved");
     assert_eq!(fs::read(&path).expect("unchanged"), bytes);
-    FileLockTool::release(&other).expect("release");
+    FileLockTool::release(&mut other).expect("release");
 }
 
 #[test]
@@ -356,6 +357,131 @@ fn service_drop_releases_its_open_file_lease() {
         .save_document(&created.id, created.revision, text(&path))
         .expect("save");
     drop(desktop);
-    let lease = FileLockTool::acquire(Path::new(&saved.path)).expect("released");
-    FileLockTool::release(&lease).expect("release");
+    let mut lease = FileLockTool::acquire(Path::new(&saved.path)).expect("released");
+    FileLockTool::release(&mut lease).expect("release");
+}
+
+#[test]
+fn application_exit_releases_all_sheet_locks_and_preserves_documents() {
+    let dir = TempDirectory::new();
+    let mut desktop = SheetDesktopService::new();
+    let mut paths = Vec::new();
+    for name in ["first.tko", "second.tko"] {
+        let document = desktop.create_document();
+        let path = dir.0.join(name);
+        desktop
+            .save_document(&document.id, document.revision, text(&path))
+            .expect("save");
+        paths.push((path.clone(), fs::read(&path).expect("saved bytes")));
+    }
+    desktop.release_application_locks().expect("exit cleanup");
+    desktop.release_application_locks().expect("idempotent cleanup");
+    for (path, bytes) in paths {
+        assert_eq!(fs::read(&path).expect("document preserved"), bytes);
+        assert!(!FileLockTool::lock_path(&path).expect("lock path").exists());
+        let mut lease = FileLockTool::acquire(&path).expect("can reopen");
+        FileLockTool::release(&mut lease).expect("release");
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_live_sidecar_is_hidden_exclusive_and_deleted_on_release() {
+    use std::os::windows::fs::MetadataExt;
+    use turkuaz_office_desktop_lib::config::constants::WINDOWS_FILE_ATTRIBUTE_HIDDEN;
+
+    let dir = TempDirectory::new();
+    let path = dir.0.join("windows-lease.tko");
+    let mut lease = FileLockTool::acquire(&path).expect("lease");
+    let sidecar = FileLockTool::lock_path(&path).expect("lock path");
+    assert_ne!(
+        fs::metadata(&sidecar).expect("metadata").file_attributes()
+            & WINDOWS_FILE_ATTRIBUTE_HIDDEN,
+        0
+    );
+    assert!(fs::remove_file(&sidecar).is_err());
+    assert!(matches!(
+        FileLockTool::acquire(&path),
+        Err(FileLockError::Locked)
+    ));
+    FileLockTool::verify_owner(&lease).expect("active handle");
+    FileLockTool::release(&mut lease).expect("release");
+    assert!(!sidecar.exists());
+    assert!(FileLockTool::verify_owner(&lease).is_err());
+    let mut next = FileLockTool::acquire(&path).expect("new owner");
+    FileLockTool::release(&mut next).expect("release new owner");
+}
+
+#[test]
+fn unknown_legacy_lock_is_never_removed_or_reclaimed() {
+    let dir = TempDirectory::new();
+    let path = dir.0.join("legacy.tko");
+    let sidecar = FileLockTool::lock_path(&path).expect("lock path");
+    let legacy = b"unverified legacy owner";
+    fs::write(&sidecar, legacy).expect("legacy fixture");
+    assert!(matches!(
+        FileLockTool::acquire(&path),
+        Err(FileLockError::Locked)
+    ));
+    assert_eq!(fs::read(&sidecar).expect("untouched"), legacy);
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_lock_child() {
+    // Only the parent test sets this private test-process variable.
+    let Some(path) = std::env::var_os("TURKUAZ_TEST_LOCK_CHILD_PATH") else {
+        return;
+    };
+    let path = PathBuf::from(path);
+    let _lease = FileLockTool::acquire(&path).expect("child lease");
+    fs::write(path.with_extension("ready"), b"ready").expect("ready");
+    loop {
+        std::thread::park();
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_process_termination_leaves_no_new_lock_file() {
+    use std::process::{Child, Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    struct ChildGuard(Child);
+    impl Drop for ChildGuard {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    let dir = TempDirectory::new();
+    let path = dir.0.join("crash.tko");
+    let sidecar = FileLockTool::lock_path(&path).expect("lock path");
+    fs::write(&path, b"document unchanged").expect("document fixture");
+    let mut child = ChildGuard(
+        Command::new(std::env::current_exe().expect("test binary"))
+            .args(["--exact", "windows_lock_child", "--nocapture"])
+            .env("TURKUAZ_TEST_LOCK_CHILD_PATH", &path)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("child"),
+    );
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !path.with_extension("ready").exists() {
+        assert!(Instant::now() < deadline, "child did not acquire lease");
+        assert!(child.0.try_wait().expect("child state").is_none());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(matches!(
+        FileLockTool::acquire(&path),
+        Err(FileLockError::Locked)
+    ));
+    child.0.kill().expect("terminate without cleanup");
+    child.0.wait().expect("wait for termination");
+    assert!(!sidecar.exists(), "OS must remove the live lock after termination");
+    assert_eq!(fs::read(&path).expect("document"), b"document unchanged");
+    let mut lease = FileLockTool::acquire(&path).expect("reacquire after crash");
+    FileLockTool::release(&mut lease).expect("release");
 }

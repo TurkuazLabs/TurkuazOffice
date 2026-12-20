@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/services/sheet_desktop_service.rs
 // # 📌 Amac: Desktop Sheet requestlerini canonical Sheet Controller akisina cevirir
 // # 📌 Modul - FileType: Service - Rust
-// Version: 0.11.0
+// Version: 0.13.3
 // Aciklama: Create/get/cell/formula/format/table/conditional-format/chart/range-summary/query/evaluated-cell/clear islemlerini domain Controller uzerinden koordine eder
 // Bagimli Oldugu Katman: Service -> Controller -> Service -> Repo -> Tool
 
@@ -155,6 +155,18 @@ impl SheetDesktopService {
         }
         receipt.recovery_cleared = self.recovery.clear_document(document_id);
         Ok(receipt)
+    }
+
+    /// Native exit cleanup must attempt every owned lease, not stop at the
+    /// first failed release, and must leave recovery snapshots untouched.
+    pub fn release_application_locks(&mut self) -> Result<(), SheetStorageError> {
+        let mut failure = None;
+        for session in self.saved_files.values_mut() {
+            if let Err(error) = session.release() {
+                let _ = failure.get_or_insert(error);
+            }
+        }
+        failure.map_or(Ok(()), Err)
     }
 
     pub fn close_document(

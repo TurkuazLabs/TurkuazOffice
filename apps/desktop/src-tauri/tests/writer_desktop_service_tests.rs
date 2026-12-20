@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/tests/writer_desktop_service_tests.rs
 // # 📌 Amac: Desktop Writer Service input-to-domain command koprusunu regression testleriyle dogrular
 // # 📌 Modul - FileType: Test - Rust
-// # Version: 0.2.13
+// # Version: 0.13.3
 // # Aciklama: Editor commandlari ile local TKO save/open ve error contractlarini Tauri runtime olmadan test eder
 // Bagimli Oldugu Katman: Service
 
@@ -2032,4 +2032,31 @@ fn writer_replace_all_rejects_stale_overlapping_and_failed_mid_batch_atomically(
         .redo(&before.id)
         .expect("original seed is the only redo");
     assert_eq!(redone.plain_text, "alpha beta alpha");
+}
+
+#[test]
+fn application_exit_releases_writer_lock_before_service_drop() {
+    use std::path::Path;
+    use turkuaz_office_desktop_lib::tools::file_lock_tool::FileLockTool;
+
+    let save_stem = temp_file_stem("writer-exit-lock");
+    let mut service = WriterDesktopService::new();
+    let document = service.create_document();
+    let (_, saved_path) = service
+        .save_document(&document.id, save_stem.to_string_lossy().as_ref())
+        .expect("save");
+    let path = Path::new(&saved_path);
+    let bytes = std::fs::read(path).expect("saved bytes");
+    service.release_application_lock().expect("release");
+    service.release_application_lock().expect("idempotent release");
+    let status = service.file_session_status(&document.id).expect("status");
+    assert!(status.read_only);
+    assert!(!status.lock_owned);
+    let mut other = FileLockTool::acquire(path).expect("another editor can open");
+    // A later destructor from the closed editor must not release a new owner.
+    drop(service);
+    FileLockTool::verify_owner(&other).expect("new owner protected");
+    assert_eq!(std::fs::read(path).expect("document"), bytes);
+    FileLockTool::release(&mut other).expect("release");
+    std::fs::remove_file(path).expect("cleanup");
 }

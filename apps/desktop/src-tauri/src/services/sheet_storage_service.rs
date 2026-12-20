@@ -1,7 +1,7 @@
 // Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/services/sheet_storage_service.rs
 // Amac: Sheet native TKO local open/save akisinin IO sinirini saglar
 // Modul - Service Rust
-// Version: 0.4.0
+// Version: 0.13.3
 // Aciklama: Bounded read, revision save baseline, lock ve safe publication
 // Bagimli Oldugu Katman: Service -> Tool
 
@@ -69,7 +69,7 @@ impl SheetSavedFile {
     }
 
     pub fn release(&mut self) -> Result<(), SheetStorageError> {
-        if let Some(lease) = &self.lease {
+        if let Some(lease) = self.lease.as_mut() {
             FileLockTool::release(lease).map_err(SheetStorageError::Lock)?;
             self.lease = None;
         }
