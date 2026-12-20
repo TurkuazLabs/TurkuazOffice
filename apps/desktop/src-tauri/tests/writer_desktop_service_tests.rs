@@ -2048,7 +2048,9 @@ fn application_exit_releases_writer_lock_before_service_drop() {
     let path = Path::new(&saved_path);
     let bytes = std::fs::read(path).expect("saved bytes");
     service.release_application_lock().expect("release");
-    service.release_application_lock().expect("idempotent release");
+    service
+        .release_application_lock()
+        .expect("idempotent release");
     let status = service.file_session_status(&document.id).expect("status");
     assert!(status.read_only);
     assert!(!status.lock_owned);

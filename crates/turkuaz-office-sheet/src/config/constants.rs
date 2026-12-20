@@ -53,3 +53,10 @@ pub const MAX_SHEET_HISTORY_ENTRIES: usize = 100;
 
 // Exact integer range shared by native YAML and JavaScript document revisions.
 pub const MAX_SHEET_REVISION: u64 = 9_007_199_254_740_991;
+
+// In-memory collaboration authority limits. Lease deadlines use server ticks,
+// never workstation wall clocks or timestamps supplied by remote clients.
+pub const SHEET_CELL_LEASE_TTL_MS: u64 = 30_000;
+pub const MAX_SHEET_COLLAB_SESSIONS: usize = 256;
+pub const MAX_SHEET_COLLAB_BATCH_CELLS: usize = 256;
+pub const MAX_SHEET_COLLAB_LOCKED_CELLS: usize = 1_024;

@@ -285,6 +285,55 @@ where
         )
     }
 
+    // @dev-id TO-COLLAB-003
+    // @purpose Commit a leased cell batch through canonical validation/history.
+    // @reason A rejected paste must not leave a partial edit or undo entry.
+    // @contract Every cell baseline is checked before any repository mutation.
+    pub(super) fn apply_cell_batch(
+        &mut self,
+        document_id: &DocumentId,
+        worksheet_id: &WorksheetId,
+        expected: &BTreeMap<CellAddress, Option<CellValue>>,
+        changes: BTreeMap<CellAddress, Option<CellValue>>,
+    ) -> Result<SheetDocument, SheetError> {
+        if !expected.keys().eq(changes.keys()) {
+            return Err(SheetError::RevisionConflict);
+        }
+        let mut document = self
+            .repository
+            .find(document_id)
+            .ok_or(SheetError::DocumentNotFound)?;
+        let worksheet = document
+            .worksheets
+            .iter_mut()
+            .find(|worksheet| &worksheet.id == worksheet_id)
+            .ok_or(SheetError::WorksheetNotFound)?;
+        for (address, value) in &changes {
+            Self::validate_address(*address)?;
+            if let Some(value) = value {
+                Self::validate_value(value)?;
+            }
+            if worksheet.cells.get(address) != expected[address].as_ref() {
+                return Err(SheetError::RevisionConflict);
+            }
+        }
+        let mut inverse = BTreeMap::new();
+        for (address, value) in changes {
+            if worksheet.cells.get(&address) == value.as_ref() {
+                continue;
+            }
+            let previous = match value {
+                Some(value) => worksheet.cells.insert(address, value),
+                None => worksheet.cells.remove(&address),
+            };
+            inverse.insert(address, previous);
+        }
+        if inverse.is_empty() {
+            return Ok(document);
+        }
+        self.commit_edit(document, SheetEdit::Cells(worksheet_id.clone(), inverse))
+    }
+
     pub fn clear_cell_by_a1(
         &mut self,
         document_id: &DocumentId,

@@ -30,6 +30,8 @@ Bagimli Oldugu Katman: Documentation
 
 ## Unreleased - Sheet Productivity Extensions
 
+- P0.13.4a domain adayi: Sheet hucre lease otoritesi, atomik batch,
+  timeout ve stale holder reddi. Ag/UI entegrasyonu ve CI kabul kaniti bekliyor.
 - v0.11.0 Basic Charts Desktop UI eklendi.
 - Canonical chart create/remove/chart_data hatti Tauri IPC uzerinden Desktop'a acildi.
 - Tam iki kolonluk selection'dan Bar/Line/Pie chart olusturma ve sag panel SVG preview eklendi.

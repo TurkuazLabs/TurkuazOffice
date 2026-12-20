@@ -165,7 +165,8 @@ fn save_as_preserves_source_and_switches_normal_save_baseline() {
     assert_eq!(receipt.revision, changed.revision);
     assert_eq!(fs::read(&source).expect("source unchanged"), original);
     assert!(receipt.previous_lock_released);
-    let mut source_lease = FileLockTool::acquire(Path::new(&first.path)).expect("old lock released");
+    let mut source_lease =
+        FileLockTool::acquire(Path::new(&first.path)).expect("old lock released");
     FileLockTool::release(&mut source_lease).expect("release old");
     let mut reopened = SheetDesktopService::new();
     assert!(matches!(
@@ -375,7 +376,9 @@ fn application_exit_releases_all_sheet_locks_and_preserves_documents() {
         paths.push((path.clone(), fs::read(&path).expect("saved bytes")));
     }
     desktop.release_application_locks().expect("exit cleanup");
-    desktop.release_application_locks().expect("idempotent cleanup");
+    desktop
+        .release_application_locks()
+        .expect("idempotent cleanup");
     for (path, bytes) in paths {
         assert_eq!(fs::read(&path).expect("document preserved"), bytes);
         assert!(!FileLockTool::lock_path(&path).expect("lock path").exists());
@@ -395,8 +398,7 @@ fn windows_live_sidecar_is_hidden_exclusive_and_deleted_on_release() {
     let mut lease = FileLockTool::acquire(&path).expect("lease");
     let sidecar = FileLockTool::lock_path(&path).expect("lock path");
     assert_ne!(
-        fs::metadata(&sidecar).expect("metadata").file_attributes()
-            & WINDOWS_FILE_ATTRIBUTE_HIDDEN,
+        fs::metadata(&sidecar).expect("metadata").file_attributes() & WINDOWS_FILE_ATTRIBUTE_HIDDEN,
         0
     );
     assert!(fs::remove_file(&sidecar).is_err());
@@ -480,7 +482,10 @@ fn windows_process_termination_leaves_no_new_lock_file() {
     ));
     child.0.kill().expect("terminate without cleanup");
     child.0.wait().expect("wait for termination");
-    assert!(!sidecar.exists(), "OS must remove the live lock after termination");
+    assert!(
+        !sidecar.exists(),
+        "OS must remove the live lock after termination"
+    );
     assert_eq!(fs::read(&path).expect("document"), b"document unchanged");
     let mut lease = FileLockTool::acquire(&path).expect("reacquire after crash");
     FileLockTool::release(&mut lease).expect("release");

@@ -17,6 +17,7 @@ use crate::services::sheet_types::{
 #[derive(Clone)]
 pub(super) enum SheetEdit {
     Cell(WorksheetId, CellAddress, Option<CellValue>),
+    Cells(WorksheetId, BTreeMap<CellAddress, Option<CellValue>>),
     Format(WorksheetId, CellAddress, Option<CellFormat>, bool),
     Table(TableId, Option<SheetTable>),
     Rule(ConditionalFormatRuleId, Option<SheetConditionalFormatRule>),
@@ -41,6 +42,21 @@ impl SheetEdit {
                     .ok_or(SheetError::WorksheetNotFound)?;
                 let previous = exchange(&mut worksheet.cells, &address, value);
                 Self::Cell(id, address, previous)
+            }
+            Self::Cells(id, values) => {
+                let worksheet = document
+                    .worksheets
+                    .iter_mut()
+                    .find(|sheet| sheet.id == id)
+                    .ok_or(SheetError::WorksheetNotFound)?;
+                let previous = values
+                    .into_iter()
+                    .map(|(address, value)| {
+                        let previous = exchange(&mut worksheet.cells, &address, value);
+                        (address, previous)
+                    })
+                    .collect();
+                Self::Cells(id, previous)
             }
             Self::Format(id, address, value, group_present) => {
                 let previous_group = document.cell_formats.contains_key(&id);

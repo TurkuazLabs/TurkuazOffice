@@ -108,7 +108,9 @@ impl FileLockTool {
                 && (path.try_exists().unwrap_or(false)
                     || path.parent().is_some_and(|parent| {
                         parent.read_dir().is_ok_and(|entries| {
-                            entries.filter_map(Result::ok).any(|entry| entry.path() == path)
+                            entries
+                                .filter_map(Result::ok)
+                                .any(|entry| entry.path() == path)
                         })
                     })))
         }
