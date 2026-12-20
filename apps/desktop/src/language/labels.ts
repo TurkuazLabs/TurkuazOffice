@@ -42,6 +42,8 @@ export type DesktopLabelKey =
   | "sheetModule"
   | "sheetToolbarLabel"
   | "sheetGridLabel"
+  | "quickActions"
+  | "sheetPrintUnavailable"
   | "sheetNewDocument"
   | "sheetWorksheets"
   | "sheetFind"

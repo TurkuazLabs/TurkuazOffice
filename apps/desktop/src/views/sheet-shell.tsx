@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/views/sheet-shell.tsx
 // # 📌 Amac: Turkuaz Office Desktop Sheet grid, format, formula ve filter/sort yuzeyini render eder
 // # 📌 Modul - FileType: View - TSX
-// Version: 0.12.0
+// Version: 0.13.0
 // Sheet remount revision: 0.12.1 (shared UI milestone unchanged)
 // Aciklama: Hybrid menu, table/filter, conditional formatting, Functions/Charts sidebar, formula bari, grid, properties dock ve status View'larini birlestirir
 // Bagimli Oldugu Katman: View -> Controller -> Repo -> Tool -> Language
@@ -48,6 +48,7 @@ import { SheetMenubar } from "./sheet-menubar";
 import { SheetRecoveryPanel } from "./sheet-recovery-panel";
 import { SheetPropertiesSidebar } from "./sheet-properties-sidebar";
 import { SuiteTitlebar } from "./suite-titlebar";
+import { SuiteQuickActions, type SuiteQuickAction } from "./suite-quick-actions";
 import type {
   SheetCellValueView,
   SheetConditionalFormatModeView,
@@ -529,10 +530,28 @@ export function SheetShell(props: SheetShellProps) {
     setSortDirection("none");
   };
 
-  const createDocument = async (): Promise<void> => {
-    if (historyEditingActive()) {
-      return;
+  const fileBusy = () => props.repository.status() === "loading" ||
+    props.repository.recoveryBusy() || recoveryOpen() || historyEditingActive();
+
+  // A focused, unchanged cell is selection, not an unsaved edit. Do not
+  // let its blur handler overwrite canonical state when opening/saving.
+  const prepareFileAction = (): boolean => {
+    if (fileBusy()) return false;
+    const reference = editingReference();
+    const focused = document.activeElement;
+    if (reference !== null && focused instanceof HTMLInputElement &&
+        focused.matches(SHEET_GRID_EDITOR_SELECTOR)) {
+      suppressBlurCommitReference = reference;
+      focused.blur();
     }
+    cancelActiveEdit();
+    // If no blur event was dispatched, do not suppress a future real edit.
+    if (suppressBlurCommitReference === reference) suppressBlurCommitReference = null;
+    return true;
+  };
+
+  const createDocument = async (): Promise<void> => {
+    if (!prepareFileAction()) return;
     if (await props.controller.createDocument()) {
       setFindOpen(false);
       resetQueryControls();
@@ -540,9 +559,7 @@ export function SheetShell(props: SheetShellProps) {
   };
 
   const openRecovery = async (): Promise<void> => {
-    if (editingReference() !== null || formulaEditing() || props.repository.recoveryBusy()) {
-      return;
-    }
+    if (!prepareFileAction()) return;
     setRecoveryOpen(true);
     setFindOpen(false);
     await props.controller.scanRecovery();
@@ -556,9 +573,7 @@ export function SheetShell(props: SheetShellProps) {
   };
 
   const openDocument = async (): Promise<void> => {
-    if (editingReference() !== null || formulaEditing()) {
-      return;
-    }
+    if (!prepareFileAction()) return;
     if (await props.controller.openDocument()) {
       setRecoveryOpen(false);
       setFindOpen(false);
@@ -567,9 +582,7 @@ export function SheetShell(props: SheetShellProps) {
   };
 
   const saveDocument = (saveAs = false): void => {
-    if (editingReference() === null && !formulaEditing()) {
-      void props.controller.saveDocument(saveAs);
-    }
+    if (prepareFileAction()) void props.controller.saveDocument(saveAs);
   };
 
   const clearQuery = (): void => {
@@ -714,8 +727,30 @@ export function SheetShell(props: SheetShellProps) {
     return props.language.text("sheetReady");
   };
 
+  const documentActionDisabled = () => fileBusy() || props.repository.document() === null;
+  const quickActions: readonly (readonly SuiteQuickAction[])[] = [
+    [
+      { icon: "new", label: "sheetNewDocument", shortcut: SHEET_ARIA_SHORTCUTS.newDocument, shortcutHint: SHEET_SHORTCUT_HINTS.newDocument, disabled: fileBusy, onAction: () => void createDocument() },
+      { icon: "open", label: "open", disabled: fileBusy, onAction: () => void openDocument() },
+      { icon: "save", label: "save", disabled: documentActionDisabled, onAction: () => saveDocument() },
+      { icon: "saveAs", label: "saveAs", disabled: documentActionDisabled, onAction: () => saveDocument(true) },
+    ],
+    [
+      { icon: "preview", label: "printPreviewTitle", unavailableReason: "sheetPrintUnavailable" },
+      { icon: "print", label: "print", unavailableReason: "sheetPrintUnavailable" },
+      { icon: "pdf", label: "exportPdf", unavailableReason: "sheetPrintUnavailable" },
+    ],
+    [
+      { icon: "undo", label: "undo", shortcut: SHEET_ARIA_SHORTCUTS.undo, shortcutHint: SHEET_SHORTCUT_HINTS.undo, disabled: () => !canStepHistory(false), onAction: () => void stepHistory(false) },
+      { icon: "redo", label: "redo", shortcut: SHEET_ARIA_SHORTCUTS.redo, shortcutHint: SHEET_SHORTCUT_HINTS.redo, disabled: () => !canStepHistory(true), onAction: () => void stepHistory(true) },
+    ],
+    [
+      { icon: "find", label: "sheetFind", shortcut: SHEET_ARIA_SHORTCUTS.find, shortcutHint: SHEET_SHORTCUT_HINTS.find, disabled: () => recoveryOpen() || props.repository.document() === null, onAction: openFind },
+    ],
+  ];
+
   return (
-    <div class="office-shell office-shell--sheet">
+    <div class="office-shell office-shell--sheet office-shell--quick-actions">
       <SuiteTitlebar
         moduleIcon="sheet"
         moduleName={props.language.text("sheetModule")}
@@ -728,6 +763,9 @@ export function SheetShell(props: SheetShellProps) {
         }}
       />
 
+      <div class="suite-work-area">
+        <SuiteQuickActions language={props.language} groups={quickActions} />
+        <div class="suite-work-content">
       <div class="sheet-command-area">
         <Show when={!recoveryOpen()}>
         <SheetMenubar
@@ -749,7 +787,7 @@ export function SheetShell(props: SheetShellProps) {
           onSaveDocument={() => saveDocument()}
           onSaveAs={() => saveDocument(true)}
           onRecovery={() => void openRecovery()}
-          fileBusy={props.repository.status() === "loading" || props.repository.recoveryBusy() || recoveryOpen() || editingReference() !== null || formulaEditing()}
+          fileBusy={fileBusy()}
           hasDocument={props.repository.document() !== null}
           onFind={openFind}
           canUndo={canStepHistory(false)}
@@ -780,13 +818,6 @@ export function SheetShell(props: SheetShellProps) {
           />
         </Show>
         <div class="sheet-toolbar" aria-label={props.language.text("sheetToolbarLabel")}>
-          <button
-            type="button"
-            class="toolbar-button toolbar-button--primary"
-            onClick={() => void createDocument()}
-          >
-            {props.language.text("sheetNewDocument")}
-          </button>
           <span>{activeWorksheet()?.name ?? "-"}</span>
           <span class="sheet-toolbar__separator" />
           <button
@@ -1326,6 +1357,9 @@ export function SheetShell(props: SheetShellProps) {
             onClose={() => setChartsOpen(false)}
           />
         </Show>
+      </div>
+
+        </div>
       </div>
 
       <div class="sheet-bottom-bar">

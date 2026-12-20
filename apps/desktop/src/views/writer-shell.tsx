@@ -1,7 +1,7 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/views/writer-shell.tsx
 // # 📌 Amac: Turkuaz Office Desktop Writer ana pencere kompozisyonunu render eder
 // # 📌 Modul - FileType: View - TSX
-// # Version: 0.12.0
+// # Version: 0.13.0
 // Writer recovery revision: P0.45 (shared module contract unchanged)
 // # Aciklama: Modul secici, ribbon, rich-text page, loading/error ve statusbar View'larini birlestirir
 // Bagimli Oldugu Katman: View -> Controller -> Repo -> Language
@@ -9,7 +9,7 @@
 import { createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 
 import { WRITER_PARAGRAPH_MARKER_VALUE, WRITER_PARAGRAPH_SELECTOR } from "../config/dom-contract";
-import { KEYBOARD_KEYS, KEYBOARD_MODIFIER_STATES, WRITER_SHORTCUT_ACTIONS } from "../config/keyboard";
+import { KEYBOARD_KEYS, KEYBOARD_MODIFIER_STATES, WRITER_SHORTCUT_ACTIONS, WRITER_ARIA_SHORTCUTS, WRITER_SHORTCUT_HINTS } from "../config/keyboard";
 import { WRITER_AUTOSAVE_INTERVAL_MS, WRITER_EXTERNAL_CHANGE_POLL_MS } from "../config/runtime-config";
 import type { WriterController } from "../controllers/writer.controller";
 import type { LanguageService } from "../language/language-service";
@@ -21,6 +21,7 @@ import { WriterDocxCompatibilityBanner } from "./writer-docx-compatibility-banne
 import { WriterFileProtectionBanner } from "./writer-file-protection-banner";
 import { WriterFindBar } from "./writer-find-bar";
 import { SuiteTitlebar } from "./suite-titlebar";
+import { SuiteQuickActions, type SuiteQuickAction } from "./suite-quick-actions";
 import { WriterStatusbar } from "./writer-statusbar";
 import { WriterRecoveryPanel } from "./writer-recovery-panel";
 import { WriterRibbon } from "./writer-ribbon";
@@ -361,8 +362,32 @@ export function WriterShell(props: WriterShellProps) {
     return props.language.text("writerReady");
   };
 
+  const quickFileBusy = () => props.repository.status() === "loading" ||
+    props.repository.recoveryBlocking() || props.repository.printPreviewLayout() !== null;
+  const quickDocumentBusy = () => quickFileBusy() || props.repository.document() === null;
+  const quickActions: readonly (readonly SuiteQuickAction[])[] = [
+    [
+      { icon: "new", label: "newDocument", shortcut: WRITER_ARIA_SHORTCUTS.newDocument, shortcutHint: WRITER_SHORTCUT_HINTS.newDocument, disabled: quickFileBusy, onAction: () => void props.controller.createDocument() },
+      { icon: "open", label: "open", shortcut: WRITER_ARIA_SHORTCUTS.open, shortcutHint: WRITER_SHORTCUT_HINTS.open, disabled: quickFileBusy, onAction: () => void props.controller.openDocument() },
+      { icon: "save", label: "save", shortcut: WRITER_ARIA_SHORTCUTS.save, shortcutHint: WRITER_SHORTCUT_HINTS.save, disabled: quickDocumentBusy, onAction: () => void props.controller.saveDocument() },
+      { icon: "saveAs", label: "saveAs", shortcut: WRITER_ARIA_SHORTCUTS.saveAs, shortcutHint: WRITER_SHORTCUT_HINTS.saveAs, disabled: quickDocumentBusy, onAction: () => void props.controller.saveDocumentAs() },
+    ],
+    [
+      { icon: "preview", label: "printPreviewTitle", shortcut: WRITER_ARIA_SHORTCUTS.printPreview, shortcutHint: WRITER_SHORTCUT_HINTS.printPreview, disabled: quickDocumentBusy, onAction: () => void props.controller.openPrintPreview() },
+      { icon: "print", label: "print", shortcut: WRITER_ARIA_SHORTCUTS.print, shortcutHint: WRITER_SHORTCUT_HINTS.print, disabled: quickDocumentBusy, onAction: () => void props.controller.printDocument() },
+      { icon: "pdf", label: "exportPdf", disabled: quickDocumentBusy, onAction: () => void props.controller.exportPdf() },
+    ],
+    [
+      { icon: "undo", label: "undo", shortcut: WRITER_ARIA_SHORTCUTS.undo, shortcutHint: WRITER_SHORTCUT_HINTS.undo, disabled: quickDocumentBusy, onAction: () => void props.controller.undo() },
+      { icon: "redo", label: "redo", shortcut: WRITER_ARIA_SHORTCUTS.redo, shortcutHint: WRITER_SHORTCUT_HINTS.redo, disabled: quickDocumentBusy, onAction: () => void props.controller.redo() },
+    ],
+    [
+      { icon: "find", label: "writerFind", shortcut: WRITER_ARIA_SHORTCUTS.find, shortcutHint: WRITER_SHORTCUT_HINTS.find, disabled: quickDocumentBusy, onAction: () => void openFind() },
+    ],
+  ];
+
   return (
-    <div class="office-shell office-shell--writer">
+    <div class="office-shell office-shell--writer office-shell--quick-actions">
       <SuiteTitlebar
         moduleIcon="writer"
         moduleName={props.language.text("writerModule")}
@@ -370,6 +395,9 @@ export function WriterShell(props: WriterShellProps) {
         language={props.language}
         onHome={props.onHome}
       />
+      <div class="suite-work-area">
+        <SuiteQuickActions language={props.language} groups={quickActions} />
+        <div class="suite-work-content">
       <div class="office-command-area">
         <Show when={!props.repository.recoveryBlocking()}>
           <WriterRibbon controller={props.controller} language={props.language} onFind={() => void openFind()} />
@@ -391,13 +419,13 @@ export function WriterShell(props: WriterShellProps) {
             inputRef={(element) => { findInput = element; }}
           />
         </Show>
+        <Show when={unappliedRangeText() !== ""}>
+          <div role="alert">
+            <span>{props.language.text("writerError")}</span>
+            <textarea readOnly aria-label={props.language.text("writerError")} value={unappliedRangeText()} />
+          </div>
+        </Show>
       </div>
-      <Show when={unappliedRangeText() !== ""}>
-        <div role="alert">
-          <span>{props.language.text("writerError")}</span>
-          <textarea readOnly aria-label={props.language.text("writerError")} value={unappliedRangeText()} />
-        </div>
-      </Show>
       <Switch>
         <Match when={props.repository.recoveryBlocking()}>
           <WriterRecoveryPanel
@@ -562,6 +590,8 @@ export function WriterShell(props: WriterShellProps) {
           </main>
         </Match>
       </Switch>
+        </div>
+      </div>
       <WriterStatusbar
         controller={props.controller}
         document={props.repository.document()}

@@ -1,12 +1,13 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/views/sheet-menubar.tsx
 // # 📌 Amac: Modern spreadsheet uygulamalarindaki menu/ribbon akisina uygun Sheet menu satirini sunar
 // # 📌 Modul - FileType: View - TSX
-// Version: 0.12.0
+// Version: 0.13.0
 // Aciklama: Dosya, Giris, Ekle, Bicim, Veri, Formuller, Gorunum ve Yardim siralamasinda gercek Sheet komutlarini gruplar
 // Bagimli Oldugu Katman: View -> Language
 
 import { SHEET_ARIA_SHORTCUTS, SHEET_SHORTCUT_HINTS } from "../config/keyboard";
 import type { LanguageService } from "../language/language-service";
+import { createExclusiveMenubar } from "./exclusive-menubar";
 
 interface SheetMenubarProps {
   readonly language: LanguageService;
@@ -46,8 +47,10 @@ interface SheetMenubarProps {
 }
 
 export function SheetMenubar(props: SheetMenubarProps) {
+  let menuBar!: HTMLElement;
+  const { onMenuClick } = createExclusiveMenubar(() => menuBar, "sheet-menu");
   return (
-    <nav class="sheet-menubar" aria-label={props.language.text("sheetToolbarLabel")}>
+    <nav ref={menuBar} class="sheet-menubar" aria-label={props.language.text("sheetToolbarLabel")} onClick={onMenuClick}>
       <details class="sheet-menu">
         <summary>{props.language.text("menuFile")}</summary>
         <div class="sheet-menu__popup">

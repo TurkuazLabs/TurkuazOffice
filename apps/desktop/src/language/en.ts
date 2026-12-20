@@ -49,6 +49,8 @@ export const EN_LABELS: Readonly<Record<DesktopLabelKey, string>> = {
   sheetFindPrevious: "Previous",
   sheetFindClose: "Close",
   sheetFindNoMatches: "No matches",
+  quickActions: "Quick actions",
+  sheetPrintUnavailable: "Sheet printing and PDF export are not supported yet",
   sheetNewDocument: "New Sheet",
   sheetWorksheets: "Worksheets",
   sheetReady: "Sheet ready",

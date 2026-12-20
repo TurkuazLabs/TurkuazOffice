@@ -1,9 +1,11 @@
-# 📄 Dosya Yolu: E:/Projects/TurkuazOffice/docs/08-implementation/desktop-ui-refresh-v0.12.0.md
-# 📌 Amac: Turkuaz Office Desktop Start Center, Writer ve Sheet gorsel yenileme uygulamasini belgeler
-# 📌 Modul - FileType: Documentation - Markdown
-# Version: 0.12.0
-# Aciklama: Onaylanan UI konseptini mevcut Controller/Service/Repo kontratlarini bozmadan Desktop View katmanina uygular
-Bagimli Oldugu Katman: View -> Controller -> Repo -> Tool -> Language
+<!--
+Dosya Yolu: REPO_ROOT/docs/08-implementation/desktop-ui-refresh-v0.12.0.md
+Amac: Desktop UI yenileme ve ortak hizli aksiyon kontrati
+Modul - FileType: Documentation - Markdown
+Version: 0.13.0
+Aciklama: Mevcut suite akisinda onaylanan sol hizli islem paneli, menu davranisi ve kabul sinirlari
+Bagimli Oldugu Katman: View -> Controller -> Language -> Config
+-->
 
 # Desktop UI Refresh v0.12.0
 
@@ -66,3 +68,15 @@ Bu dilimde:
 ## Sonraki dilim
 
 v0.12.0 sonrasinda Start Center Son Belgeler alaninin gercek recent-file read-modeli ile beslenmesi, Start Center sablon kartlarinin dogrudan template command'ina baglanmasi ve Sheet native Open/Save yetenegi ayri urun dilimleri olarak ele alinmalidir.
+
+## P0.13 - Ortak hizli islemler paneli (Community UAT)
+
+- GOAL: Onaylanan tek sutunlu sol hizli islem tasarimini mevcut Writer/Sheet yuzeylerine uygulamak ve Sheet popup cakismalarini gidermek.
+- CANONICAL_ENTRYPOINT: Mevcut Desktop Start Center, Writer ve Sheet; alternatif shell veya yeni dosya akisi yoktur.
+- DELIVERABLE: `SuiteQuickActions` ve ortak exclusive menubar View kontrati. Solda 54px, tema tokenlarindan gelen renk ve boyutlar; ustte baglamsal bicimlendirme, sagda mevcut ozellikler. Normal menuler klavye erisimi icin korunur.
+- ACCEPTANCE: Yeni/ac/kaydet/farkli kaydet, geri al/yinele/bul komutlari mevcut Controller'lara gider. Writer yazdirma, baski onizleme ve PDF disariya aktarma ayri mevcut komutlardir. Sheet'in bu uc komutu henuz uygulanmadigi icin yerellestirilmis aciklama ile disabled. Temiz odakli hucre dosya aksiyonunu engellemez; aktif degismis draft korunur. Bir anda tek popup, dis tiklama/Escape/secim ile kapanma, IME ve klavye odagi korunur.
+- IN_SCOPE: Desktop View, Language, CSS tokenlari ve ilgili testler; NON_GOALS: Installer, format/schema, Rust renderer, yeni release, Sunum/PDF modullerinin hazir oldugu iddiasi.
+- REPO_BRANCH: TurkuazLabs/TurkuazOffice / integration/community-beta / draft PR #94; main merge veya release yoktur.
+- BLOCKERS: Sheet baski/PDF ve tam uc-tema ayarlari, gercek Windows/Linux native UI goruntu kabul testi sonraki kapilardir. Mevcut sistem-temali CSS sag paneldeki sabit acik rengi kaldirir; Turkuaz secilebilir tema tamamlandi iddiasi yoktur.
+
+Yerel TypeScript/Vite build ve 41 test dosyasi, 378 test PASS. Native WebView ve Windows kurulum kaniti yeni commit CI sonucuna baglidir. Yerel Chromium binary bulunmadigindan gercek browser/layout smoke NOT RUN; jsdom regresyonu native GUI kaniti degildir.

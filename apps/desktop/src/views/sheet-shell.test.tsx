@@ -876,3 +876,78 @@ it("shows the close warning without replacing the native operation status", () =
   expect(repository.status()).toBe("loading");
   expect(repository.errorCode()).toBeNull();
 });
+
+
+describe("Sheet shared quick actions and exclusive menus", () => {
+  it("uses the canonical file actions from the rail without overwriting an unchanged cell", async () => {
+    const repository = new SheetSessionRepository();
+    repository.setDocument(DOCUMENT);
+    const controller = controllerStub();
+    controller.openDocument = vi.fn().mockResolvedValue(true);
+    controller.saveDocument = vi.fn().mockResolvedValue(true);
+    controller.commitCell = vi.fn().mockResolvedValue(undefined);
+    const root = mount(repository, controller);
+    const rail = root.querySelector<HTMLElement>(".suite-quick-actions")!;
+    const action = (id: string) => rail.querySelector<HTMLButtonElement>(`[data-quick-action="${id}"]`)!;
+    expect(rail).not.toBeNull();
+    expect(action("preview").disabled).toBe(true);
+    expect(action("print").disabled).toBe(true);
+    expect(action("pdf").disabled).toBe(true);
+    expect(action("print").title).toContain("not supported yet");
+
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="A1"]')!;
+    input.focus();
+    expect(action("save").disabled).toBe(false);
+    action("save").click();
+    expect(controller.saveDocument).toHaveBeenCalledWith(false);
+    expect(controller.commitCell).not.toHaveBeenCalled();
+
+    action("saveAs").click();
+    expect(controller.saveDocument).toHaveBeenCalledWith(true);
+    action("open").click();
+    expect(controller.openDocument).toHaveBeenCalledTimes(1);
+
+    input.focus();
+    input.value = "unsaved draft";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await vi.waitFor(() => expect(repository.pendingDraft()).toBe(true));
+    expect(action("open").disabled).toBe(true);
+    expect(action("new").disabled).toBe(true);
+    expect(action("save").disabled).toBe(true);
+    expect(input.value).toBe("unsaved draft");
+    expect(controller.commitCell).not.toHaveBeenCalled();
+  });
+
+  it("closes the previous menu, and dismisses on selection, outside pointer and Escape", () => {
+    const repository = new SheetSessionRepository();
+    repository.setDocument(DOCUMENT);
+    const root = mount(repository);
+    const summaries = Array.from(root.querySelectorAll<HTMLElement>(".sheet-menu summary"));
+    const open = () => root.querySelectorAll<HTMLDetailsElement>(".sheet-menu[open]");
+    for (const summary of summaries) {
+      summary.click();
+      expect(open()).toHaveLength(1);
+      expect(open()[0]).toBe(summary.parentElement);
+    }
+    const last = summaries[summaries.length - 1]!;
+    last.click();
+    expect(open()).toHaveLength(0);
+    summaries[0]!.click();
+    root.querySelector<HTMLButtonElement>(".sheet-menu[open] button")!.click();
+    expect(open()).toHaveLength(0);
+    summaries[1]!.click();
+    document.body.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    expect(open()).toHaveLength(0);
+    summaries[1]!.click();
+    summaries[1]!.focus();
+    const composing = new KeyboardEvent("keydown", { key: "Escape", isComposing: true, bubbles: true, cancelable: true });
+    summaries[1]!.dispatchEvent(composing);
+    expect(open()).toHaveLength(1);
+    expect(composing.defaultPrevented).toBe(false);
+    const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    summaries[1]!.dispatchEvent(escape);
+    expect(open()).toHaveLength(0);
+    expect(escape.defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(summaries[1]);
+  });
+});

@@ -1,9 +1,11 @@
-# 📄 Dosya Yolu: E:/Projects/TurkuazOffice/docs/07-quality/desktop-ui-refresh-test-matrix.md
-# 📌 Amac: Desktop UI refresh icin regression ve urun kabul kontrollerini tanimlar
-# 📌 Modul - FileType: Quality - Markdown
-# Version: 0.12.0
-# Aciklama: Start Center, ayri ikon kimligi, Writer layout, Sheet layout ve direct launch davranislarini test matrisi olarak sabitler
-Bagimli Oldugu Katman: Quality -> View -> Tool
+<!--
+Dosya Yolu: REPO_ROOT/docs/07-quality/desktop-ui-refresh-test-matrix.md
+Amac: Desktop UI yenileme ve ortak hizli aksiyon kontrati
+Modul - FileType: Documentation - Markdown
+Version: 0.13.0
+Aciklama: Mevcut suite akisinda onaylanan sol hizli islem paneli, menu davranisi ve kabul sinirlari
+Bagimli Oldugu Katman: View -> Controller -> Language -> Config
+-->
 
 # Desktop UI Refresh Test Matrix
 
@@ -27,4 +29,17 @@ Bagimli Oldugu Katman: Quality -> View -> Tool
 | CI | Frontend quality | build + unit tests PASS |
 | CI | Rust quality | verifier + check + wasm + fmt + clippy PASS |
 | CI | Workspace tests | Windows + Ubuntu PASS |
-| Preview | Community Preview | Windows NSIS + Linux DEB/AppImage PASS |
+| Preview | Community Preview | Windows TurkuazInstaller + Linux DEB/AppImage PASS |
+
+## P0.13 - Hizli islemler ve menu regresyonu
+
+| Kabul | Kanit / beklenen |
+| --- | --- |
+| Ortak panel | Writer ve Sheet tek sutun, sol tarafta; existing Controller komutlari ve TR/EN label |
+| Writer baski | Onizleme ve yazdir farkli callback; PDF export mevcut servise delege |
+| Sheet baski | Desteklenmeyen onizleme/yazdir/PDF disabled, aciklama mevcut |
+| Sheet dosya aksiyonu | Odakli temiz hucrede save/open; degismis draft'ta kilit, canonical cell overwrite yok |
+| Popup | Tek acik menu; komut, dis pointer, Escape; IME ve odak korunur |
+| Frontend | Yerel TypeScript/Vite build PASS; 41 dosya, 378 test PASS |
+| Native platform | Yeni commit exact-head CI ve GUI/kurulum kaniti beklenir; yerel Chromium smoke NOT RUN |
+| Tema | Mevcut light/dark renk tokenlari; dedicated Turkuaz ve tam thema preference/auto kabul kapisi halen acik |
