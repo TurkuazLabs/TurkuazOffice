@@ -1,4 +1,12 @@
 {
+  "_turkuaz_header": [
+    "# Dosya Yolu: REPO_ROOT/apps/desktop/src/config/theme-resolution-cases.json",
+    "# Amac: Pinned DevStandards theme resolver kabul fixture verileri",
+    "# Modul - FileType: Config - JSON",
+    "# Version: 0.13.1",
+    "# Aciklama: BURAK-THEME-001 v3.6.0, pin 95f9ea8361a83fe71d93b470db725437115c9476; cases degistirilmemistir",
+    "# Bagimli Oldugu Katman: Config -> Test"
+  ],
   "schema_version": 1,
   "cases": [
     {
