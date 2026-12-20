@@ -1,7 +1,8 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/services/sheet_desktop_service.rs
 // # 📌 Amac: Desktop Sheet requestlerini canonical Sheet Controller akisina cevirir
 // # 📌 Modul - FileType: Service - Rust
-// Version: 0.13.3
+// Version: 0.11.0
+// File lock lifecycle revision: P0.13.3 (shared module contract unchanged)
 // Aciklama: Create/get/cell/formula/format/table/conditional-format/chart/range-summary/query/evaluated-cell/clear islemlerini domain Controller uzerinden koordine eder
 // Bagimli Oldugu Katman: Service -> Controller -> Service -> Repo -> Tool
 

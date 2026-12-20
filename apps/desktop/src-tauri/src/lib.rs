@@ -1,7 +1,8 @@
 // # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/lib.rs
 // # 📌 Amac: Turkuaz Office Desktop Tauri runtime composition rootunu kurar
 // # 📌 Modul - FileType: Desktop - Rust
-// # Version: 0.13.3
+// # Version: 0.11.0
+// File lock lifecycle revision: P0.13.3 (shared module contract unchanged)
 // Writer recovery revision: P0.41 (shared module contract unchanged)
 // # Aciklama: Suite launch hedefi, Writer/Sheet state, chart dahil IPC controller ve Tauri Builder kaydini merkezi baslatir
 // Bagimli Oldugu Katman: Controller -> Service
