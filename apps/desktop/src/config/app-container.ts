@@ -45,19 +45,20 @@ const sheetTool = new TauriSheetTool();
 const sheetFormulaHelperTool = new SheetFormulaHelperTool();
 const nativeFileDialogTool = new NativeFileDialogTool();
 const sheetKeyboardShortcutService = new SheetKeyboardShortcutService();
+const printTool = new PrintTool();
 const sheetSessionService = new SheetSessionService(
   sheetSessionRepository,
   sheetTool,
   sheetFormulaHelperTool,
   nativeFileDialogTool,
   languageService,
+  printTool,
 );
 const writerSessionRepository = new WriterSessionRepository();
 const writerTool = new TauriWriterTool();
 const textOffsetTool = new TextOffsetTool();
 const domSelectionTool = new DomSelectionTool(textOffsetTool);
 const imageAssetTool = new ImageAssetTool();
-const printTool = new PrintTool();
 const fontCapabilityTool = new FontCapabilityTool();
 const writerLayoutService = new WriterLayoutService(fontCapabilityTool);
 const writerSessionService = new WriterSessionService(

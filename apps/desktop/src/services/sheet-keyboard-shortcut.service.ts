@@ -64,6 +64,9 @@ export class SheetKeyboardShortcutService {
       return input.shiftKey ? null : SHEET_SHORTCUT_ACTIONS.redo;
     }
 
+    if (key === KEYBOARD_KEYS.p) {
+      return input.shiftKey ? SHEET_SHORTCUT_ACTIONS.printPreview : SHEET_SHORTCUT_ACTIONS.print;
+    }
     if (key === KEYBOARD_KEYS.home.toLowerCase()) {
       return SHEET_SHORTCUT_ACTIONS.firstCell;
     }

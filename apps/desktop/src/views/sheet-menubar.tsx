@@ -25,6 +25,9 @@ interface SheetMenubarProps {
   readonly onOpenDocument: () => void;
   readonly onSaveDocument: () => void;
   readonly onSaveAs: () => void;
+  readonly onPrintPreview: () => void;
+  readonly onPrint: () => void;
+  readonly onPrintPdf: () => void;
   readonly onRecovery: () => void;
   readonly fileBusy: boolean;
   readonly hasDocument: boolean;
@@ -68,6 +71,15 @@ export function SheetMenubar(props: SheetMenubarProps) {
           <button type="button" disabled={props.fileBusy || !props.hasDocument} onClick={props.onSaveAs}>
             {props.language.text("saveAs")}
           </button>
+          <div class="sheet-menu__separator" />
+          <button type="button" disabled={props.fileBusy || !props.hasDocument} aria-keyshortcuts={SHEET_ARIA_SHORTCUTS.printPreview} onClick={props.onPrintPreview}>
+            <span>{props.language.text("printPreviewTitle")}</span><kbd>{SHEET_SHORTCUT_HINTS.printPreview}</kbd>
+          </button>
+          <button type="button" disabled={props.fileBusy || !props.hasDocument} aria-keyshortcuts={SHEET_ARIA_SHORTCUTS.print} onClick={props.onPrint}>
+            <span>{props.language.text("print")}</span><kbd>{SHEET_SHORTCUT_HINTS.print}</kbd>
+          </button>
+          <button type="button" disabled={props.fileBusy || !props.hasDocument} onClick={props.onPrintPdf}>{props.language.text("sheetPrintPdf")}</button>
+          <div class="sheet-menu__separator" />
           <button type="button" disabled={props.fileBusy} onClick={props.onRecovery}>
             {props.language.text("sheetRecoveryTitle")}
           </button>

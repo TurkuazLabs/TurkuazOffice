@@ -6,6 +6,10 @@
 // Aciklama: Dirty-state korumali create, cell edit/format, chart, function draft, table object, conditional formatting, range summary, freeze-pane ve filter-sort akislarini koordine eder
 // Bagimli Oldugu Katman: Service -> Repo -> Tool -> Language
 
+import { sheetPrintPageSettings, SHEET_PRINT_DEFAULT_ORIENTATION, type SheetPrintOrientation } from "../config/sheet-print";
+import type { PrintTool } from "../tools/print.tool";
+import { SheetPrintLayoutError, SheetPrintLayoutService } from "./sheet-print-layout.service";
+import { sheetErrorMessage } from "../language/sheet-error-message";
 import { ERROR_CODES } from "../config/error-codes";
 import { SHEET_AUTOSAVE_INTERVAL_MS } from "../config/runtime-config";
 import { SHEET_CHART_REQUIRED_COLUMN_COUNT, type SheetChartType } from "../config/sheet-charts";
@@ -43,6 +47,7 @@ import type {
 } from "../views/sheet-types";
 
 export class SheetSessionService {
+  private printGeneration = 0;
   private mutationQueue: Promise<void> = Promise.resolve();
   private pendingOperations = 0;
   private operationGeneration = 0;
@@ -68,7 +73,70 @@ export class SheetSessionService {
     private readonly formulaHelperTool: SheetFormulaHelperTool,
     private readonly fileDialogTool: Pick<NativeFileDialogTool, "confirmDiscard"> & Partial<Pick<NativeFileDialogTool, "openTko" | "saveTko">>,
     private readonly language: LanguageService,
+    private readonly printTool?: Pick<PrintTool, "print">,
   ) {}
+
+  public async openPrintPreview(orientation: SheetPrintOrientation = SHEET_PRINT_DEFAULT_ORIENTATION): Promise<boolean> {
+    if (this.repository.printBusy()) return false;
+    const document = this.repository.document();
+    const worksheet = this.repository.activeWorksheet();
+    if (document === null || worksheet === undefined || this.pendingOperations > 0 ||
+        this.repository.pendingDraft() || this.repository.recoveryBusy() || this.closeConfirmationPending) {
+      this.repository.setPrintError("busy");
+      return false;
+    }
+    this.repository.setPrintError(null);
+    this.repository.setPrintPreview(null);
+    this.repository.setPrintBusy(true);
+    const generation = ++this.printGeneration;
+    const isCurrent = () => generation === this.printGeneration &&
+      this.repository.document()?.id === document.id &&
+      this.repository.document()?.revision === document.revision &&
+      this.repository.activeWorksheet()?.id === worksheet.id &&
+      !this.repository.pendingDraft() && this.pendingOperations === 0;
+    try {
+      const snapshot = await new SheetPrintLayoutService(this.sheetTool).layout(
+        document, worksheet.id, this.repository.selectionRange(), isCurrent,
+        code => sheetErrorMessage(this.language, code), orientation,
+      );
+      if (!isCurrent()) throw new SheetPrintLayoutError("stale");
+      this.repository.setPrintPreview(snapshot);
+      return true;
+    } catch (error) {
+      if (generation === this.printGeneration) this.repository.setPrintError(
+        error instanceof SheetPrintLayoutError ? error.reason : "read",
+      );
+      return false;
+    } finally {
+      if (generation === this.printGeneration) this.repository.setPrintBusy(false);
+    }
+  }
+
+  public closePrintPreview(): void {
+    this.printGeneration++;
+    this.repository.setPrintBusy(false);
+    this.repository.setPrintPreview(null);
+    this.repository.setPrintError(null);
+  }
+
+  public printDocument(): boolean {
+    const preview = this.repository.printPreview();
+    if (!preview || this.repository.printBusy() || this.repository.pendingDraft() || this.pendingOperations > 0 ||
+        this.repository.document()?.id !== preview.documentId || this.repository.document()?.revision !== preview.revision ||
+        this.repository.activeWorksheet()?.id !== preview.worksheetId) {
+      this.repository.setPrintError("stale");
+      return false;
+    }
+    this.repository.setPrintError(null);
+    try {
+      if (!this.printTool) throw new Error("PrintTool missing");
+      this.printTool.print(sheetPrintPageSettings(preview.orientation));
+      return true;
+    } catch {
+      this.repository.setPrintError("unavailable");
+      return false;
+    }
+  }
 
   public async initializeSession(): Promise<void> {
     if (this.repository.document() !== null) {

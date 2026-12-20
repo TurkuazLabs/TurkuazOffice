@@ -35,6 +35,7 @@ describe("SheetKeyboardShortcutService", () => {
 
   it.each([
     ["n", SHEET_SHORTCUT_ACTIONS.newDocument],
+    ["p", SHEET_SHORTCUT_ACTIONS.print],
     ["z", SHEET_SHORTCUT_ACTIONS.undo],
     ["y", SHEET_SHORTCUT_ACTIONS.redo],
     ["f", SHEET_SHORTCUT_ACTIONS.find],
@@ -55,6 +56,12 @@ describe("SheetKeyboardShortcutService", () => {
     expect(service.resolve(input("z", { editingActive: true, historyEditingActive: false }))).toBe(SHEET_SHORTCUT_ACTIONS.undo);
     expect(service.resolve(input("z", { isComposing: true }))).toBeNull();
     expect(service.resolve(input("y", { shiftKey: true }))).toBeNull();
+  });
+
+  it("maps Ctrl+Shift+P without intercepting IME or AltGr", () => {
+    expect(service.resolve(input("p", { shiftKey: true }))).toBe(SHEET_SHORTCUT_ACTIONS.printPreview);
+    expect(service.resolve(input("p", { isComposing: true }))).toBeNull();
+    expect(service.resolve(input("p", { altGraphKey: true }))).toBeNull();
   });
 
   it("maps Ctrl+Shift+L to the filter and sort panel", () => {

@@ -620,7 +620,7 @@ input {
     display: block;
   }
 
-  .office-shell > :not(.writer-print-preview) {
+  .office-shell--writer > :not(.writer-print-preview) {
     display: none !important;
   }
 
@@ -3007,4 +3007,70 @@ button.start-center__module-card:focus-visible {
   :root[data-office-theme] .writer-print-preview .writer-paragraph {
     color: #000000;
   }
+}
+
+/* P0.13.2 Sheet read-only print projection. Physical page is always white. */
+.sheet-print-preview {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  background: var(--to-bg-app);
+  color: var(--to-text-primary);
+}
+.sheet-print-preview__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--to-space-3);
+  padding: var(--to-space-3) var(--to-space-4);
+  background: var(--to-bg-surface);
+  border-bottom: 1px solid var(--to-border-soft);
+}
+.sheet-print-preview__summary { display: grid; gap: var(--to-space-1); min-width: 0; }
+.sheet-print-preview__summary span { font-size: 12px; }
+.sheet-print-preview__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--to-space-2); }
+.sheet-print-preview__orientation { display: flex; gap: var(--to-space-2); align-items: center; }
+.sheet-print-preview__orientation select { color: var(--to-text-primary); background: var(--to-bg-toolbar); border: 1px solid var(--to-border-soft); padding: var(--to-space-2); border-radius: var(--to-radius-sm); }
+.sheet-print-preview__surface { overflow: auto; padding: var(--to-space-4); }
+.sheet-print-page {
+  box-sizing: border-box;
+  color-scheme: light;
+  background: #fff;
+  color: #000;
+  margin: 0 auto var(--to-space-4);
+  box-shadow: var(--to-shadow-page);
+  font: 12px/16px monospace;
+  overflow-wrap: anywhere;
+}
+.sheet-print-page__header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.sheet-print-page__footer { margin-top: 12px; text-align: right; }
+.sheet-print-page table { border-collapse: collapse; table-layout: fixed; width: auto; }
+
+.sheet-print-page th, .sheet-print-page td {
+  padding: 3px 6px;
+  border: 1px solid #a0a0a0;
+  vertical-align: top;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.sheet-print-page th { background: #efefef; font-weight: 600; text-align: center; }
+@media print {
+  .office-shell--sheet > :not(.sheet-print-preview) { display: none !important; }
+  .sheet-print-preview { display: block; position: static; background: #fff; color: #000; }
+  .sheet-print-preview__toolbar { display: none !important; }
+  .sheet-print-preview__surface { display: block; overflow: visible; padding: 0; }
+  .sheet-print-page {
+    width: 100% !important;
+    min-height: 0 !important;
+    margin: 0;
+    box-shadow: none;
+    break-after: page;
+    page-break-after: always;
+    break-inside: avoid;
+    print-color-adjust: exact;
+  }
+  .sheet-print-page:last-child { break-after: auto; page-break-after: auto; }
 }

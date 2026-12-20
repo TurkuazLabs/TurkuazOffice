@@ -89,3 +89,14 @@ Yerel TypeScript/Vite build ve 41 test dosyasi, 378 test PASS. Native WebView ve
 - Writer menu ARIA shortcut kontrati ve Sheet New shortcut geri korunur; gercek handler olmayan Sheet Open/Save icin ARIA kisayolu iddiasi yoktur.
 - Yerel build ve 44 test dosyasi / 408 test PASS. Linux DEB native smoke'a uc tema, quick-action rail, tek popup ve ekran goruntuleri eklendi; yeni aday exact-head CI/Windows kurulum kaniti beklenir. Yerel GUI NOT RUN.
 - P0.13'teki tema acigi kod ve unit test duzeyinde tamamlandi. Sheet baski/onizleme/PDF ayri yetenek kapisi olarak acik; production release yoktur.
+
+## P0.13.2 - Sheet baski onizleme ve sistem print
+
+- GOAL: Sheet sol hizli islem panelinde Preview, Print ve PDF yazici akislarini calisan canonical hucre verisine baglamak.
+- CANONICAL_ENTRYPOINT: Mevcut SheetShell, SheetController, SheetSessionService, SheetSessionRepository ve ortak PrintTool. Bagimsiz belge/renderer modeli veya Rust IPC semasi degisikligi yoktur.
+- DELIVERABLE: SheetPrintLayoutService -> read-only SheetPrintSnapshot -> SheetPrintPreview; mevcut getCellFormat/getEvaluatedCell komutlari, kullanici landscape/portrait secimi, sinirli satir/sutun sayfalama. Dolu worksheet dikdortgeni veya cok hucreli secim, bos worksheet A1. Formul hata kodlari TR/EN metne donusturulur. Dirty draft ve stale revision guard; print stale snapshot'i reddeder.
+- ACCEPTANCE: Sol panel ve Dosya menu komutlari, Ctrl+P/Ctrl+Shift+P; modal fokus/Escape, open/close race korumasi; fiziksel A4 page rule, beyaz sayfa, sayfa numarasi; canonical hucre degerlerinin ve temel formatlarin korunmasi.
+- IN_SCOPE: Desktop frontend, native Sheet WebView smoke ve test dokumani. 12,000 dikdortgen slotu, en fazla 2,000 dolu hucre / 80 sayfa / 320 scalar hucre metni; daha buyuk istekte typed limit error. Batch 16 IPC read, cancellation generation. Unicode wrapping ve orientation testleri.
+- NON_GOALS: Dogrudan PDF export (PDF yazicisi sistem dialogunda varsa kullanilir), grafik/conditional color ve filter/sort gorunum aktarimi, custom paper/margin, printer discovery/spool garantisi. Print/PDF sonrasi kaynak belge degismez; format/schema veya paket dagitim yolu degismez.
+- BLOCKERS: Yeni exact-head CI, native GUI ve gercek yazici/PDF cikti kabul testi. CI smoke fiziksel print komutu gondermez. Yerel build PASS; 45 test dosyasi, 424 test PASS; Python syntax PASS. Onceki tema adayi 173da47'de uc CI workflow PASS.
+- REPO_BRANCH: TurkuazLabs/TurkuazOffice / integration/community-beta / draft PR #94. Main merge, tag, production release veya deploy yoktur.

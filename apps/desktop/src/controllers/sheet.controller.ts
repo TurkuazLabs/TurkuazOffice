@@ -5,6 +5,7 @@
 // Aciklama: Session, chart, function draft, secili hucre/range, table, conditional format, format, filter-sort ve cell commit requestleri icin ince Controller siniridir
 // Bagimli Oldugu Katman: Controller -> Service
 
+import type { SheetPrintOrientation } from "../config/sheet-print";
 import type { SheetChartType } from "../config/sheet-charts";
 import type { SheetFunctionId } from "../config/sheet-functions";
 import type { SheetFindMatch } from "../tools/sheet-find.tool";
@@ -33,6 +34,12 @@ export class SheetController {
   ): SheetShortcutAction | null {
     return this.keyboardShortcutService.resolve(input);
   }
+
+  public openPrintPreview(orientation?: SheetPrintOrientation): Promise<boolean> { return this.service.openPrintPreview(orientation); }
+
+  public closePrintPreview(): void { this.service.closePrintPreview(); }
+
+  public printDocument(): boolean { return this.service.printDocument(); }
 
   public initializeSession(): Promise<void> {
     return this.service.initializeSession();

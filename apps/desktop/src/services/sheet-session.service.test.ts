@@ -1459,3 +1459,57 @@ describe("Sheet application close guard", () => {
     expect(repository.dirty()).toBe(true);
   });
 });
+
+describe("Sheet print session", () => {
+  it("keeps document identity, revision, dirty state and path; validates snapshot before printing", async () => {
+    const repository = new SheetSessionRepository();
+    repository.setDocument(DOCUMENT);
+    repository.markDirty();
+    repository.setFilePath("book.tko");
+    const print = vi.fn();
+    const service = new SheetSessionService(repository, toolWithCalls([]), new SheetFormulaHelperTool(),
+      { confirmDiscard: async () => true }, new LanguageService(), { print });
+    expect(await service.openPrintPreview()).toBe(true);
+    expect(repository.printPreview()?.revision).toBe(0);
+    expect(service.printDocument()).toBe(true);
+    expect(print).toHaveBeenCalledTimes(1);
+    expect(repository.document()).toBe(DOCUMENT);
+    expect(repository.dirty()).toBe(true);
+    expect(repository.filePath()).toBe("book.tko");
+    repository.setDocument({ ...DOCUMENT, revision: 1 });
+    expect(service.printDocument()).toBe(false);
+    expect(repository.printError()).toBe("stale");
+    expect(print).toHaveBeenCalledTimes(1);
+    service.closePrintPreview();
+    expect(repository.printPreview()).toBeNull();
+  });
+  it("sends the actual preview orientation to the native print tool", async () => {
+    const repository = new SheetSessionRepository();
+    repository.setDocument(DOCUMENT);
+    const print = vi.fn();
+    const service = new SheetSessionService(repository, toolWithCalls([]), new SheetFormulaHelperTool(),
+      { confirmDiscard: async () => true }, new LanguageService(), { print });
+    expect(await service.openPrintPreview("portrait")).toBe(true);
+    expect(service.printDocument()).toBe(true);
+    const portrait = print.mock.calls[0]![0];
+    expect(portrait.widthTwips).toBeLessThan(portrait.heightTwips);
+    expect(await service.openPrintPreview("landscape")).toBe(true);
+    expect(service.printDocument()).toBe(true);
+    const landscape = print.mock.calls[1]![0];
+    expect(landscape.widthTwips).toEqual(portrait.heightTwips);
+    expect(landscape.heightTwips).toEqual(portrait.widthTwips);
+  });
+  it("blocks pending draft and handles unavailable native print without claiming success", async () => {
+    const repository = new SheetSessionRepository();
+    repository.setDocument(DOCUMENT);
+    const service = new SheetSessionService(repository, toolWithCalls([]), new SheetFormulaHelperTool(),
+      { confirmDiscard: async () => true }, new LanguageService(), { print: () => { throw new Error("unavailable"); } });
+    repository.setPendingDraft(true);
+    expect(await service.openPrintPreview()).toBe(false);
+    expect(repository.printError()).toBe("busy");
+    repository.setPendingDraft(false);
+    expect(await service.openPrintPreview()).toBe(true);
+    expect(service.printDocument()).toBe(false);
+    expect(repository.printError()).toBe("unavailable");
+  });
+});

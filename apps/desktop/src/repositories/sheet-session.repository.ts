@@ -6,6 +6,7 @@
 // Bagimli Oldugu Katman: Repo
 
 import { createSignal, type Accessor } from "solid-js";
+import type { SheetPrintError, SheetPrintSnapshot } from "../models/sheet-print-model";
 
 import type {
   SheetCellFormatView,
@@ -26,6 +27,16 @@ import type {
 export type SheetSessionStatus = "idle" | "loading" | "ready" | "error";
 
 export class SheetSessionRepository {
+  private readonly printPreviewSignal = createSignal<SheetPrintSnapshot | null>(null);
+  private readonly printBusySignal = createSignal(false);
+  private readonly printErrorSignal = createSignal<SheetPrintError | null>(null);
+  public readonly printPreview = this.printPreviewSignal[0];
+  public readonly printBusy = this.printBusySignal[0];
+  public readonly printError = this.printErrorSignal[0];
+  public setPrintPreview(value: SheetPrintSnapshot | null): void { this.printPreviewSignal[1](value); }
+  public setPrintBusy(value: boolean): void { this.printBusySignal[1](value); }
+  public setPrintError(value: SheetPrintError | null): void { this.printErrorSignal[1](value); }
+
   private readonly documentSignal = createSignal<SheetDocumentView | null>(null);
   private readonly worksheetIdSignal = createSignal<string | null>(null);
   private readonly statusSignal = createSignal<SheetSessionStatus>("idle");

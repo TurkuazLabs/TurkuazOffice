@@ -890,10 +890,10 @@ describe("Sheet shared quick actions and exclusive menus", () => {
     const rail = root.querySelector<HTMLElement>(".suite-quick-actions")!;
     const action = (id: string) => rail.querySelector<HTMLButtonElement>(`[data-quick-action="${id}"]`)!;
     expect(rail).not.toBeNull();
-    expect(action("preview").disabled).toBe(true);
-    expect(action("print").disabled).toBe(true);
-    expect(action("pdf").disabled).toBe(true);
-    expect(action("print").title).toContain("not supported yet");
+    expect(action("preview").disabled).toBe(false);
+    expect(action("print").disabled).toBe(false);
+    expect(action("pdf").disabled).toBe(false);
+    expect(action("pdf").title).toContain("Print to PDF");
 
     const input = root.querySelector<HTMLInputElement>('input[aria-label="A1"]')!;
     input.focus();
@@ -914,6 +914,9 @@ describe("Sheet shared quick actions and exclusive menus", () => {
     expect(action("open").disabled).toBe(true);
     expect(action("new").disabled).toBe(true);
     expect(action("save").disabled).toBe(true);
+    expect(action("preview").disabled).toBe(true);
+    expect(action("print").disabled).toBe(true);
+    expect(action("pdf").disabled).toBe(true);
     expect(input.value).toBe("unsaved draft");
     expect(controller.commitCell).not.toHaveBeenCalled();
   });
@@ -949,5 +952,45 @@ describe("Sheet shared quick actions and exclusive menus", () => {
     expect(open()).toHaveLength(0);
     expect(escape.defaultPrevented).toBe(true);
     expect(document.activeElement).toBe(summaries[1]);
+  });
+});
+
+describe("Sheet print preview commands", () => {
+  it("renders real read-only page, closes with Escape, and calls print only on print action", async () => {
+    const repository = new SheetSessionRepository();
+    repository.setDocument(DOCUMENT);
+    const controller = controllerStub();
+    controller.openPrintPreview = vi.fn(async (orientation: "landscape" | "portrait" = "landscape") => {
+      repository.setPrintPreview({ documentId: DOCUMENT.id, revision: DOCUMENT.revision, worksheetId: "worksheet-1",
+        worksheetName: "Sheet1", title: "Sheet", selectionOnly: false, orientation,
+        range: { startRow: 0, endRow: 0, startColumn: 0, endColumn: 0 },
+        pages: [{ columns: ["A"], rows: [{ number: 1, cells: [{ text: "12.34", format: null, numeric: true }] }] }] });
+      return true;
+    });
+    controller.closePrintPreview = vi.fn(() => repository.setPrintPreview(null));
+    controller.printDocument = vi.fn(() => true);
+    const root = mount(repository, controller);
+    const action = (name: string) => root.querySelector<HTMLButtonElement>(`[data-quick-action="${name}"]`)!;
+    action("preview").click();
+    expect(root.querySelector(".sheet-print-page td")?.textContent).toBe("12.34");
+    expect(root.querySelector(".sheet-print-preview [role=alert]")).toBeNull();
+    expect(controller.printDocument).not.toHaveBeenCalled();
+    const select = root.querySelector<HTMLSelectElement>(".sheet-print-preview__orientation select")!;
+    select.value = "portrait";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(controller.openPrintPreview).toHaveBeenLastCalledWith("portrait");
+    expect(root.querySelector<HTMLElement>(".sheet-print-page")?.style.width).toBe("210mm");
+    expect(root.querySelector<HTMLElement>(".sheet-print-page")?.style.minHeight).toBe("297mm");
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    expect(root.querySelector(".sheet-print-preview")).toBeNull();
+    expect(controller.closePrintPreview).toHaveBeenCalled();
+    action("pdf").click();
+    expect(root.querySelector(".sheet-print-preview")?.textContent).toContain("PDF printer");
+    expect(controller.printDocument).not.toHaveBeenCalled();
+    root.querySelector<HTMLButtonElement>(".sheet-print-preview__actions button")!.click();
+    expect(controller.printDocument).toHaveBeenCalledTimes(1);
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    action("print").click();
+    await vi.waitFor(() => expect(controller.printDocument).toHaveBeenCalledTimes(2));
   });
 });

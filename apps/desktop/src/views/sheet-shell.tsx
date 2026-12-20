@@ -45,6 +45,8 @@ import { SheetChartsSidebar } from "./sheet-charts-sidebar";
 import { SheetFunctionsSidebar } from "./sheet-functions-sidebar";
 import { SheetFindBar } from "./sheet-find-bar";
 import type { SheetFindMatch } from "../tools/sheet-find.tool";
+import { SheetPrintPreview } from "./sheet-print-preview";
+import type { SheetPrintMode } from "../models/sheet-print-model";
 import { SheetMenubar } from "./sheet-menubar";
 import { SheetRecoveryPanel } from "./sheet-recovery-panel";
 import { SheetPropertiesSidebar } from "./sheet-properties-sidebar";
@@ -79,6 +81,8 @@ const DECIMAL_PLACE_OPTIONS = Array.from(
 );
 
 export function SheetShell(props: SheetShellProps) {
+  let printRequestGeneration = 0;
+  const [printMode, setPrintMode] = createSignal<SheetPrintMode | null>(null);
   const [editingReference, setEditingReference] = createSignal<string | null>(null);
   const [editingDraft, setEditingDraft] = createSignal("");
   const [editingBaseline, setEditingBaseline] = createSignal("");
@@ -119,6 +123,8 @@ export function SheetShell(props: SheetShellProps) {
   onCleanup(() => {
     mounted = false;
     window.removeEventListener("keydown", onShortcut);
+    printRequestGeneration++;
+    if (printMode() !== null) props.controller.closePrintPreview();
   });
 
   const activeWorksheet = () => props.repository.activeWorksheet() ?? null;
@@ -398,6 +404,17 @@ export function SheetShell(props: SheetShellProps) {
   };
 
   const onShortcut = (event: KeyboardEvent): void => {
+    if (printMode() !== null) {
+      if (event.isComposing || event.getModifierState(KEYBOARD_MODIFIER_STATES.altGraph)) return;
+      const key = event.key.toLowerCase();
+      if (key === KEYBOARD_KEYS.escape && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        event.preventDefault(); closePrintPreview();
+      } else if (key === KEYBOARD_KEYS.p && (event.ctrlKey || event.metaKey) && !event.altKey) {
+        event.preventDefault();
+        if (props.repository.printPreview()) props.controller.printDocument();
+      }
+      return;
+    }
     if (recoveryOpen() || props.repository.recoveryBusy()) {
       return;
     }
@@ -421,13 +438,17 @@ export function SheetShell(props: SheetShellProps) {
     if (
       shortcutBelongsToOtherTextControl(event.target, SHEET_GRID_EDITOR_SELECTOR) &&
       action !== SHEET_SHORTCUT_ACTIONS.newDocument &&
-      action !== SHEET_SHORTCUT_ACTIONS.find
+      action !== SHEET_SHORTCUT_ACTIONS.find &&
+      action !== SHEET_SHORTCUT_ACTIONS.print &&
+      action !== SHEET_SHORTCUT_ACTIONS.printPreview
     ) {
       return;
     }
 
     event.preventDefault();
     switch (action) {
+      case SHEET_SHORTCUT_ACTIONS.print: void openPrint("print"); return;
+      case SHEET_SHORTCUT_ACTIONS.printPreview: void openPrint("preview"); return;
       case SHEET_SHORTCUT_ACTIONS.newDocument:
         void createDocument();
         return;
@@ -551,6 +572,22 @@ export function SheetShell(props: SheetShellProps) {
     // If no blur event was dispatched, do not suppress a future real edit.
     if (suppressBlurCommitReference === reference) suppressBlurCommitReference = null;
     return true;
+  };
+
+  const closePrintPreview = (): void => {
+    printRequestGeneration++;
+    props.controller.closePrintPreview();
+    setPrintMode(null);
+  };
+
+  const openPrint = async (mode: SheetPrintMode): Promise<void> => {
+    if (printMode() !== null || !prepareFileAction() || props.repository.document() === null) return;
+    const generation = ++printRequestGeneration;
+    setPrintMode(mode);
+    const ready = await props.controller.openPrintPreview();
+    if (mounted && ready && generation === printRequestGeneration && mode === "print" && printMode() === "print") {
+      props.controller.printDocument();
+    }
   };
 
   const createDocument = async (): Promise<void> => {
@@ -739,9 +776,9 @@ export function SheetShell(props: SheetShellProps) {
       { icon: "saveAs", label: "saveAs", disabled: documentActionDisabled, onAction: () => saveDocument(true) },
     ],
     [
-      { icon: "preview", label: "printPreviewTitle", unavailableReason: "sheetPrintUnavailable" },
-      { icon: "print", label: "print", unavailableReason: "sheetPrintUnavailable" },
-      { icon: "pdf", label: "exportPdf", unavailableReason: "sheetPrintUnavailable" },
+      { icon: "preview", label: "printPreviewTitle", shortcut: SHEET_ARIA_SHORTCUTS.printPreview, shortcutHint: SHEET_SHORTCUT_HINTS.printPreview, disabled: documentActionDisabled, onAction: () => void openPrint("preview") },
+      { icon: "print", label: "print", shortcut: SHEET_ARIA_SHORTCUTS.print, shortcutHint: SHEET_SHORTCUT_HINTS.print, disabled: documentActionDisabled, onAction: () => void openPrint("print") },
+      { icon: "pdf", label: "sheetPrintPdf", disabled: documentActionDisabled, onAction: () => void openPrint("pdf") },
     ],
     [
       { icon: "undo", label: "undo", shortcut: SHEET_ARIA_SHORTCUTS.undo, shortcutHint: SHEET_SHORTCUT_HINTS.undo, disabled: () => !canStepHistory(false), onAction: () => void stepHistory(false) },
@@ -790,6 +827,9 @@ export function SheetShell(props: SheetShellProps) {
           onOpenDocument={() => void openDocument()}
           onSaveDocument={() => saveDocument()}
           onSaveAs={() => saveDocument(true)}
+          onPrintPreview={() => void openPrint("preview")}
+          onPrint={() => void openPrint("print")}
+          onPrintPdf={() => void openPrint("pdf")}
           onRecovery={() => void openRecovery()}
           fileBusy={fileBusy()}
           hasDocument={props.repository.document() !== null}
@@ -1440,6 +1480,10 @@ export function SheetShell(props: SheetShellProps) {
         </span>
       </footer>
       </div>
+      <Show when={printMode() !== null}>
+        <SheetPrintPreview controller={props.controller} repository={props.repository} language={props.language}
+          mode={printMode()!} onClose={closePrintPreview} />
+      </Show>
     </div>
   );
 }

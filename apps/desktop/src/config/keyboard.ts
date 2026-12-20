@@ -142,6 +142,8 @@ export const WRITER_SHORTCUT_HINTS = {
 
 
 export const SHEET_SHORTCUT_ACTIONS = {
+  print: "print",
+  printPreview: "print-preview",
   undo: "undo",
   redo: "redo",
   newDocument: "new-document",
@@ -161,6 +163,8 @@ export type SheetShortcutAction =
   (typeof SHEET_SHORTCUT_ACTIONS)[keyof typeof SHEET_SHORTCUT_ACTIONS];
 
 export const SHEET_ARIA_SHORTCUTS = {
+  print: WRITER_ARIA_SHORTCUTS.print,
+  printPreview: WRITER_ARIA_SHORTCUTS.printPreview,
   undo: WRITER_ARIA_SHORTCUTS.undo,
   redo: WRITER_ARIA_SHORTCUTS.redo,
   newDocument: "Control+N Meta+N",
@@ -181,6 +185,8 @@ export const SHEET_ARIA_SHORTCUTS = {
 } as const;
 
 export const SHEET_SHORTCUT_HINTS = {
+  print: WRITER_SHORTCUT_HINTS.print,
+  printPreview: WRITER_SHORTCUT_HINTS.printPreview,
   undo: WRITER_SHORTCUT_HINTS.undo,
   redo: WRITER_SHORTCUT_HINTS.redo,
   newDocument: "Ctrl+N",

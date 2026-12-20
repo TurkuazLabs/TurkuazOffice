@@ -11,7 +11,7 @@ import { WRITER_PRINT_STYLE_ELEMENT_ID } from "../config/print";
 import type { WriterPageSettingsView } from "../views/writer-types";
 
 export class PrintTool {
-  public print(pageSettings: WriterPageSettingsView): void {
+  public print(pageSettings: Pick<WriterPageSettingsView, "widthTwips" | "heightTwips"> & Partial<WriterPageSettingsView>): void {
     if (typeof window.print !== "function") {
       throw this.unavailableError();
     }
@@ -33,7 +33,7 @@ export class PrintTool {
     }
   }
 
-  public pageRule(pageSettings: WriterPageSettingsView): string {
+  public pageRule(pageSettings: Pick<WriterPageSettingsView, "widthTwips" | "heightTwips"> & Partial<WriterPageSettingsView>): string {
     const widthInches = pageSettings.widthTwips / TWIPS_PER_INCH;
     const heightInches = pageSettings.heightTwips / TWIPS_PER_INCH;
     return `@page { size: ${widthInches}in ${heightInches}in; margin: 0; }`;

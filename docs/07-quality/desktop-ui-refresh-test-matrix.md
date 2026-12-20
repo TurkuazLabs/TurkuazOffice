@@ -58,3 +58,19 @@ Bagimli Oldugu Katman: View -> Controller -> Language -> Config
 | Windows / Linux exact-head | CI ve kurulum kabul kaniti bu aday icin beklenir; yerel native GUI NOT RUN |
 
 P0.13 tema acigi bu dilimde uygulandi; Sheet baski/onizleme/PDF hala desteklenmez. Native acceptance isleri basarili sayilmaz, CI kaniti gerekir.
+
+## P0.13.2 - Sheet baski ve sayfa yonu
+
+| Kabul | Beklenen / kanit |
+| --- | --- |
+| Giris | Ortak sol Preview/Print/PDF ve Dosya menusu gercek Controller akisini kullanir; Ctrl+P / Ctrl+Shift+P |
+| Kaynak | Aktif worksheet dolu dikdortgeni veya cok hucreli secim; bos worksheet A1 |
+| Icerik | Canonical evaluated formula, hucre formati (bold/italic/underline/alignment/decimal), sayfa basliklari; raw formula veya sessiz veri kesimi yok |
+| Sayfa | A4 yatay/dikey orientation degisince satir/sutun yeniden sayfalanir; white paper, baslik ve sayfa numarasi |
+| Guven | Dirty taslak koruma, sinirli IPC, stale/cancel generation, document identity/revision/path/dirty korunur; buyuk veya uzun hucrede acik hata |
+| PDF | Sistem PDF yazicisi opsiyoneldir; dogrudan PDF dosyasi export degildir |
+| Frontend | Yerel TypeScript/Vite build PASS; 45 dosya ve 424 test PASS |
+| Native | Paket WebView'da canonical 25.5/51 degerleri, dikey ve yatay preview, PDF printer preview ekran goruntuleri; native print/PDF dialog ve yazici cikisi henuz dogrulanmadi |
+| Non-goals | Filtre/siralama, grafikler, kosullu renkler, sayfa margin editoru, native direct PDF; release/installer production onayi yok |
+
+P0.13.1 exact-head 173da47'de uc CI workflow PASS. P0.13.2 native/CI kaniti yeni adaya baglidir; yerelde Python smoke syntax PASS, native GUI NOT RUN.

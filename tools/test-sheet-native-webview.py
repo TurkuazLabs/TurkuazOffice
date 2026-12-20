@@ -367,6 +367,40 @@ def run(application, evidence, driver):
                 first.enter_cell("C1", FORMULA)
                 first.check_formula()
                 report["checks"].append("native_typed_number_and_formula")
+                # Read-only print projection from the installed binary; no physical print job.
+                first.click('[data-quick-action="preview"]')
+                wait_for("Sheet print preview with formula result", lambda: first.execute("""
+                    const cells = Array.from(document.querySelectorAll(".sheet-print-page tbody td"));
+                    return cells.length === 3
+                        && cells[0].textContent.replace(/\\n/g, "") === arguments[0]
+                        && Number(cells[1].textContent) === 25.5
+                        && Number(cells[2].textContent) === 51
+                        && getComputedStyle(document.querySelector(".sheet-print-page")).backgroundColor === "rgb(255, 255, 255)";
+                """, MARKER))
+                first.screenshot(evidence / "sheet-print-preview.png")
+                first.execute("""
+                    const choice = document.querySelector(".sheet-print-preview__orientation select");
+                    choice.value = "portrait";
+                    choice.dispatchEvent(new Event("change", {bubbles: true}));
+                """)
+                wait_for("portrait preview repaginated", lambda: first.execute("""
+                    const page = document.querySelector(".sheet-print-page");
+                    if (!page) return false;
+                    const rect = page.getBoundingClientRect();
+                    return rect.height > rect.width && page.querySelectorAll("tbody td").length === 3;
+                """))
+                first.screenshot(evidence / "sheet-print-portrait.png")
+                report["checks"].append("native_sheet_print_orientation")
+                first.click(".sheet-print-preview__actions button:last-child")
+                wait_for("print preview closed without modifying cells", lambda:
+                         not first.elements(".sheet-print-preview") and first.value("C1") == FORMULA)
+                report["checks"].append("native_sheet_print_preview_canonical_values")
+                first.click('[data-quick-action="pdf"]')
+                wait_for("PDF printer preview ready", lambda: first.elements(".sheet-print-page"))
+                first.screenshot(evidence / "sheet-pdf-printer-preview.png")
+                first.click(".sheet-print-preview__actions button:last-child")
+                wait_for("PDF printer preview closed", lambda: not first.elements(".sheet-print-preview"))
+                report["checks"].append("native_sheet_pdf_printer_preview")
                 package, metadata, proof = wait_for("autosave typed TKO and metadata", lambda: snapshot_pair(state), 90)
                 (evidence / "recovery.tko").write_bytes(package)
                 (evidence / "recovery.yml").write_bytes(metadata)
