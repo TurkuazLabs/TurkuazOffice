@@ -223,7 +223,7 @@ impl From<FormatDto> for CellFormat {
 
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-enum ValueDto {
+pub(super) enum ValueDto {
     Text { text: String },
     Number { number: f64 },
     Boolean { boolean: bool },

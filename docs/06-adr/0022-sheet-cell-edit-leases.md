@@ -9,7 +9,7 @@ Bagimli Oldugu Katman: Documentation
 
 # ADR 0022 - Sheet cell edit leases
 
-Durum: Kullanici onayli yon; P0.13.4a kod adayi, transport/recovery bekliyor.
+Durum: P0.13.4a CI PASS; P0.13.4b1 kalici journal adayi, host/transport bekliyor.
 Tarih: 2026-12-21. Owner: TurkuazLabs. PR: [#94](https://github.com/TurkuazLabs/TurkuazOffice/pull/94).
 
 ## Karar ve gerekce
@@ -56,8 +56,11 @@ otoriteyi seri cagirir, belge ACL kontrolu yapar, snapshot/commit
 erisimini yetkilendirir. IDE/editor icin local offline path oldugu
 gibi kalir; ayni ortak belgeye birden fazla otorite acilmasi yasaktir.
 Document revision ve hucre raw baseline kontrolu canonical commit
-oncesidir; henuz network restart/ABA ve durable replay sozlesmesi yoktur.
-Ortak mod bu kapilar tamamlanmadan kullaniciya acilmaz.
+oncesidir. P0.13.4b1 ayni belgeye ait host-owned append-only journal'da
+sync-before-publish ve principal-bound operation retry ekler; bozuk tail
+otomatik silinmez. Gercek network auth, wire restart/ABA fencing, global ID
+registry, durable directory provisioning, compaction ve crash/repair
+kanitlari bekler. Ortak mod bu kapilar tamamlanmadan kullaniciya acilmaz.
 
 Ayrintili kod/test ve sonraki entegrasyon kapilari:
 [Collaboration Service](../../services/collaboration/README.md).

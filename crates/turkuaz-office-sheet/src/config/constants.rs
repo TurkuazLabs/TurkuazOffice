@@ -60,3 +60,14 @@ pub const SHEET_CELL_LEASE_TTL_MS: u64 = 30_000;
 pub const MAX_SHEET_COLLAB_SESSIONS: usize = 256;
 pub const MAX_SHEET_COLLAB_BATCH_CELLS: usize = 256;
 pub const MAX_SHEET_COLLAB_LOCKED_CELLS: usize = 1_024;
+
+// Host-owned append-only collaboration journal v1. These are pilot bounds;
+// compaction and durable storage provisioning remain separate host duties.
+pub const SHEET_COLLAB_JOURNAL_VERSION: u32 = 1;
+pub const SHEET_COLLAB_JOURNAL_MAX_BYTES: u64 = 64 * 1024 * 1024;
+pub const SHEET_COLLAB_JOURNAL_MAX_OPERATIONS: usize = 4_096;
+pub const SHEET_COLLAB_ID_HEX_LENGTH: usize = 32;
+pub const SHEET_COLLAB_PRINCIPAL_MAX_BYTES: usize = 128;
+pub const SHEET_COLLAB_JOURNAL_HEADER: &str = "header.yml";
+pub const SHEET_COLLAB_JOURNAL_SNAPSHOT: &str = "snapshot.tko";
+pub const SHEET_COLLAB_JOURNAL_OPERATION: &str = "operation.yml";

@@ -6,6 +6,8 @@
 // Bagimli Oldugu Katman: Service
 
 pub mod sheet_collaboration_service;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod sheet_durable_collaboration_service;
 mod sheet_history_service;
 pub mod sheet_service;
 pub mod sheet_tko_service;

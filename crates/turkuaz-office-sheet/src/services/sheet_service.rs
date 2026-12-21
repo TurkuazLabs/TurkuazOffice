@@ -289,6 +289,7 @@ where
     // @purpose Commit a leased cell batch through canonical validation/history.
     // @reason A rejected paste must not leave a partial edit or undo entry.
     // @contract Every cell baseline is checked before any repository mutation.
+    #[cfg(test)]
     pub(super) fn apply_cell_batch(
         &mut self,
         document_id: &DocumentId,
@@ -296,8 +297,21 @@ where
         expected: &BTreeMap<CellAddress, Option<CellValue>>,
         changes: BTreeMap<CellAddress, Option<CellValue>>,
     ) -> Result<SheetDocument, SheetError> {
+        self.apply_cell_batch_with(document_id, worksheet_id, expected, changes, |_, _| {
+            Ok(())
+        })
+    }
+
+    pub(super) fn apply_cell_batch_with<E: From<SheetError>>(
+        &mut self,
+        document_id: &DocumentId,
+        worksheet_id: &WorksheetId,
+        expected: &BTreeMap<CellAddress, Option<CellValue>>,
+        changes: BTreeMap<CellAddress, Option<CellValue>>,
+        before_publish: impl FnOnce(&SheetDocument, u64) -> Result<(), E>,
+    ) -> Result<SheetDocument, E> {
         if !expected.keys().eq(changes.keys()) {
-            return Err(SheetError::RevisionConflict);
+            return Err(SheetError::RevisionConflict.into());
         }
         let mut document = self
             .repository
@@ -314,7 +328,7 @@ where
                 Self::validate_value(value)?;
             }
             if worksheet.cells.get(address) != expected[address].as_ref() {
-                return Err(SheetError::RevisionConflict);
+                return Err(SheetError::RevisionConflict.into());
             }
         }
         let mut inverse = BTreeMap::new();
@@ -328,10 +342,24 @@ where
             };
             inverse.insert(address, previous);
         }
-        if inverse.is_empty() {
-            return Ok(document);
+        let base_revision = document.revision;
+        if !inverse.is_empty() {
+            document.revision = base_revision
+                .checked_add(1)
+                .filter(|revision| *revision <= MAX_SHEET_REVISION)
+                .ok_or(SheetError::RevisionExhausted)?;
         }
-        self.commit_edit(document, SheetEdit::Cells(worksheet_id.clone(), inverse))
+        // Write-ahead boundary: no canonical state or history is modified
+        // until the caller confirms durable publication (including no-ops).
+        before_publish(&document, base_revision)?;
+        if !inverse.is_empty() {
+            self.histories
+                .entry(document.id.clone())
+                .or_default()
+                .record(SheetEdit::Cells(worksheet_id.clone(), inverse));
+            self.repository.save(document.clone());
+        }
+        Ok(document)
     }
 
     pub fn clear_cell_by_a1(

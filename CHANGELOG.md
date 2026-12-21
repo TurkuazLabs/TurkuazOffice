@@ -30,6 +30,8 @@ Bagimli Oldugu Katman: Documentation
 
 ## Unreleased - Sheet Productivity Extensions
 
+- P0.13.4b1 kod adayi: write-ahead operation journal, kalici receipt ve
+  yeniden baslatma replay. Host provisioning, CI ve network/ACL kapilari bekliyor.
 - P0.13.4a domain adayi: Sheet hucre lease otoritesi, atomik batch,
   timeout ve stale holder reddi. Ag/UI entegrasyonu ve CI kabul kaniti bekliyor.
 - v0.11.0 Basic Charts Desktop UI eklendi.

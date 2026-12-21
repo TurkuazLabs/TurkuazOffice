@@ -513,9 +513,10 @@ Durum: Basladi. Ilk browser foundation dilimi aktiftir; milestone tamamlanmamist
 
 ## M7 - Collaboration v0.8.0+
 
-P0.13.4a: M7 icin ilk Sheet hucre lease/domain adayi erkenden gelistiriliyor.
+P0.13.4a: Sheet lease/domain CI PASS (0a639859).
+P0.13.4b1: Host-owned operation journal ve retry/replay kod adayi.
 Karar ve kapsam: [ADR 0022](../06-adr/0022-sheet-cell-edit-leases.md).
-Transport, durable kayit, auth ve iki istemci E2E kapilari bekliyor; mevcut
+Transport, host storage provisioning, auth ve iki istemci E2E kapilari bekliyor; mevcut
 tek kullanicili mod ve M7 teslim sirasi degismiyor.
 
 - Operation protocol.

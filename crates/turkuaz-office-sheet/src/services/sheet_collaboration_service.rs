@@ -250,6 +250,20 @@ where
         changes: BTreeMap<CellAddress, Option<CellValue>>,
         now_ms: u64,
     ) -> Result<SheetDocument, SheetCollaborationError> {
+        self.commit_with(session, id, changes, now_ms, |_, _, _| Ok(()))
+    }
+
+    pub(super) fn commit_with<E>(
+        &mut self,
+        session: EditSessionId,
+        id: CellLeaseId,
+        changes: BTreeMap<CellAddress, Option<CellValue>>,
+        now_ms: u64,
+        before_publish: impl FnOnce(&SheetDocument, &WorksheetId, u64) -> Result<(), E>,
+    ) -> Result<SheetDocument, E>
+    where
+        E: From<SheetCollaborationError> + From<SheetError>,
+    {
         self.advance(now_ms)?;
         self.require_session(session)?;
         let lease = self
@@ -258,16 +272,57 @@ where
             .filter(|lease| lease.grant.id == id)
             .ok_or(SheetCollaborationError::LeaseNotOwned)?;
         if !lease.baseline.keys().eq(changes.keys()) {
-            return Err(SheetCollaborationError::InvalidBatch);
+            return Err(SheetCollaborationError::InvalidBatch.into());
         }
-        let document = self.sheet.apply_cell_batch(
+        let document = self.sheet.apply_cell_batch_with(
             &lease.document_id,
             &lease.worksheet_id,
             &lease.baseline,
             changes,
+            |document, revision| before_publish(document, &lease.worksheet_id, revision),
         )?;
         self.leases.remove(&session);
         Ok(document)
+    }
+
+    // Startup-only replay: no live session or lease can be reconstructed.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn replay_cell_batch(
+        &mut self,
+        document_id: &DocumentId,
+        worksheet_id: &WorksheetId,
+        changes: BTreeMap<CellAddress, Option<CellValue>>,
+        base_revision: u64,
+        resulting_revision: u64,
+    ) -> Result<SheetDocument, SheetError> {
+        let document = self
+            .sheet
+            .get_document(document_id)
+            .ok_or(SheetError::DocumentNotFound)?;
+        if document.revision != base_revision {
+            return Err(SheetError::RevisionConflict);
+        }
+        let worksheet = document
+            .worksheets
+            .iter()
+            .find(|worksheet| &worksheet.id == worksheet_id)
+            .ok_or(SheetError::WorksheetNotFound)?;
+        let expected = changes
+            .keys()
+            .map(|cell| (*cell, worksheet.cells.get(cell).cloned()))
+            .collect();
+        self.sheet.apply_cell_batch_with(
+            document_id,
+            worksheet_id,
+            &expected,
+            changes,
+            |candidate, _| {
+                if candidate.revision != resulting_revision {
+                    return Err(SheetError::RevisionConflict);
+                }
+                Ok(())
+            },
+        )
     }
 
     pub fn lock_owner(
@@ -357,5 +412,30 @@ mod tests {
         let redone = sheet.redo(&doc.id, undone.revision).unwrap();
         assert_eq!(redone.revision, 4);
         assert_eq!(redone.worksheets[0].cells, committed.worksheets[0].cells);
+    }
+
+    #[test]
+    fn failed_write_ahead_callback_keeps_revision_history_and_lease() {
+        let mut server = SheetCollaborationService::new(
+            InMemorySheetDocumentRepository::new(),
+            SequentialSheetIdTool::new(),
+        );
+        let doc = server.create_document("Durable failure");
+        let ws = &doc.worksheets[0].id;
+        let cell = CellAddress { row: 0, column: 0 };
+        let user = server.connect().unwrap();
+        let lease = server.begin_edit(user, &doc.id, ws, &[cell], 0, 0).unwrap();
+        let changes = BTreeMap::from([(cell, Some(CellValue::Number(8.0)))]);
+        let failed: Result<SheetDocument, SheetCollaborationError> =
+            server.commit_with(user, lease.id, changes.clone(), 0, |_, _, _| {
+                Err(SheetCollaborationError::InvalidBatch)
+            });
+        assert_eq!(failed, Err(SheetCollaborationError::InvalidBatch));
+        assert_eq!(server.snapshot(&doc.id), Some(doc.clone()));
+        assert_eq!(server.lock_owner(&doc.id, ws, cell, 0), Ok(Some(user)));
+        assert_eq!(
+            server.commit(user, lease.id, changes, 0).unwrap().revision,
+            1
+        );
     }
 }
