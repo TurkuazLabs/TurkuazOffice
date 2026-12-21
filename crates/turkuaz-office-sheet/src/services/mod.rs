@@ -5,6 +5,8 @@
 // Aciklama: Cell model ve Sheet business service implementasyonlarini acar
 // Bagimli Oldugu Katman: Service
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod sheet_collaboration_host_service;
 pub mod sheet_collaboration_service;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod sheet_durable_collaboration_service;

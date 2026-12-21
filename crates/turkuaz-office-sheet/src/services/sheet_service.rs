@@ -297,9 +297,7 @@ where
         expected: &BTreeMap<CellAddress, Option<CellValue>>,
         changes: BTreeMap<CellAddress, Option<CellValue>>,
     ) -> Result<SheetDocument, SheetError> {
-        self.apply_cell_batch_with(document_id, worksheet_id, expected, changes, |_, _| {
-            Ok(())
-        })
+        self.apply_cell_batch_with(document_id, worksheet_id, expected, changes, |_, _| Ok(()))
     }
 
     pub(super) fn apply_cell_batch_with<E: From<SheetError>>(

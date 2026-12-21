@@ -62,5 +62,12 @@ otomatik silinmez. Gercek network auth, wire restart/ABA fencing, global ID
 registry, durable directory provisioning, compaction ve crash/repair
 kanitlari bekler. Ortak mod bu kapilar tamamlanmadan kullaniciya acilmaz.
 
+P0.13.4b2a guvenilir process-ici host siniri ekler. Shared ID ile belge
+routing, default-deny ACL, authentication adapter'a bagli baglanti,
+monotonik host saati ve yetki degisiminde principal-belge session fencing
+uygulanir. Gercek authentication, ACL/registry persistence ve transport
+henuz uygulanmaz. Opaque handle network token olarak cikartilamaz.
+Trusted storage provisioning ve ACL reload production kabul kosuludur.
+
 Ayrintili kod/test ve sonraki entegrasyon kapilari:
 [Collaboration Service](../../services/collaboration/README.md).

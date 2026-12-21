@@ -126,17 +126,43 @@ fn acknowledged_edits_survive_restart_and_lost_ack_retries_do_not_reapply() {
     assert_eq!(recovered.snapshot(fresh).unwrap(), before);
     assert_eq!(recovered.lock_owner(fresh, ws, A1, 0).unwrap(), None);
     let receipt = recovered
-        .commit(fresh, None, OP1, ws, BTreeMap::from([(A1, text("first"))]), 0)
+        .commit(
+            fresh,
+            None,
+            OP1,
+            ws,
+            BTreeMap::from([(A1, text("first"))]),
+            0,
+        )
         .unwrap();
-    assert_eq!((receipt.sequence, receipt.revision, receipt.replayed), (1, 1, true));
+    assert_eq!(
+        (receipt.sequence, receipt.revision, receipt.replayed),
+        (1, 1, true)
+    );
     assert_eq!(recovered.snapshot(fresh).unwrap(), before);
     assert_eq!(
-        recovered.commit(fresh, None, OP1, ws, BTreeMap::from([(A1, text("other"))]), 0),
+        recovered.commit(
+            fresh,
+            None,
+            OP1,
+            ws,
+            BTreeMap::from([(A1, text("other"))]),
+            0
+        ),
         Err(Error::OperationConflict)
     );
-    let stranger = recovered.connect("stranger", DocumentAccess::Write).unwrap();
+    let stranger = recovered
+        .connect("stranger", DocumentAccess::Write)
+        .unwrap();
     assert_eq!(
-        recovered.commit(stranger, None, OP1, ws, BTreeMap::from([(A1, text("first"))]), 0),
+        recovered.commit(
+            stranger,
+            None,
+            OP1,
+            ws,
+            BTreeMap::from([(A1, text("first"))]),
+            0
+        ),
         Err(Error::OperationConflict)
     );
 }
@@ -149,7 +175,14 @@ fn no_op_has_a_durable_receipt_without_revision_increment() {
     let user = server.connect("user", DocumentAccess::Write).unwrap();
     let lease = server.begin_edit(user, ws, &[A1], 0, 0).unwrap();
     let receipt = server
-        .commit(user, Some(lease.id), OP1, ws, BTreeMap::from([(A1, None)]), 0)
+        .commit(
+            user,
+            Some(lease.id),
+            OP1,
+            ws,
+            BTreeMap::from([(A1, None)]),
+            0,
+        )
         .unwrap();
     assert_eq!((receipt.sequence, receipt.revision), (1, 0));
     drop(server);
@@ -158,10 +191,20 @@ fn no_op_has_a_durable_receipt_without_revision_increment() {
     let replay = server
         .commit(user, None, OP1, ws, BTreeMap::from([(A1, None)]), 0)
         .unwrap();
-    assert_eq!((replay.sequence, replay.revision, replay.replayed), (1, 0, true));
+    assert_eq!(
+        (replay.sequence, replay.revision, replay.replayed),
+        (1, 0, true)
+    );
     let next = server.begin_edit(user, ws, &[A1], 0, 0).unwrap();
     let receipt = server
-        .commit(user, Some(next.id), OP2, ws, BTreeMap::from([(A1, text("yes"))]), 0)
+        .commit(
+            user,
+            Some(next.id),
+            OP2,
+            ws,
+            BTreeMap::from([(A1, text("yes"))]),
+            0,
+        )
         .unwrap();
     assert_eq!((receipt.sequence, receipt.revision), (2, 1));
 }
@@ -179,17 +222,38 @@ fn read_only_revoked_and_wrong_lease_requests_do_not_write() {
         Err(Error::Unauthorized)
     );
     assert_eq!(
-        server.commit(reader, Some(lease.id), OP1, ws, BTreeMap::from([(A1, text("bad"))]), 0),
+        server.commit(
+            reader,
+            Some(lease.id),
+            OP1,
+            ws,
+            BTreeMap::from([(A1, text("bad"))]),
+            0
+        ),
         Err(Error::Unauthorized)
     );
     let before = fs::metadata(&fixture.path).unwrap().len();
     assert_eq!(
-        server.commit(writer, None, OP1, ws, BTreeMap::from([(A1, text("bad"))]), 0),
+        server.commit(
+            writer,
+            None,
+            OP1,
+            ws,
+            BTreeMap::from([(A1, text("bad"))]),
+            0
+        ),
         Err(Error::MissingLease)
     );
     server.disconnect(writer);
     assert_eq!(
-        server.commit(writer, Some(lease.id), OP1, ws, BTreeMap::from([(A1, text("bad"))]), 0),
+        server.commit(
+            writer,
+            Some(lease.id),
+            OP1,
+            ws,
+            BTreeMap::from([(A1, text("bad"))]),
+            0
+        ),
         Err(Error::Unauthorized)
     );
     assert_eq!(fs::metadata(&fixture.path).unwrap().len(), before);

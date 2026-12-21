@@ -147,15 +147,15 @@ impl Operation {
                 })
                 .collect(),
         };
-        let data = TkoYamlTool::serialize(&dto)
-            .map_err(|_| DurableCollaborationError::InvalidJournal)?;
+        let data =
+            TkoYamlTool::serialize(&dto).map_err(|_| DurableCollaborationError::InvalidJournal)?;
         TkoArchiveTool::encode(&[(SHEET_COLLAB_JOURNAL_OPERATION, &data)])
             .map_err(|_| DurableCollaborationError::Capacity)
     }
 
     fn decode(bytes: &[u8]) -> Result<(String, Self), DurableCollaborationError> {
-        let mut entries = TkoArchiveTool::decode(bytes)
-            .map_err(|_| DurableCollaborationError::InvalidJournal)?;
+        let mut entries =
+            TkoArchiveTool::decode(bytes).map_err(|_| DurableCollaborationError::InvalidJournal)?;
         let data = entries
             .remove(SHEET_COLLAB_JOURNAL_OPERATION)
             .filter(|_| entries.is_empty())
@@ -175,7 +175,10 @@ impl Operation {
                 row: edit.row,
                 column: edit.column,
             };
-            if changes.insert(address, edit.value.map(CellValue::from)).is_some() {
+            if changes
+                .insert(address, edit.value.map(CellValue::from))
+                .is_some()
+            {
                 return Err(DurableCollaborationError::InvalidJournal);
             }
         }
@@ -499,7 +502,7 @@ fn valid_key(value: &str) -> bool {
         && value.bytes().any(|byte| byte != b'0')
 }
 
-fn valid_principal(value: &str) -> bool {
+pub(super) fn valid_principal(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= SHEET_COLLAB_PRINCIPAL_MAX_BYTES
         && value

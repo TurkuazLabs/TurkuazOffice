@@ -61,7 +61,9 @@ impl CollaborationJournal {
         if length > SHEET_COLLAB_JOURNAL_MAX_BYTES {
             return Err(JournalError::Capacity);
         }
-        let remaining = length.checked_sub(self.offset).ok_or(JournalError::Corrupt)?;
+        let remaining = length
+            .checked_sub(self.offset)
+            .ok_or(JournalError::Corrupt)?;
         if remaining == 0 {
             return Ok(None);
         }

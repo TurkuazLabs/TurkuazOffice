@@ -71,3 +71,8 @@ pub const SHEET_COLLAB_PRINCIPAL_MAX_BYTES: usize = 128;
 pub const SHEET_COLLAB_JOURNAL_HEADER: &str = "header.yml";
 pub const SHEET_COLLAB_JOURNAL_SNAPSHOT: &str = "snapshot.tko";
 pub const SHEET_COLLAB_JOURNAL_OPERATION: &str = "operation.yml";
+
+// Trusted host pilot bounds; admission never grants implicit access.
+pub const MAX_SHEET_COLLAB_HOST_DOCUMENTS: usize = 64;
+pub const MAX_SHEET_COLLAB_HOST_CONNECTIONS: usize = 256;
+pub const MAX_SHEET_COLLAB_HOST_GRANTS_PER_DOCUMENT: usize = 256;
