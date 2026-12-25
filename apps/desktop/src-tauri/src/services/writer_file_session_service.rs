@@ -1,7 +1,7 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src-tauri/src/services/writer_file_session_service.rs
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/services/writer_file_session_service.rs
 // # 📌 Amac: Acik Writer dosyasinin fingerprint, lock, read-only ve external-change durumunu yonetir
 // # 📌 Modul - FileType: Service - Rust
-// # Version: 0.2.0
+// # Version: 0.13.3
 // # Aciklama: Save conflict, cooperative lock sahipligi ve dis dosya degisikligi kararlarini Tool katmani uzerinden koordine eder
 // Bagimli Oldugu Katman: Service -> Tool
 
@@ -65,7 +65,7 @@ impl WriterFileSessionService {
     }
 
     pub fn reset_untracked(&mut self) {
-        self.release_current_lock();
+        let _ = self.release_current_lock();
         self.current = None;
     }
 
@@ -92,7 +92,7 @@ impl WriterFileSessionService {
             }
             Err(FileLockError::InvalidPath) => return Err(WriterFileSessionError::InvalidPath),
         };
-        self.release_current_lock();
+        let _ = self.release_current_lock();
         self.current = Some(WriterFileSession {
             document_id: document_id.to_owned(),
             path: path.to_path_buf(),
@@ -159,6 +159,11 @@ impl WriterFileSessionService {
             if session.read_only {
                 return Err(WriterFileSessionError::FileLocked);
             }
+            let lease = session
+                .lease
+                .as_ref()
+                .ok_or(WriterFileSessionError::FileLocked)?;
+            FileLockTool::verify_owner(lease).map_err(Self::map_lock_error)?;
             if Self::external_state(session)? != WriterExternalChangeState::Unchanged {
                 return Err(WriterFileSessionError::ExternalChangeConflict);
             }
@@ -177,10 +182,10 @@ impl WriterFileSessionService {
         })
     }
 
-    pub fn cancel_save(&self, prepared: &PreparedFileSave) {
-        if let Some(lease) = &prepared.new_lease {
-            let _ = FileLockTool::release(lease);
-        }
+    pub fn cancel_save(&self, prepared: PreparedFileSave) {
+        // The prepared save owns its new lease. RAII releases it on every
+        // abandoned or failed save, including fingerprint errors.
+        drop(prepared);
     }
 
     pub fn commit_save(
@@ -200,7 +205,7 @@ impl WriterFileSessionService {
         }
 
         let lease = prepared.new_lease;
-        self.release_current_lock();
+        let _ = self.release_current_lock();
         self.current = Some(WriterFileSession {
             document_id: document_id.to_owned(),
             path: prepared.target_path,
@@ -284,10 +289,15 @@ impl WriterFileSessionService {
         std::env::current_dir().map_or_else(|_| path.to_path_buf(), |current| current.join(path))
     }
 
-    fn release_current_lock(&mut self) {
-        if let Some(lease) = self.current.as_ref().and_then(|item| item.lease.as_ref()) {
-            let _ = FileLockTool::release(lease);
+    pub(crate) fn release_current_lock(&mut self) -> Result<(), WriterFileSessionError> {
+        if let Some(session) = self.current.as_mut()
+            && let Some(lease) = session.lease.as_mut()
+        {
+            FileLockTool::release(lease).map_err(Self::map_lock_error)?;
+            session.lease = None;
+            session.read_only = true;
         }
+        Ok(())
     }
 
     fn map_local_error(error: LocalFileError) -> WriterFileSessionError {
@@ -312,6 +322,6 @@ impl WriterFileSessionService {
 
 impl Drop for WriterFileSessionService {
     fn drop(&mut self) {
-        self.release_current_lock();
+        let _ = self.release_current_lock();
     }
 }

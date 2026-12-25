@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/services/clipboard.service.ts
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/services/clipboard.service.ts
 // # 📌 Amac: Writer copy/cut/paste representation secimi, sanitizer ve fragment mapping kurallarini yurutur
 // # 📌 Modul - FileType: Service - TypeScript
 // # Version: 0.2.0
@@ -14,6 +14,7 @@ import {
   WRITER_CLIPBOARD_FRAGMENT_SCHEMA_VERSION,
   WRITER_CLIPBOARD_ITALIC_TAGS,
   WRITER_CLIPBOARD_MAX_PAYLOAD_CHARS,
+  WRITER_CLIPBOARD_MAX_PARAGRAPHS,
   WRITER_CLIPBOARD_MAX_RUNS,
   WRITER_CLIPBOARD_MAX_TEXT_LENGTH,
   WRITER_CLIPBOARD_UNDERLINE_TAGS,
@@ -36,6 +37,7 @@ import type { ClipboardDomTool } from "../tools/clipboard-dom.tool";
 import type { ClipboardTool } from "../tools/clipboard.tool";
 import type {
   WriterCharacterStyleView,
+  WriterClipboardEditGuard,
   WriterParagraphView,
   WriterSelectionView,
   WriterStyledRunInputView,
@@ -50,6 +52,104 @@ export class ClipboardService {
     private readonly clipboardDomTool: ClipboardDomTool,
   ) {}
 
+  public pasteCrossParagraphSelection(event: ClipboardEvent): boolean {
+    const slices = this.writerSessionService.readCrossParagraphSelection();
+    if (slices === null) {
+      return false;
+    }
+    this.clipboardTool.consume(event);
+    const first = slices[0];
+    const transfer = this.clipboardTool.read(event);
+    if (first === undefined || transfer === null || this.repository.fileSession()?.readOnly === true) {
+      return true;
+    }
+    const runs = this.selectPasteRuns(
+      transfer,
+      this.writerSessionService.insertionStyle(first.paragraphId, first.startOffset),
+    );
+    if (runs !== null && runs.length > 0) {
+      void this.writerSessionService.replaceCrossParagraphSelection(slices, runs);
+    }
+    return true;
+  }
+
+  public cutCrossParagraphSelection(event: ClipboardEvent): boolean {
+    const slices = this.writerSessionService.readCrossParagraphSelection();
+    if (slices === null) {
+      return false;
+    }
+    this.clipboardTool.consume(event);
+    const document = this.repository.document();
+    if (document === null || this.repository.fileSession()?.readOnly === true ||
+        slices.some((slice) => document.paragraphs.find((item) => item.id === slice.paragraphId)?.plainText !== slice.liveText)) {
+      return true;
+    }
+    if (this.copyCrossParagraphSelection(event, slices)) {
+      void this.writerSessionService.deleteCrossParagraphSelection(slices);
+    }
+    return true;
+  }
+
+  public copyCrossParagraphSelection(
+    event: ClipboardEvent,
+    slices = this.writerSessionService.readCrossParagraphSelection(),
+  ): boolean {
+    const document = this.repository.document();
+    if (slices === null || document === null || slices.length < 2 ||
+        slices.length > WRITER_CLIPBOARD_MAX_PARAGRAPHS) {
+      return false;
+    }
+    const firstIndex = document.paragraphs.findIndex((item) => item.id === slices[0]?.paragraphId);
+    if (firstIndex < 0) {
+      return false;
+    }
+    const runs: ClipboardStyledRunModel[] = [];
+    const plainParts: string[] = [];
+    let allCanonical = true;
+    let length = slices.length - 1;
+    for (const [index, slice] of slices.entries()) {
+      const paragraph = document.paragraphs[firstIndex + index];
+      const chars = Array.from(slice.liveText);
+      if (paragraph?.id !== slice.paragraphId ||
+          slice.startOffset < 0 || slice.endOffset < slice.startOffset ||
+          slice.endOffset > chars.length) {
+        return false;
+      }
+      const text = chars.slice(slice.startOffset, slice.endOffset).join("");
+      length += slice.endOffset - slice.startOffset;
+      if (length > WRITER_CLIPBOARD_MAX_TEXT_LENGTH) {
+        return false;
+      }
+      plainParts.push(text);
+      if (paragraph.plainText !== slice.liveText) {
+        allCanonical = false;
+      }
+      if (index > 0) {
+        this.pushRun(runs, { text: "\n", style: this.toClipboardStyle(
+          paragraph.runs[0]?.style ?? this.writerSessionService.insertionStyle(paragraph.id, 0),
+        ) });
+      }
+      for (const run of this.sliceParagraphRuns(paragraph, slice)) {
+        this.pushRun(runs, run);
+      }
+    }
+    const plainText = plainParts.join("\n");
+    const fragment: WriterClipboardFragmentModel = {
+      kind: WRITER_CLIPBOARD_FRAGMENT_KIND,
+      schemaVersion: WRITER_CLIPBOARD_FRAGMENT_SCHEMA_VERSION,
+      runs,
+    };
+    const payload = allCanonical && runs.length <= WRITER_CLIPBOARD_MAX_RUNS
+      ? this.toWritePayload(fragment)
+      : { plainText, html: "", internalFragment: "" };
+    if (payload.plainText !== plainText ||
+        payload.internalFragment.length > WRITER_CLIPBOARD_MAX_PAYLOAD_CHARS ||
+        payload.html.length > WRITER_CLIPBOARD_MAX_PAYLOAD_CHARS) {
+      return this.clipboardTool.write(event, { plainText, html: "", internalFragment: "" });
+    }
+    return this.clipboardTool.write(event, payload);
+  }
+
   public copySelection(
     paragraphId: string,
     editor: HTMLElement,
@@ -59,11 +159,10 @@ export class ClipboardService {
     if (selection === null || selection.startOffset === selection.endOffset) {
       return;
     }
-    const fragment = this.fragmentFromSelection(selection);
-    if (fragment === null) {
-      return;
+    const payload = this.selectionPayload(selection, editor);
+    if (payload !== null) {
+      this.clipboardTool.write(event, payload);
     }
-    this.clipboardTool.write(event, this.toWritePayload(fragment));
   }
 
   public async cutSelection(
@@ -71,6 +170,8 @@ export class ClipboardService {
     editor: HTMLElement,
     event: ClipboardEvent,
   ): Promise<void> {
+    // Never permit the browser to delete text if the canonical cut fails.
+    this.clipboardTool.consume(event);
     if (this.repository.fileSession()?.readOnly === true) {
       return;
     }
@@ -78,15 +179,18 @@ export class ClipboardService {
     if (selection === null || selection.startOffset === selection.endOffset) {
       return;
     }
-    const fragment = this.fragmentFromSelection(selection);
-    if (fragment === null || !this.clipboardTool.write(event, this.toWritePayload(fragment))) {
+    const guard = this.editGuard(paragraphId, editor);
+    const payload = this.selectionPayload(selection, editor);
+    if (guard === null || payload === null || !this.clipboardTool.write(event, payload)) {
       return;
     }
+    this.flushDraftIfNeeded(paragraphId, editor, guard);
     await this.writerSessionService.replaceSelectionWithStyledRuns(
       paragraphId,
       selection.startOffset,
       selection.endOffset,
       [],
+      guard,
     );
   }
 
@@ -95,16 +199,16 @@ export class ClipboardService {
     editor: HTMLElement,
     event: ClipboardEvent,
   ): Promise<void> {
+    this.clipboardTool.consume(event);
     if (this.repository.fileSession()?.readOnly === true) {
       return;
     }
     const selection = this.writerSessionService.captureSelection(paragraphId, editor);
     const transfer = this.clipboardTool.read(event);
-    if (selection === null || transfer === null) {
+    const guard = this.editGuard(paragraphId, editor);
+    if (selection === null || transfer === null || guard === null) {
       return;
     }
-
-    this.clipboardTool.consume(event);
 
     const baseStyle = this.writerSessionService.insertionStyle(
       paragraphId,
@@ -112,23 +216,70 @@ export class ClipboardService {
     );
     const runs = this.selectPasteRuns(transfer, baseStyle);
     if (runs !== null && runs.length > 0) {
+      this.flushDraftIfNeeded(paragraphId, editor, guard);
       await this.writerSessionService.replaceSelectionWithStyledRuns(
         paragraphId,
         selection.startOffset,
         selection.endOffset,
         runs,
+        guard,
       );
       return;
     }
 
     const image = await this.clipboardTool.readImage(event);
-    if (image !== null) {
+    if (image !== null && this.repository.document()?.id === guard.documentId &&
+        (editor.textContent ?? "") === guard.paragraphText) {
+      this.flushDraftIfNeeded(paragraphId, editor, guard);
       await this.writerSessionService.insertImageData(
         paragraphId,
         image.mediaType,
         image.data,
+        "",
+        guard,
       );
     }
+  }
+
+  private editGuard(paragraphId: string, editor: HTMLElement): WriterClipboardEditGuard | null {
+    const document = this.repository.document();
+    if (document === null || !document.paragraphs.some((paragraph) => paragraph.id === paragraphId)) {
+      return null;
+    }
+    return { documentId: document.id, paragraphText: editor.textContent ?? "" };
+  }
+
+  private flushDraftIfNeeded(
+    paragraphId: string,
+    editor: HTMLElement,
+    guard: WriterClipboardEditGuard,
+  ): void {
+    const paragraph = this.repository.document()?.paragraphs.find((item) => item.id === paragraphId);
+    if (paragraph?.plainText !== guard.paragraphText) {
+      // Capture synchronously and enqueue before the guarded clipboard edit.
+      void this.writerSessionService.commitParagraphFromEditor(paragraphId, editor);
+    }
+  }
+
+  private selectionPayload(selection: WriterSelectionView, editor: HTMLElement): ClipboardWriteModel | null {
+    const liveText = editor.textContent ?? "";
+    const paragraph = this.repository.document()?.paragraphs.find((item) => item.id === selection.paragraphId);
+    const chars = Array.from(liveText);
+    if (selection.startOffset < 0 || selection.endOffset > chars.length ||
+        selection.startOffset >= selection.endOffset) {
+      return null;
+    }
+    if (paragraph?.plainText === liveText) {
+      const fragment = this.fragmentFromSelection(selection);
+      return fragment === null ? null : this.toWritePayload(fragment);
+    }
+    // Clipboard events are synchronous. Do not fabricate rich styles from
+    // an older canonical snapshot; copy the exact visible selection instead.
+    return {
+      plainText: chars.slice(selection.startOffset, selection.endOffset).join(""),
+      html: "",
+      internalFragment: "",
+    };
   }
 
   private fragmentFromSelection(
@@ -183,7 +334,9 @@ export class ClipboardService {
   private toWritePayload(fragment: WriterClipboardFragmentModel): ClipboardWriteModel {
     return {
       internalFragment: JSON.stringify(fragment),
-      html: fragment.runs.map((run) => this.runToHtml(run)).join(""),
+      html: fragment.runs.map((run) => run.text.split("\n")
+        .map((text) => text === "" ? "" : this.runToHtml({ ...run, text }))
+        .join("<br>")).join(""),
       plainText: fragment.runs.map((run) => run.text).join(""),
     };
   }
@@ -202,8 +355,9 @@ export class ClipboardService {
       return html.map((run) => this.toWriterRun(run));
     }
 
-    const plainText = this.normalizeInlineText(transfer.plainText);
-    if (plainText.length === 0 || Array.from(plainText).length > WRITER_CLIPBOARD_MAX_TEXT_LENGTH) {
+    const plainText = transfer.plainText.replace(/\u0000/gu, "").replace(/\r\n?/gu, "\n");
+    if (plainText.length === 0 || Array.from(plainText).length > WRITER_CLIPBOARD_MAX_TEXT_LENGTH ||
+        plainText.split("\n").length > WRITER_CLIPBOARD_MAX_PARAGRAPHS) {
       return null;
     }
     return [{ text: plainText, style: baseStyle }];
@@ -234,13 +388,16 @@ export class ClipboardService {
 
     const runs: ClipboardStyledRunModel[] = [];
     let totalLength = 0;
+    let paragraphCount = 1;
     for (const rawRun of parsed.runs) {
       const run = this.parseInternalRun(rawRun);
       if (run === null) {
         return null;
       }
       totalLength += Array.from(run.text).length;
-      if (totalLength > WRITER_CLIPBOARD_MAX_TEXT_LENGTH) {
+      paragraphCount += run.text.split("\n").length - 1;
+      if (totalLength > WRITER_CLIPBOARD_MAX_TEXT_LENGTH ||
+          paragraphCount > WRITER_CLIPBOARD_MAX_PARAGRAPHS) {
         return null;
       }
       this.pushRun(runs, run);
@@ -267,7 +424,7 @@ export class ClipboardService {
     ) {
       return null;
     }
-    const text = this.normalizeInlineText(value.text);
+    const text = value.text.replace(/\u0000/gu, "").replace(/\r\n?/gu, "\n");
     if (text.length === 0) {
       return null;
     }
@@ -294,48 +451,68 @@ export class ClipboardService {
     if (nodes === null) {
       return null;
     }
-    const output: ClipboardStyledRunModel[] = [];
-    for (const node of nodes) {
-      this.appendHtmlNode(node, this.toClipboardStyle(baseStyle), output);
-      if (output.length > WRITER_CLIPBOARD_MAX_RUNS) {
-        return null;
-      }
-    }
+    const output = this.htmlSequence(nodes, this.toClipboardStyle(baseStyle));
     const totalLength = output.reduce((total, run) => total + Array.from(run.text).length, 0);
-    if (totalLength === 0 || totalLength > WRITER_CLIPBOARD_MAX_TEXT_LENGTH) {
+    const paragraphCount = output.reduce((total, run) => total + run.text.split("\n").length - 1, 1);
+    if (totalLength === 0 || totalLength > WRITER_CLIPBOARD_MAX_TEXT_LENGTH ||
+        output.length > WRITER_CLIPBOARD_MAX_RUNS || paragraphCount > WRITER_CLIPBOARD_MAX_PARAGRAPHS) {
       return null;
     }
     return output;
   }
 
-  private appendHtmlNode(
-    node: ClipboardDomNodeModel,
+  private htmlSequence(
+    nodes: readonly ClipboardDomNodeModel[],
     inheritedStyle: ClipboardCharacterStyleModel,
-    output: ClipboardStyledRunModel[],
-  ): void {
-    if (node.kind === "text") {
-      const text = this.normalizeInlineText(node.text);
-      if (text.length > 0) {
-        this.pushRun(output, { text, style: inheritedStyle });
+  ): ClipboardStyledRunModel[] {
+    const output: ClipboardStyledRunModel[] = [];
+    let previousBlock = false;
+    let hasPrevious = false;
+    const visible = nodes.filter((node) => node.kind === "text" ||
+      !WRITER_CLIPBOARD_BLOCKED_TAGS.has(node.tagName));
+    for (const [index, node] of visible.entries()) {
+      const block = node.kind === "element" && WRITER_CLIPBOARD_BLOCK_TAGS.has(node.tagName);
+      const next = visible[index + 1];
+      const nextBlock = next?.kind === "element" && WRITER_CLIPBOARD_BLOCK_TAGS.has(next.tagName);
+      if (node.kind === "text" && /^\s+$/u.test(node.text) &&
+          (previousBlock || nextBlock)) {
+        // Ignore markup indentation between block siblings, not inline spaces.
+        continue;
       }
-      return;
+      let runs: ClipboardStyledRunModel[];
+      if (node.kind === "text") {
+        const text = this.normalizeInlineText(node.text);
+        if (text === "") {
+          continue;
+        }
+        runs = [{ text, style: inheritedStyle }];
+      } else {
+        const style = this.applyHtmlStyle(node.tagName, node.style, inheritedStyle);
+        if (WRITER_CLIPBOARD_BREAK_TAGS.has(node.tagName)) {
+          runs = [{ text: "\n", style }];
+        } else {
+          const children = node.children.filter((child) =>
+            child.kind !== "text" || !/^\s*$/u.test(child.text));
+          const placeholder = block && children.length === 1 &&
+            children[0]?.kind === "element" &&
+            WRITER_CLIPBOARD_BREAK_TAGS.has(children[0].tagName);
+          runs = placeholder ? [] : this.htmlSequence(node.children, style);
+        }
+      }
+      if (!block && runs.length === 0) {
+        continue;
+      }
+      if (hasPrevious && (previousBlock || block)) {
+        this.pushRun(output, { text: "\n", style: inheritedStyle });
+      }
+      for (const run of runs) {
+        this.pushRun(output, run);
+      }
+      // Empty blocks are meaningful; wrapper blocks do not add trailing breaks.
+      previousBlock = block;
+      hasPrevious = true;
     }
-
-    if (WRITER_CLIPBOARD_BLOCKED_TAGS.has(node.tagName)) {
-      return;
-    }
-    const style = this.applyHtmlStyle(node.tagName, node.style, inheritedStyle);
-    if (WRITER_CLIPBOARD_BREAK_TAGS.has(node.tagName)) {
-      this.pushRun(output, { text: " ", style });
-      return;
-    }
-
-    for (const child of node.children) {
-      this.appendHtmlNode(child, style, output);
-    }
-    if (WRITER_CLIPBOARD_BLOCK_TAGS.has(node.tagName)) {
-      this.appendBlockBreak(output, style);
-    }
+    return output;
   }
 
   private applyHtmlStyle(
@@ -351,34 +528,23 @@ export class ClipboardService {
   ): ClipboardCharacterStyleModel {
     const fontFamily = this.sanitizeFontFamily(css.fontFamily);
     const fontSizeHalfPoints = this.parseCssFontSize(css.fontSize);
-    const numericWeight = Number.parseInt(css.fontWeight, 10);
+    const weight = css.fontWeight.trim().toLowerCase();
+    const numericWeight = Number.parseInt(weight, 10);
+    const fontStyle = css.fontStyle.trim().toLowerCase();
+    const decoration = css.textDecoration.trim().toLowerCase();
     return {
-      bold:
-        inherited.bold ||
-        WRITER_CLIPBOARD_BOLD_TAGS.has(tagName) ||
-        css.fontWeight.toLowerCase() === "bold" ||
-        (Number.isFinite(numericWeight) && numericWeight >= 600),
-      italic:
-        inherited.italic ||
-        WRITER_CLIPBOARD_ITALIC_TAGS.has(tagName) ||
-        ["italic", "oblique"].includes(css.fontStyle.toLowerCase()),
-      underline:
-        inherited.underline ||
-        WRITER_CLIPBOARD_UNDERLINE_TAGS.has(tagName) ||
-        css.textDecoration.toLowerCase().includes("underline"),
+      bold: weight === "normal" ? false : Number.isFinite(numericWeight)
+        ? numericWeight >= 600
+        : inherited.bold || WRITER_CLIPBOARD_BOLD_TAGS.has(tagName) || weight === "bold",
+      italic: fontStyle === "normal" ? false
+        : inherited.italic || WRITER_CLIPBOARD_ITALIC_TAGS.has(tagName) ||
+          ["italic", "oblique"].includes(fontStyle),
+      underline: decoration === "none" ? false
+        : inherited.underline || WRITER_CLIPBOARD_UNDERLINE_TAGS.has(tagName) ||
+          decoration.includes("underline"),
       fontFamily: fontFamily ?? inherited.fontFamily,
       fontSizeHalfPoints: fontSizeHalfPoints ?? inherited.fontSizeHalfPoints,
     };
-  }
-
-  private appendBlockBreak(
-    output: ClipboardStyledRunModel[],
-    style: ClipboardCharacterStyleModel,
-  ): void {
-    const last = output.at(-1);
-    if (last !== undefined && !/\s$/u.test(last.text)) {
-      this.pushRun(output, { text: " ", style });
-    }
   }
 
   private sanitizeFontFamily(value: string): string | null {

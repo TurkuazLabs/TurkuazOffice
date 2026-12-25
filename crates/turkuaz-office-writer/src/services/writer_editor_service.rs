@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/crates/turkuaz-office-writer/src/services/writer_editor_service.rs
+// # 📄 Dosya Yolu: REPO_ROOT/crates/turkuaz-office-writer/src/services/writer_editor_service.rs
 // # 📌 Amac: Writer belge yasam dongusu, command ve undo/redo is kurallarini koordine eder
 // # 📌 Modul - FileType: Writer - Rust
 // # Version: 0.2.0
@@ -43,6 +43,7 @@ impl From<WriterTemplateError> for WriterEditorError {
 struct CommandHistory {
     undo: Vec<WriterDocument>,
     redo: Vec<WriterDocument>,
+    typing_group: Option<String>,
 }
 
 pub struct WriterEditorService<R, I>
@@ -133,6 +134,7 @@ where
         WriterCommandService::apply(&mut document, &command, &self.id_tool)?;
 
         let history = self.history.entry(id.clone()).or_default();
+        history.typing_group = None;
         history.undo.push(before);
         if history.undo.len() > self.history_limit {
             let overflow = history.undo.len() - self.history_limit;
@@ -147,6 +149,15 @@ where
         &mut self,
         id: &DocumentId,
         commands: &[WriterCommand],
+    ) -> Result<WriterDocument, WriterEditorError> {
+        self.execute_batch_with_typing_group(id, commands, None)
+    }
+
+    pub fn execute_batch_with_typing_group(
+        &mut self,
+        id: &DocumentId,
+        commands: &[WriterCommand],
+        typing_group: Option<&str>,
     ) -> Result<WriterDocument, WriterEditorError> {
         if commands.is_empty() {
             return Err(WriterEditorError::Command(WriterCommandError::EmptyCommand));
@@ -164,7 +175,15 @@ where
         document.revision = before.revision.saturating_add(1);
 
         let history = self.history.entry(id.clone()).or_default();
-        history.undo.push(before);
+        // Only a single plain insertion may join an explicitly scoped group.
+        // Other mutations, undo and redo always close the group.
+        let group = typing_group.filter(|group| {
+            !group.is_empty() && matches!(commands, [WriterCommand::InsertText { .. }])
+        });
+        if group.is_none() || history.typing_group.as_deref() != group || history.undo.is_empty() {
+            history.undo.push(before);
+        }
+        history.typing_group = group.map(str::to_owned);
         if history.undo.len() > self.history_limit {
             let overflow = history.undo.len() - self.history_limit;
             drop(history.undo.drain(0..overflow));
@@ -211,6 +230,7 @@ where
             .find(id)
             .ok_or(WriterEditorError::DocumentNotFound)?;
         let history = self.history.entry(id.clone()).or_default();
+        history.typing_group = None;
         let mut previous = history.undo.pop().ok_or(WriterEditorError::NothingToUndo)?;
         previous.revision = current.revision.saturating_add(1);
         history.redo.push(current);
@@ -224,6 +244,7 @@ where
             .find(id)
             .ok_or(WriterEditorError::DocumentNotFound)?;
         let history = self.history.entry(id.clone()).or_default();
+        history.typing_group = None;
         let mut next = history.redo.pop().ok_or(WriterEditorError::NothingToRedo)?;
         next.revision = current.revision.saturating_add(1);
         history.undo.push(current);

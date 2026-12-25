@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/views/sheet-properties-sidebar.tsx
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/views/sheet-properties-sidebar.tsx
 // # 📌 Amac: Calc benzeri sag panelde secili hucrenin gercek Sheet bicim ozelliklerini duzenler
 // # 📌 Modul - FileType: View - TSX
 // Version: 0.5.0
@@ -13,6 +13,7 @@ import {
 } from "../config/sheet";
 import type { SheetController } from "../controllers/sheet.controller";
 import type { LanguageService } from "../language/language-service";
+import { sheetDiagnosticCode, sheetErrorMessage } from "../language/sheet-error-message";
 import type { SheetSessionRepository } from "../repositories/sheet-session.repository";
 import type { SheetCellValueView, SheetHorizontalAlignmentView } from "./sheet-types";
 
@@ -70,7 +71,7 @@ export function SheetPropertiesSidebar(props: SheetPropertiesSidebarProps) {
             </div>
             <div>
               <dt>{props.language.text("sheetEvaluatedValue")}</dt>
-              <dd>{(selection()?.evaluationErrorCode ?? valueText(selection()?.evaluatedValue ?? null)) || "-"}</dd>
+              <dd data-error-code={sheetDiagnosticCode(selection()?.evaluationErrorCode)}>{(selection()?.evaluationErrorCode ? sheetErrorMessage(props.language, selection()?.evaluationErrorCode) : valueText(selection()?.evaluatedValue ?? null)) || "-"}</dd>
             </div>
           </dl>
         </section>

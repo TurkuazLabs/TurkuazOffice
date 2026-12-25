@@ -109,6 +109,9 @@ $Files = Get-ChildItem -Path $Root -Recurse -File | Where-Object {
 }
 
 foreach ($File in $Files) {
+    # Generated lockfiles must retain the resolver schema.
+    if ($File.FullName -eq (Join-Path $Root "apps/desktop/package-lock.json") -or
+        $File.FullName -eq (Join-Path $Root "apps/web/package-lock.json")) { continue }
     $Head = Get-Content -Path $File.FullName -TotalCount 14 -Raw
     if ($Head -notmatch "Dosya Yolu") {
         throw "Header eksik: $($File.FullName)"

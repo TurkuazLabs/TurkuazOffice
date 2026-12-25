@@ -1,15 +1,52 @@
 /*
-# 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/web/src/views/app.css
+# 📄 Dosya Yolu: REPO_ROOT/apps/web/src/views/app.css
 # 📌 Amac: M3 Web foundation ana View stilini tanimlar
 # 📌 Modul - FileType: View - CSS
-# Version: 0.4.0
+# Version: 0.4.1
 # Aciklama: Basit responsive foundation durum karti gorunumunu saglar
 # Bagimli Oldugu Katman: View
 */
 
 :root {
   font-family: Inter, system-ui, sans-serif;
-  color-scheme: light dark;
+  color-scheme: light;
+  --to-web-background: #F5F5F7;
+  --to-web-surface: #FFFFFF;
+  --to-web-surface-muted: #ECECEF;
+  --to-web-text: #1D1D1F;
+  --to-web-text-muted: #5B5B60;
+  --to-web-primary: #005DB8;
+  --to-web-on-primary: #FFFFFF;
+  --to-web-accent: #0A84FF;
+  --to-web-border: #787880;
+  --to-web-focus: #0055A5;
+  --to-web-success: #166534;
+  --to-web-warning: #92400E;
+  --to-web-error: #B91C1C;
+  --to-web-info: #1D4ED8;
+  color: var(--to-web-text);
+  background: var(--to-web-background);
+}
+
+/* DevStandards v3.6.1 palette candidate 2afad1d1d34ce7cd88443aeee9f608d53dad33c0; existing OS preference. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --to-web-background: #202020;
+    --to-web-surface: #2B2B2B;
+    --to-web-surface-muted: #383838;
+    --to-web-text: #F5F5F5;
+    --to-web-text-muted: #C8C8C8;
+    --to-web-primary: #8EC5FF;
+    --to-web-on-primary: #101B2A;
+    --to-web-accent: #60CDFF;
+    --to-web-border: #8C8C8C;
+    --to-web-focus: #9BCBFF;
+    --to-web-success: #86EFAC;
+    --to-web-warning: #FDE68A;
+    --to-web-error: #FCA5A5;
+    --to-web-info: #93C5FD;
+  }
 }
 
 body {
@@ -28,13 +65,15 @@ body {
 
 .status-card {
   width: min(720px, 100%);
-  border: 1px solid currentColor;
+  border: 1px solid var(--to-web-border);
+  background: var(--to-web-surface);
   border-radius: 1rem;
   padding: 2rem;
   box-sizing: border-box;
 }
 
 .eyebrow {
+  color: var(--to-web-text-muted);
   margin: 0 0 0.5rem;
   font-size: 0.85rem;
   text-transform: uppercase;
@@ -49,7 +88,7 @@ body {
 }
 
 .status-grid div {
-  border-top: 1px solid currentColor;
+  border-top: 1px solid var(--to-web-border);
   padding-top: 0.75rem;
 }
 

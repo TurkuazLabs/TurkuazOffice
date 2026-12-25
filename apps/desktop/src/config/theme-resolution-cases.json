@@ -1,0 +1,320 @@
+{
+  "_turkuaz_header": [
+    "# Dosya Yolu: REPO_ROOT/apps/desktop/src/config/theme-resolution-cases.json",
+    "# Amac: Pinned DevStandards theme resolver kabul fixture verileri",
+    "# Modul - FileType: Config - JSON",
+    "# Version: 0.13.1",
+    "# Aciklama: BURAK-THEME-001 v3.6.0, pin 95f9ea8361a83fe71d93b470db725437115c9476; cases degistirilmemistir",
+    "# Bagimli Oldugu Katman: Config -> Test"
+  ],
+  "schema_version": 1,
+  "cases": [
+    {
+      "id": "before-light",
+      "input": {
+        "selection": "auto",
+        "method": "time",
+        "now": "06:59",
+        "light_start": "07:00",
+        "dark_start": "19:00",
+        "system_theme": null
+      },
+      "expected": {
+        "theme": "dark",
+        "fallback": false
+      }
+    },
+    {
+      "id": "light-start",
+      "input": {
+        "selection": "auto",
+        "method": "time",
+        "now": "07:00",
+        "light_start": "07:00",
+        "dark_start": "19:00",
+        "system_theme": null
+      },
+      "expected": {
+        "theme": "light",
+        "fallback": false
+      }
+    },
+    {
+      "id": "before-dark",
+      "input": {
+        "selection": "auto",
+        "method": "time",
+        "now": "18:59",
+        "light_start": "07:00",
+        "dark_start": "19:00",
+        "system_theme": null
+      },
+      "expected": {
+        "theme": "light",
+        "fallback": false
+      }
+    },
+    {
+      "id": "dark-start",
+      "input": {
+        "selection": "auto",
+        "method": "time",
+        "now": "19:00",
+        "light_start": "07:00",
+        "dark_start": "19:00",
+        "system_theme": null
+      },
+      "expected": {
+        "theme": "dark",
+        "fallback": false
+      }
+    },
+    {
+      "id": "midnight",
+      "input": {
+        "selection": "auto",
+        "method": "time",
+        "now": "00:00",
+        "light_start": "07:00",
+        "dark_start": "19:00",
+        "system_theme": null
+      },
+      "expected": {
+        "theme": "dark",
+        "fallback": false
+      }
+    },
+    {
+      "id": "custom-start",
+      "input": {
+        "selection": "auto",
+        "method": "time",
+        "now": "08:15",
+        "light_start": "08:15",
+        "dark_start": "20:45",
+        "system_theme": null
+      },
+      "expected": {
+        "theme": "light",
+        "fallback": false
+      }
+    },
+    {
+      "id": "custom-end",
+      "input": {
+        "selection": "auto",
+        "method": "time",
+        "now": "20:45",
+        "light_start": "08:15",
+        "dark_start": "20:45",
+        "system_theme": null
+      },
+      "expected": {
+        "theme": "dark",
+        "fallback": false
+      }
+    },
+    {
+      "id": "wrap-before",
+      "input": {
+        "selection": "auto",
+        "method": "time",
+        "now": "19:59",
+        "light_start": "20:00",
+        "dark_start": "06:00",
+        "system_theme": null
+      },
+      "expected": {
+        "theme": "dark",
+        "fallback": false
+      }
+    },
+    {
+      "id": "wrap-start",
+      "input": {
+        "selection": "auto",
+        "method": "time",
+        "now": "20:00",
+        "light_start": "20:00",
+        "dark_start": "06:00",
+        "system_theme": null
+      },
+      "expected": {
+        "theme": "light",
+        "fallback": false
+      }
+    },
+    {
+      "id": "wrap-midnight",
+      "input": {
+        "selection": "auto",
+        "method": "time",
+        "now": "00:00",
+        "light_start": "20:00",
+        "dark_start": "06:00",
+        "system_theme": null
+      },
+      "expected": {
+        "theme": "light",
+        "fallback": false
+      }
+    },
+    {
+      "id": "wrap-end",
+      "input": {
+        "selection": "auto",
+        "method": "time",
+        "now": "06:00",
+        "light_start": "20:00",
+        "dark_start": "06:00",
+        "system_theme": null
+      },
+      "expected": {
+        "theme": "dark",
+        "fallback": false
+      }
+    },
+    {
+      "id": "manual-light",
+      "input": {
+        "selection": "light",
+        "method": "time",
+        "now": "23:00",
+        "light_start": "07:00",
+        "dark_start": "19:00",
+        "system_theme": "dark"
+      },
+      "expected": {
+        "theme": "light",
+        "fallback": false
+      }
+    },
+    {
+      "id": "manual-dark",
+      "input": {
+        "selection": "dark",
+        "method": "system",
+        "now": "12:00",
+        "light_start": "07:00",
+        "dark_start": "19:00",
+        "system_theme": "light"
+      },
+      "expected": {
+        "theme": "dark",
+        "fallback": false
+      }
+    },
+    {
+      "id": "manual-turkuaz",
+      "input": {
+        "selection": "turkuaz",
+        "method": "system",
+        "now": "23:00",
+        "light_start": "07:00",
+        "dark_start": "19:00",
+        "system_theme": "dark"
+      },
+      "expected": {
+        "theme": "turkuaz",
+        "fallback": false
+      }
+    },
+    {
+      "id": "os-light",
+      "input": {
+        "selection": "auto",
+        "method": "system",
+        "now": "23:00",
+        "light_start": "07:00",
+        "dark_start": "19:00",
+        "system_theme": "light"
+      },
+      "expected": {
+        "theme": "light",
+        "fallback": false
+      }
+    },
+    {
+      "id": "os-dark",
+      "input": {
+        "selection": "auto",
+        "method": "system",
+        "now": "12:00",
+        "light_start": "07:00",
+        "dark_start": "19:00",
+        "system_theme": "dark"
+      },
+      "expected": {
+        "theme": "dark",
+        "fallback": false
+      }
+    },
+    {
+      "id": "os-unavailable-light",
+      "input": {
+        "selection": "auto",
+        "method": "system",
+        "now": "12:00",
+        "light_start": "07:00",
+        "dark_start": "19:00",
+        "system_theme": null
+      },
+      "expected": {
+        "theme": "light",
+        "fallback": true
+      }
+    },
+    {
+      "id": "os-unavailable-dark",
+      "input": {
+        "selection": "auto",
+        "method": "system",
+        "now": "23:00",
+        "light_start": "07:00",
+        "dark_start": "19:00",
+        "system_theme": null
+      },
+      "expected": {
+        "theme": "dark",
+        "fallback": true
+      }
+    }
+  ],
+  "invalid_cases": [
+    {
+      "id": "equal-schedule",
+      "field": "dark_start",
+      "value": "07:00"
+    },
+    {
+      "id": "bad-hour",
+      "field": "light_start",
+      "value": "24:00"
+    },
+    {
+      "id": "bad-minute",
+      "field": "dark_start",
+      "value": "19:60"
+    },
+    {
+      "id": "bad-format",
+      "field": "now",
+      "value": "7:00"
+    },
+    {
+      "id": "bad-selection",
+      "field": "selection",
+      "value": "default"
+    },
+    {
+      "id": "bad-method",
+      "field": "method",
+      "value": "automatic"
+    },
+    {
+      "id": "bad-system-theme",
+      "field": "system_theme",
+      "value": "turkuaz"
+    }
+  ]
+}

@@ -1,8 +1,9 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/views/writer-ribbon.tsx
-// # 📌 Amac: Writer klasik menu ve iki katmanli kelime islemci arac cubugunu render eder
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/views/writer-ribbon.tsx
+// # 📌 Amac: Writer klasik menu ve baglamsal bicimlendirme arac cubugunu render eder
 // # 📌 Modul - FileType: View - TSX
-// Version: 0.12.0
-// Aciklama: LibreOffice benzeri menu satiri, standart belge komutlari, font ve paragraph kontrollerini Turkuaz Office kimligiyle sunar
+// Version: 0.12.1
+// Office quick actions and themes revision: 0.13.1 (shared milestone unchanged)
+// Aciklama: Dosya menusu, font ve paragraf kontrollerini sunar; hizli dosya aksiyonlari ortak sol paneldedir
 // Bagimli Oldugu Katman: View -> Controller -> Language -> Config
 
 import { For, Show } from "solid-js";
@@ -21,74 +22,12 @@ import type { WriterController } from "../controllers/writer.controller";
 import type { LanguageService } from "../language/language-service";
 import type { DesktopLabelKey } from "../language/labels";
 import type { WriterTextAlignmentView } from "./writer-types";
+import { createExclusiveMenubar } from "./exclusive-menubar";
 
 interface WriterRibbonProps {
   readonly controller: WriterController;
   readonly language: LanguageService;
   readonly onFind: () => void;
-}
-
-type WriterToolbarIconName =
-  | "new"
-  | "open"
-  | "save"
-  | "pdf"
-  | "print"
-  | "undo"
-  | "redo";
-
-function WriterToolbarIcon(props: { readonly name: WriterToolbarIconName }) {
-  switch (props.name) {
-    case "new":
-      return (
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M6 3h8l4 4v14H6z" />
-          <path d="M14 3v5h5M12 11v6M9 14h6" />
-        </svg>
-      );
-    case "open":
-      return (
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M3 7h7l2 2h9l-2 10H4z" />
-          <path d="M4 7V5h6l2 2" />
-        </svg>
-      );
-    case "save":
-      return (
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M5 3h12l2 2v16H5z" />
-          <path d="M8 3v6h8V3M8 15h8v6H8z" />
-        </svg>
-      );
-    case "pdf":
-      return (
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M6 3h9l4 4v14H6z" />
-          <path d="M15 3v5h5M9 13h6M9 16h6" />
-        </svg>
-      );
-    case "print":
-      return (
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M7 8V3h10v5M7 17H4v-7h16v7h-3" />
-          <path d="M7 14h10v7H7z" />
-        </svg>
-      );
-    case "undo":
-      return (
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M9 7 4 12l5 5" />
-          <path d="M5 12h8a6 6 0 0 1 6 6" />
-        </svg>
-      );
-    case "redo":
-      return (
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="m15 7 5 5-5 5" />
-          <path d="M19 12h-8a6 6 0 0 0-6 6" />
-        </svg>
-      );
-  }
 }
 
 function AlignmentIcon(props: { readonly alignment: WriterTextAlignmentView }) {
@@ -117,6 +56,10 @@ function AlignmentIcon(props: { readonly alignment: WriterTextAlignmentView }) {
 }
 
 export function WriterRibbon(props: WriterRibbonProps) {
+  let menuBar!: HTMLElement;
+
+  const { onMenuClick } = createExclusiveMenubar(() => menuBar, "writer-menu");
+
   const formatState = () => props.controller.formatState();
   const preserveEditorSelection = (event: MouseEvent) => event.preventDefault();
   const flushBeforeSelectFocus = () => void props.controller.flushFocusedParagraph();
@@ -140,23 +83,23 @@ export function WriterRibbon(props: WriterRibbonProps) {
 
   return (
     <section class="writer-ribbon" aria-label={props.language.text("ribbonLabel")}>
-      <nav class="writer-menubar" aria-label={props.language.text("ribbonLabel")}>
+      <nav ref={menuBar} class="writer-menubar" aria-label={props.language.text("ribbonLabel")} onClick={onMenuClick}>
         <details class="writer-menu">
           <summary>{props.language.text("menuFile")}</summary>
           <div class="writer-menu__popup">
-            <button type="button" onClick={() => void props.controller.createDocument()}>
+            <button type="button" aria-keyshortcuts={WRITER_ARIA_SHORTCUTS.newDocument} onClick={() => void props.controller.createDocument()}>
               <span>{props.language.text("newDocument")}</span>
               <kbd>{WRITER_SHORTCUT_HINTS.newDocument}</kbd>
             </button>
-            <button type="button" onClick={() => void props.controller.openDocument()}>
+            <button type="button" aria-keyshortcuts={WRITER_ARIA_SHORTCUTS.open} onClick={() => void props.controller.openDocument()}>
               <span>{props.language.text("open")}</span>
               <kbd>{WRITER_SHORTCUT_HINTS.open}</kbd>
             </button>
-            <button type="button" onClick={() => void props.controller.saveDocument()}>
+            <button type="button" aria-keyshortcuts={WRITER_ARIA_SHORTCUTS.save} onClick={() => void props.controller.saveDocument()}>
               <span>{props.language.text("save")}</span>
               <kbd>{WRITER_SHORTCUT_HINTS.save}</kbd>
             </button>
-            <button type="button" onClick={() => void props.controller.saveDocumentAs()}>
+            <button type="button" aria-keyshortcuts={WRITER_ARIA_SHORTCUTS.saveAs} onClick={() => void props.controller.saveDocumentAs()}>
               <span>{props.language.text("saveAs")}</span>
               <kbd>{WRITER_SHORTCUT_HINTS.saveAs}</kbd>
             </button>
@@ -170,11 +113,11 @@ export function WriterRibbon(props: WriterRibbonProps) {
             <button type="button" onClick={() => void props.controller.exportPdf()}>
               {props.language.text("exportPdf")}
             </button>
-            <button type="button" onClick={() => void props.controller.printDocument()}>
+            <button type="button" aria-keyshortcuts={WRITER_ARIA_SHORTCUTS.print} onClick={() => void props.controller.printDocument()}>
               <span>{props.language.text("print")}</span>
               <kbd>{WRITER_SHORTCUT_HINTS.print}</kbd>
             </button>
-            <button type="button" onClick={() => void props.controller.openPrintPreview()}>
+            <button type="button" aria-keyshortcuts={WRITER_ARIA_SHORTCUTS.printPreview} onClick={() => void props.controller.openPrintPreview()}>
               <span>{props.language.text("printPreviewTitle")}</span>
               <kbd>{WRITER_SHORTCUT_HINTS.printPreview}</kbd>
             </button>
@@ -210,11 +153,11 @@ export function WriterRibbon(props: WriterRibbonProps) {
         <details class="writer-menu">
           <summary>{props.language.text("menuEdit")}</summary>
           <div class="writer-menu__popup">
-            <button type="button" onClick={() => void props.controller.undo()}>
+            <button type="button" aria-keyshortcuts={WRITER_ARIA_SHORTCUTS.undo} onClick={() => void props.controller.undo()}>
               <span>{props.language.text("undo")}</span>
               <kbd>{WRITER_SHORTCUT_HINTS.undo}</kbd>
             </button>
-            <button type="button" onClick={() => void props.controller.redo()}>
+            <button type="button" aria-keyshortcuts={WRITER_ARIA_SHORTCUTS.redo} onClick={() => void props.controller.redo()}>
               <span>{props.language.text("redo")}</span>
               <kbd>{WRITER_SHORTCUT_HINTS.redo}</kbd>
             </button>
@@ -315,84 +258,6 @@ export function WriterRibbon(props: WriterRibbonProps) {
           {props.language.text("menuHelp")}
         </span>
       </nav>
-
-      <div class="writer-toolbar writer-toolbar--standard" role="toolbar" aria-label={props.language.text("documentGroup")}>
-        <button
-          type="button"
-          class="writer-tool-button"
-          title={`${props.language.text("newDocument")} — ${WRITER_SHORTCUT_HINTS.newDocument}`}
-          aria-label={props.language.text("newDocument")}
-          aria-keyshortcuts={WRITER_ARIA_SHORTCUTS.newDocument}
-          onClick={() => void props.controller.createDocument()}
-        >
-          <WriterToolbarIcon name="new" />
-        </button>
-        <button
-          type="button"
-          class="writer-tool-button"
-          title={`${props.language.text("open")} — ${WRITER_SHORTCUT_HINTS.open}`}
-          aria-label={props.language.text("open")}
-          aria-keyshortcuts={WRITER_ARIA_SHORTCUTS.open}
-          onClick={() => void props.controller.openDocument()}
-        >
-          <WriterToolbarIcon name="open" />
-        </button>
-        <button
-          type="button"
-          class="writer-tool-button"
-          title={`${props.language.text("save")} — ${WRITER_SHORTCUT_HINTS.save}`}
-          aria-label={props.language.text("save")}
-          aria-keyshortcuts={WRITER_ARIA_SHORTCUTS.save}
-          onClick={() => void props.controller.saveDocument()}
-        >
-          <WriterToolbarIcon name="save" />
-        </button>
-
-        <span class="writer-toolbar__separator" />
-
-        <button
-          type="button"
-          class="writer-tool-button"
-          title={props.language.text("exportPdf")}
-          aria-label={props.language.text("exportPdf")}
-          onClick={() => void props.controller.exportPdf()}
-        >
-          <WriterToolbarIcon name="pdf" />
-        </button>
-        <button
-          type="button"
-          class="writer-tool-button"
-          title={`${props.language.text("print")} — ${WRITER_SHORTCUT_HINTS.print}`}
-          aria-label={props.language.text("print")}
-          aria-keyshortcuts={WRITER_ARIA_SHORTCUTS.print}
-          onClick={() => void props.controller.printDocument()}
-        >
-          <WriterToolbarIcon name="print" />
-        </button>
-
-        <span class="writer-toolbar__separator" />
-
-        <button
-          type="button"
-          class="writer-tool-button"
-          title={props.language.text("undo")}
-          aria-label={props.language.text("undo")}
-          aria-keyshortcuts={WRITER_ARIA_SHORTCUTS.undo}
-          onClick={() => void props.controller.undo()}
-        >
-          <WriterToolbarIcon name="undo" />
-        </button>
-        <button
-          type="button"
-          class="writer-tool-button"
-          title={props.language.text("redo")}
-          aria-label={props.language.text("redo")}
-          aria-keyshortcuts={WRITER_ARIA_SHORTCUTS.redo}
-          onClick={() => void props.controller.redo()}
-        >
-          <WriterToolbarIcon name="redo" />
-        </button>
-      </div>
 
       <div class="writer-toolbar writer-toolbar--format" role="toolbar" aria-label={props.language.text("fontGroup")}>
         <label class="sr-only" for="writer-font-family">

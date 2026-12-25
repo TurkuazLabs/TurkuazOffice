@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# 📄 Dosya Yolu: E:/Projects/TurkuazOffice/tools/build-web-wasm.sh
+# 📄 Dosya Yolu: REPO_ROOT/tools/build-web-wasm.sh
 # 📌 Amac: Rust Web aggregate bridge wasm32 binarysini pinned wasm-bindgen ile browser-ready JS/WASM artifactina donusturur
 # 📌 Modul - FileType: Tool - Shell
-# Version: 0.2.0
+# Version: 0.2.1
 # Aciklama: Core capability + Writer TKO codec bridge release build, generated binding ve export kontrat kontrolunu tek komutta toplar
 # Bagimli Oldugu Katman: Tool | Config
 
@@ -27,7 +27,7 @@ if [[ "$ACTUAL_VERSION" != "$WASM_BINDGEN_VERSION" ]]; then
   exit 1
 fi
 
-cargo build \
+cargo build --locked \
   -p "$WASM_CRATE" \
   --release \
   --target "$WASM_TARGET"
