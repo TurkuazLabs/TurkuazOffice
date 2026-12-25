@@ -221,7 +221,7 @@ input {
 
 .toolbar-button--primary {
   background: var(--to-accent);
-  color: #ffffff;
+  color: var(--to-on-primary);
 }
 
 .toolbar-button--primary:hover:not(:disabled) {
@@ -709,7 +709,7 @@ input {
 
 .office-module-switcher__button--active {
   background: var(--to-accent);
-  color: #ffffff;
+  color: var(--to-on-primary);
   font-weight: 600;
 }
 

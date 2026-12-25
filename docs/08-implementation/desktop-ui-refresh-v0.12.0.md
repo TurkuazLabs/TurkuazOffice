@@ -100,3 +100,9 @@ Yerel TypeScript/Vite build ve 41 test dosyasi, 378 test PASS. Native WebView ve
 - NON_GOALS: Dogrudan PDF export (PDF yazicisi sistem dialogunda varsa kullanilir), grafik/conditional color ve filter/sort gorunum aktarimi, custom paper/margin, printer discovery/spool garantisi. Print/PDF sonrasi kaynak belge degismez; format/schema veya paket dagitim yolu degismez.
 - BLOCKERS: Yeni exact-head CI, native GUI ve gercek yazici/PDF cikti kabul testi. CI smoke fiziksel print komutu gondermez. Yerel build PASS; 45 test dosyasi, 424 test PASS; Python syntax PASS. Onceki tema adayi 173da47'de uc CI workflow PASS.
 - REPO_BRANCH: TurkuazLabs/TurkuazOffice / integration/community-beta / draft PR #94. Main merge, tag, production release veya deploy yoktur.
+
+## P0.13.1 tema paleti revizyonu (25 Aralık 2026)
+
+- Yalnız semantik açık/koyu tema renkleri DevStandards v3.6.1 adayı `2afad1d1d34ce7cd88443aeee9f608d53dad33c0` ile güncellendi. Açık tema macOS, koyu tema Windows 11 esintili nötr tonlardır. Turkuaz tokenları, ürüne özel Turkuaz chrome, belge yazdırma/formatı, tema çözümleme ve saklama kontratı değişmedi.
+- Web foundation mevcut sistem teması davranışını koruyarak aynı açık/koyu paletleri kullanır. Web tarafında yeni tercih yönetimi eklenmedi.
+- Main merge, paket veya release yapılmaz. Native WebView ve Windows doğrulaması ayrı kapıdır.

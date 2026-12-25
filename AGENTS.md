@@ -12,6 +12,7 @@ Bagimli Oldugu Katman: Documentation
 **Standart:** BURAK DEV STANDARD v3.6.0 (bu PR adayi; main merge sonrasinda aktif).
 **Commit:** `95f9ea8361a83fe71d93b470db725437115c9476`.
 **Kaynak:** https://github.com/TurkuazSoft/DevStandards/tree/95f9ea8361a83fe71d93b470db725437115c9476
+**Tema paleti adayi (kullanici onayi, yalniz palet):** `2afad1d1d34ce7cd88443aeee9f608d53dad33c0` (v3.6.1; merkezi ana dal merge edilmedi). Cozumleme ve diger standartlar v3.6.0 pininde kalir.
 **Profil:** `platforms/rust.md` ve `platforms/typescript-javascript.md`; Tauri 2, SolidJS, Rust, Web/WASM.
 **Kapsam ve roadmap:** Yerel README, docs, CONTRIBUTING, issue/PR ve mevcut test kontratlari.
 
