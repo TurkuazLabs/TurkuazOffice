@@ -10,7 +10,7 @@ Bagimli Oldugu Katman: Documentation
 
 ## Kaynak kod lisansi
 
-Foundation v0.1.1 asamasinda TurkuazLabs tarafindan nihai open-source lisans secimi explicit olarak onaylanmamistir. Bu nedenle repository root `LICENSE.md` gecici olarak all-rights-reserved durumunu bildirir. Public open-source release oncesi MIT, Apache-2.0 veya secilecek baska lisans ADR ile sabitlenir.
+TurkuazLabs 2026-12-28 tarihinde kendi proje kaynak kodlari icin MPL-2.0 secimini onayladi. Kokteki [LICENSE](../../LICENSE) resmi lisans metnidir; [LICENSING.md](../../LICENSING.md) kaynak kapsami, onceki hak bildirimi ve dis varlik sinirlarini belirler. Bagimlilik ve varlik lisanslari ayri korunur. Dagitim oncesi tam kaynak ve paket NOTICE kaniti gerekir.
 
 ## Dependency kabul kriteri
 
