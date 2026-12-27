@@ -216,3 +216,7 @@ npm test
 ```
 
 Web View native filesystem kullanmaz. localStorage yalniz document metadata indexidir; canonical Core document payload IndexedDB `documents` store'unda saklanir ve localStorage'a payload fallback yapilmaz. `turkuaz-office-core` wasm32 hedefinde CI ile derlenir; pinned wasm-bindgen aggregate Web bridge artifact ve browser runtime loader Tool siniri arkasinda aktiftir. Browser file picker ve Blob download byte transport foundation'i aktiftir. Writer TKO inspect/re-encode Rust/WASM exportlari mevcut TkoPackageService'i yeniden kullanir ve generated exportlar typed TypeScript `WasmWriterTkoTool` sinirina baglidir. Browser file-transfer Service, TKO inspect import ve canonical re-encode download akisini compose eder; Writer Web session/repository entegrasyonu tamamlanana kadar View import/export aksiyonu acilmaz.
+
+## Lisans
+
+TurkuazLabs'in hak sahibi oldugu proje kaynak kodu [MPL-2.0](LICENSE) altindadir; kapsam [LICENSING.md](LICENSING.md) dosyasindadir. Ucuncu taraf lisanslari [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) ile korunur.

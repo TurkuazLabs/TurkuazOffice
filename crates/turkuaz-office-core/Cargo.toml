@@ -6,6 +6,7 @@
 # Bagimli Oldugu Katman: Core | Tool
 
 [package]
+license = "MPL-2.0"
 name = "turkuaz-office-core"
 version.workspace = true
 edition.workspace = true

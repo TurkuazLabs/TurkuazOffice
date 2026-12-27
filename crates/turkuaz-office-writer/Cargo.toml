@@ -6,6 +6,7 @@
 # Bagimli Oldugu Katman: Config
 
 [package]
+license = "MPL-2.0"
 name = "turkuaz-office-writer"
 version.workspace = true
 edition.workspace = true

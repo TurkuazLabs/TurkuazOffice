@@ -31,3 +31,7 @@ Bagimli Oldugu Katman: Documentation
 Office file integrity, documents/spreadsheets/renderers and edition contracts; Cargo and UI smoke separate.
 
 Gelecekteki merkezi standart degisiklikleri yalniz kontrollu ayri PR ile alinir.
+
+## Kaynak lisansi
+
+- Proje sahibi tarafindan onaylanan MPL-2.0 kaynak kapsami `LICENSE` ve `LICENSING.md` dosyalarinda tanimlidir. Yeni/degisen kapsamdaki kaynaklarda uygun SPDX bildirimi kullan; mevcut ucuncu taraf ve onceki lisans haklarini koru. Private/Pro, marka, veri veya dis materyali otomatik yeniden lisanslama. Dagitimda exact kaynak, lisans/NOTICE ve paket kanitini dogrula.
