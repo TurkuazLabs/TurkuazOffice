@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# 📄 Dosya Yolu: E:/Projects/TurkuazOffice/tools/verify-project.sh
+# 📄 Dosya Yolu: REPO_ROOT/tools/verify-project.sh
 # 📌 Amac: Linux ve CI ortaminda M1 Writer, M2/R2 Sheet ve M3 Web foundation proje kontratlarini dogrular
 # 📌 Modul - FileType: Tool - Shell
-# Version: 0.12.1
+# Version: 0.12.8
 # Aciklama: Umbrella release versionini korur; M3 Web ve Desktop Start Center/Writer/Sheet UI refresh kontratlarini uygular
 # Bagimli Oldugu Katman: Tool
 
@@ -11,7 +11,43 @@ set -euo pipefail
 trap 'echo "verify_contract_failed line=$LINENO command=$BASH_COMMAND" >&2' ERR
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-CURRENT_VERSION="0.3.1"
+# @dev-id TO-VERSION-001
+# Cargo workspace is the desktop release authority; Web has its own milestone.
+CURRENT_VERSION="$(python3 - "$ROOT" <<'PY'
+import json
+import pathlib
+import re
+import sys
+import tomllib
+
+root = pathlib.Path(sys.argv[1])
+def read(path):
+    return (root / path).read_text(encoding="utf-8")
+
+def unique(pattern, text, label):
+    values = re.findall(pattern, text, re.MULTILINE)
+    if len(values) != 1:
+        raise SystemExit(f"Expected exactly one {label}, found {len(values)}")
+    return values[0]
+
+def check_version(label, actual, expected):
+    if actual != expected:
+        raise SystemExit(f"Version mismatch: {label}={actual!r}; expected {expected!r}")
+
+workspace = tomllib.loads(read("Cargo.toml"))["workspace"]["package"]["version"]
+if not re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", workspace):
+    raise SystemExit("Invalid workspace release version")
+desktop = tomllib.loads(read("apps/desktop/src-tauri/Cargo.toml"))["package"]
+if desktop.get("version") != {"workspace": True}:
+    raise SystemExit("Desktop Rust package must inherit workspace version")
+check_version("Desktop package.json", json.loads(read("apps/desktop/package.json"))["version"], workspace)
+# The checked-in JSON5 uses a single two-space-indented root version property.
+check_version("Tauri root version", unique(r'^  version: "([^"]+)",\s*$', read("apps/desktop/src-tauri/tauri.conf.json5"), "Tauri root version"), workspace)
+project = unique(r"^project:\n((?:  [^\n]*\n)+)", read("config/project.yml"), "project config block")
+check_version("project.version", unique(r"^  version: ([^\s]+)$", project, "project version"), workspace)
+print(workspace)
+PY
+)"
 SHEET_MODULE_VERSION="0.3.0"
 SHEET_RANGE_VERSION="0.5.0"
 SHEET_TABLE_VERSION="0.6.0"
@@ -21,6 +57,7 @@ SHEET_OOXML_VERSION="0.9.0"
 SHEET_FUNCTION_SIDEBAR_VERSION="0.10.0"
 SHEET_CHART_UI_VERSION="0.11.0"
 DESKTOP_UI_REFRESH_VERSION="0.12.0"
+WRITER_RIBBON_VERSION="0.12.1"
 M3_WEB_VERSION="0.4.0"
 
 required_files=(
@@ -75,6 +112,8 @@ required_files=(
   "crates/turkuaz-office-writer/src/services/writer_editor_service.rs"
   "crates/turkuaz-office-writer/src/services/tko_package_service.rs"
   "crates/turkuaz-office-writer/src/services/tko_package_types.rs"
+  "crates/turkuaz-office-core/src/tools/tko_archive_tool.rs"
+  "crates/turkuaz-office-core/src/tools/tko_yaml_tool.rs"
   "crates/turkuaz-office-writer/src/tools/tko_archive_tool.rs"
   "crates/turkuaz-office-writer/src/tools/tko_yaml_tool.rs"
   "crates/turkuaz-office-writer/tests/tko_package_tests.rs"
@@ -256,6 +295,7 @@ required_files=(
   "apps/desktop/src/tools/writer-replace.tool.test.ts"
   "apps/desktop/src/tools/writer-replace-all.tool.ts"
   "apps/desktop/src/tools/writer-replace-all.tool.test.ts"
+  "apps/desktop/src/services/writer-session-replace-all.service.test.ts"
   "apps/desktop/src/services/writer-session-replace.service.test.ts"
   "apps/desktop/src/tools/sheet-find.tool.ts"
   "apps/desktop/src/tools/sheet-find.tool.test.ts"
@@ -356,6 +396,10 @@ required_files=(
   "docs/08-implementation/m3-web-wasm-bindgen-artifacts-v0.4.0.md"
   "docs/07-quality/m3-web-wasm-bindgen-artifact-test-matrix.md"
   "docs/08-implementation/m3-web-wasm-runtime-loader-v0.4.0.md"
+  "apps/web/playwright.config.ts"
+  "apps/web/tests/smoke/wasm-runtime.spec.ts"
+  "docs/07-quality/m3-web-wasm-browser-smoke-test-matrix.md"
+  "docs/08-implementation/m3-web-wasm-browser-smoke-v0.4.0.md"
   "docs/08-implementation/m3-web-indexeddb-persistence-v0.4.0.md"
   "docs/07-quality/m3-web-indexeddb-persistence-test-matrix.md"
   "docs/08-implementation/m3-web-browser-file-transfer-v0.4.0.md"
@@ -382,6 +426,10 @@ for relative_path in "${required_files[@]}"; do
 done
 
 while IFS= read -r -d '' file; do
+  # Generated lockfiles must retain the resolver schema.
+  case "$file" in
+    "$ROOT/apps/desktop/package-lock.json"|"$ROOT/apps/web/package-lock.json") continue ;;
+  esac
   head_content="$(head -n 14 "$file")"
   if ! grep -q "Dosya Yolu" <<<"$head_content"; then
     echo "Header eksik: $file" >&2
@@ -413,10 +461,10 @@ grep -q "Version: $CURRENT_VERSION" "$ROOT/config/project.yml"
 grep -q "Version: $CURRENT_VERSION" "$ROOT/docs/README.md"
 grep -q "Version: $CURRENT_VERSION" "$ROOT/docs/05-roadmap/roadmap.md"
 grep -q "Version: $CURRENT_VERSION" "$ROOT/CHANGELOG.md"
-grep -q 'version = "0.3.1"' "$ROOT/Cargo.toml"
-grep -q 'version: 0.3.1' "$ROOT/config/project.yml"
-grep -q '"version": "0.3.1"' "$ROOT/apps/desktop/package.json"
-grep -q 'version: "0.3.1"' "$ROOT/apps/desktop/src-tauri/tauri.conf.json5"
+# Desktop metadata equality was checked above using scoped fields.
+grep -Fq 'import packageMetadata from "../../package.json";' "$ROOT/apps/desktop/src/config/runtime-config.ts"
+grep -Fq 'export const DESKTOP_APP_VERSION = packageMetadata.version;' "$ROOT/apps/desktop/src/config/runtime-config.ts"
+grep -Fq 'v{DESKTOP_APP_VERSION}' "$ROOT/apps/desktop/src/views/start-center.tsx"
 grep -q '"crates/turkuaz-office-sheet"' "$ROOT/Cargo.toml"
 grep -q '"apps/desktop/src-tauri"' "$ROOT/Cargo.toml"
 grep -q 'community_preview:' "$ROOT/config/project.yml"
@@ -481,9 +529,23 @@ grep -q 'wasm_target: wasm32-unknown-unknown' "$ROOT/config/project.yml"
 grep -q 'wasm_binding: generated_artifact_runtime_loader' "$ROOT/config/project.yml"
 grep -q 'wasm_bindgen_version: 0.2.129' "$ROOT/config/project.yml"
 grep -q 'wasm_artifact_ci: true' "$ROOT/config/project.yml"
+grep -q 'wasm_browser_smoke_ci: true' "$ROOT/config/project.yml"
+grep -q 'wasm_browser_smoke_engine: chromium' "$ROOT/config/project.yml"
+grep -Fq 'name: Chromium WASM Runtime Smoke' "$ROOT/.github/workflows/workspace-ci.yml"
+grep -Fq 'run: npm run smoke:wasm' "$ROOT/.github/workflows/workspace-ci.yml"
+grep -Fq 'M3 Web WASM Browser Smoke v0.4.0' "$ROOT/docs/08-implementation/m3-web-wasm-browser-smoke-v0.4.0.md"
 grep -q 'wasm_bridge_crate: turkuaz-office-web-bridge' "$ROOT/config/project.yml"
 grep -q 'wasm_binding_url: /wasm/turkuaz_office_web_bridge.js' "$ROOT/config/project.yml"
-grep -q '"version": "0.4.0"' "$ROOT/apps/web/package.json"
+python3 - "$ROOT" "$M3_WEB_VERSION" <<'PY'
+import json
+import pathlib
+import sys
+root = pathlib.Path(sys.argv[1])
+actual = json.loads((root / "apps/web/package.json").read_text(encoding="utf-8"))["version"]
+if actual != sys.argv[2]:
+    raise SystemExit(f"Web milestone version mismatch: {actual!r}")
+PY
+grep -Fq 'export const WEB_APP_VERSION = packageMetadata.version;' "$ROOT/apps/web/src/config/runtime-config.ts"
 grep -q 'BrowserDocumentIndexRepository' "$ROOT/apps/web/src/repositories/browser-document-index.repository.ts"
 grep -q 'WebBootstrapService' "$ROOT/apps/web/src/services/web-bootstrap-service.ts"
 grep -q 'BrowserCoreContractTool' "$ROOT/apps/web/src/tools/web-core-tool.ts"
@@ -519,7 +581,8 @@ grep -q 'codec.inspect(picked.bytes)' "$ROOT/apps/web/src/services/web-import-ex
 grep -q 'codec.reencode(bytes, WEB_APP_VERSION)' "$ROOT/apps/web/src/services/web-import-export.service.ts"
 grep -q 'WEB_BROWSER_IMPORT_MAX_BYTES = 16 \* 1024 \* 1024' "$ROOT/apps/web/src/config/runtime-config.ts"
 grep -q 'WEB_DOWNLOAD_URL_REVOKE_DELAY_MS = 1_000' "$ROOT/apps/web/src/config/runtime-config.ts"
-grep -q 'MAX_TKO_PACKAGE_BYTES: u64 = 16 \* 1024 \* 1024' "$ROOT/crates/turkuaz-office-writer/src/config/constants.rs"
+grep -q 'MAX_TKO_PACKAGE_BYTES: u64 = 16 \* 1024 \* 1024' "$ROOT/crates/turkuaz-office-core/src/config/constants.rs"
+grep -q 'MAX_TKO_PACKAGE_BYTES' "$ROOT/crates/turkuaz-office-writer/src/config/constants.rs"
 grep -q 'nativeTkoCodecAvailable: this.writerTkoTool !== null' "$ROOT/apps/web/src/services/web-import-export.service.ts"
 grep -q 'BrowserFileTransferTool(document, URL)' "$ROOT/apps/web/src/main.tsx"
 grep -q 'loadedCore.writerTkoTool' "$ROOT/apps/web/src/main.tsx"
@@ -551,7 +614,15 @@ grep -q 'name: Web WASM artifact' "$ROOT/.github/workflows/workspace-ci.yml"
 grep -q 'knip@6.39.0' "$ROOT/.github/workflows/code-reachability-audit.yml"
 grep -q 'cargo-machete --version 0.9.2' "$ROOT/.github/workflows/code-reachability-audit.yml"
 grep -q 'knip-production.json' "$ROOT/.github/workflows/code-reachability-audit.yml"
-grep -q 'actions/upload-artifact@v4' "$ROOT/.github/workflows/workspace-ci.yml"
+grep -Eq '^[[:space:]]*uses: actions/upload-artifact@[0-9a-f]{40}([[:space:]]|$)' "$ROOT/.github/workflows/workspace-ci.yml"
+# @dev-id TO-CI-ACTION-PIN-001
+# Check the existing block-style action references; provenance review remains separate.
+for office_workflow in "$ROOT"/.github/workflows/*.yml; do
+  if grep -E '^[[:space:]]*uses:' "$office_workflow" | grep -Ev '^[[:space:]]*uses: [^[:space:]@]+@[0-9a-f]{40}([[:space:]]+#.*)?[[:space:]]*$'; then
+    echo "Unpinned external action in $office_workflow" >&2
+    exit 1
+  fi
+done
 grep -q 'M3 Web wasm-bindgen Artifacts v0.4.0' "$ROOT/docs/08-implementation/m3-web-wasm-bindgen-artifacts-v0.4.0.md"
 
 for m3_web_file in \
@@ -624,6 +695,8 @@ grep -q 'capabilities: \["main-capability"\]' "$ROOT/apps/desktop/src-tauri/taur
 grep -q 'suite_entrypoints: start_menu_shortcuts' "$ROOT/config/project.yml"
 grep -q 'in_app_module_switcher: true' "$ROOT/config/project.yml"
 grep -q 'default_launch_module: home' "$ROOT/config/project.yml"
+grep -q 'validated_tko_launch_module: writer_without_explicit_module' "$ROOT/config/project.yml"
+grep -q 'windows_suite_shortcut_registration: pending_installer_support' "$ROOT/config/project.yml"
 grep -q 'start_center: true' "$ROOT/config/project.yml"
 grep -q 'distinct_application_icons: true' "$ROOT/config/project.yml"
 grep -q 'StartCenter' "$ROOT/apps/desktop/src/main.tsx"
@@ -643,8 +716,10 @@ fi
 grep -q 'package_v1:' "$ROOT/config/project.yml"
 grep -q 'direct_target_truncate_allowed: false' "$ROOT/config/project.yml"
 grep -q 'TKO_MANIFEST_ENTRY' "$ROOT/crates/turkuaz-office-writer/src/services/tko_package_service.rs"
-grep -q 'CompressionMethod::Stored' "$ROOT/crates/turkuaz-office-writer/src/tools/tko_archive_tool.rs"
-grep -q 'DirectoryEntryUnsupported' "$ROOT/crates/turkuaz-office-writer/src/tools/tko_archive_tool.rs"
+grep -q 'CompressionMethod::Stored' "$ROOT/crates/turkuaz-office-core/src/tools/tko_archive_tool.rs"
+grep -q 'DirectoryEntryUnsupported' "$ROOT/crates/turkuaz-office-core/src/tools/tko_archive_tool.rs"
+grep -q 'turkuaz_office_core::tools::tko_archive_tool' "$ROOT/crates/turkuaz-office-writer/src/tools/tko_archive_tool.rs"
+grep -q 'turkuaz_office_core::tools::tko_yaml_tool' "$ROOT/crates/turkuaz-office-writer/src/tools/tko_yaml_tool.rs"
 grep -q 'write_safe_replace' "$ROOT/apps/desktop/src-tauri/src/tools/local_file_tool.rs"
 grep -q 'writerOpenDocument' "$ROOT/apps/desktop/src/config/ipc-commands.ts"
 grep -q 'writerSaveDocument' "$ROOT/apps/desktop/src/config/ipc-commands.ts"
@@ -810,6 +885,11 @@ grep -q 'recent_record_does_not_change_native_file_session' "$ROOT/apps/desktop/
 
 grep -q 'desktop_file_associations:' "$ROOT/config/project.yml"
 grep -q 'running_instance_handoff: false' "$ROOT/config/project.yml"
+grep -q 'installer_target: turkuaz_installer_native' "$ROOT/config/project.yml"
+grep -q 'association_registration: pending_installer_support' "$ROOT/config/project.yml"
+grep -Fq 'WriterDesktopService::new()' "$ROOT/apps/desktop/src-tauri/src/lib.rs"
+grep -Fq 'writer_service.has_startup_file()' "$ROOT/apps/desktop/src-tauri/src/lib.rs"
+grep -Fq 'Cold-start TKO exact Writer paragraphs' "$ROOT/tools/run-writer-windows-ui-smoke.ps1"
 grep -q 'fileAssociations' "$ROOT/apps/desktop/src-tauri/tauri.conf.json5"
 grep -q 'application/x-turkuaz-office' "$ROOT/apps/desktop/src-tauri/tauri.conf.json5"
 grep -q '"tauri:build:windows": "tauri build --no-bundle"' "$ROOT/apps/desktop/package.json"
@@ -885,6 +965,17 @@ grep -q 'plan.revision' "$ROOT/apps/desktop/src/services/writer-session.service.
 grep -q 'expectedRevision' "$ROOT/apps/desktop/src/tools/tauri-writer.tool.ts"
 grep -q 'expected_revision: Option<u64>' "$ROOT/apps/desktop/src-tauri/src/controllers/writer_desktop_controller.rs"
 grep -q 'ERROR_DOCUMENT_REVISION_CONFLICT' "$ROOT/apps/desktop/src-tauri/src/services/writer_desktop_service.rs"
+grep -q 'replace_all_ranges_checked' "$ROOT/apps/desktop/src-tauri/src/services/writer_desktop_service.rs"
+grep -q 'writer_replace_all_ranges' "$ROOT/apps/desktop/src-tauri/src/lib.rs"
+grep -q 'writerReplaceAllRanges' "$ROOT/apps/desktop/src/config/ipc-commands.ts"
+grep -q 'replaceAllFoundMatches' "$ROOT/apps/desktop/src/services/writer-session.service.ts"
+grep -q 'canReplaceAllFoundMatches' "$ROOT/apps/desktop/src/controllers/writer.controller.ts"
+grep -q 'writerReplaceAll' "$ROOT/apps/desktop/src/views/writer-find-bar.tsx"
+grep -q 'writerReplaceAll' "$ROOT/apps/desktop/src/language/tr.ts"
+grep -q 'writerReplaceAll' "$ROOT/apps/desktop/src/language/en.ts"
+grep -q 'WriterReplaceBatchEntryDto' "$ROOT/apps/desktop/src-tauri/src/controllers/writer_desktop_controller.rs"
+grep -q 'writer_replace_all_commits_multi_match_unicode_batch_with_one_undo' "$ROOT/apps/desktop/src-tauri/tests/writer_desktop_service_tests.rs"
+
 grep -q 'writer_replace_rejects_stale_revision_before_history_is_mutated' "$ROOT/apps/desktop/src-tauri/tests/writer_desktop_service_tests.rs"
 grep -q 'replaceFoundMatch' "$ROOT/apps/desktop/src/views/writer-find-bar.tsx"
 grep -q 'writerReplaceOne' "$ROOT/apps/desktop/src/language/tr.ts"
@@ -999,12 +1090,12 @@ grep -q 'xlsx_export_rejects_xml_invalid_cell_text' "$ROOT/crates/turkuaz-office
 grep -q 'xlsx_import_rejects_formula_cells_until_adapter_formula_profile' "$ROOT/crates/turkuaz-office-format-adapters/tests/sheet_csv_xlsx_tests.rs"
 grep -q 'csv_and_xlsx_export_reject_canonical_formula_until_adapter_formula_profile' "$ROOT/crates/turkuaz-office-format-adapters/tests/sheet_csv_xlsx_tests.rs"
 
-for sheet_format_file in \
-  "$ROOT/crates/turkuaz-office-format-adapters/Cargo.toml" \
-  "$ROOT/crates/turkuaz-office-format-adapters/src/tools/sheet_csv_tool.rs" \
-  "$ROOT/crates/turkuaz-office-format-adapters/src/tools/sheet_xlsx_archive_tool.rs"; do
-  grep -q "Version: $SHEET_MODULE_VERSION" "$sheet_format_file"
-done
+# The adapter manifest has its own dependency-security revision.
+grep -q "Version: 0.3.1" "$ROOT/crates/turkuaz-office-format-adapters/Cargo.toml"
+
+grep -q "Version: $SHEET_MODULE_VERSION" "$ROOT/crates/turkuaz-office-format-adapters/src/tools/sheet_csv_tool.rs"
+# ZIP API security migration has an independent file revision.
+grep -q "Version: 0.3.1" "$ROOT/crates/turkuaz-office-format-adapters/src/tools/sheet_xlsx_archive_tool.rs"
 
 grep -q "Version: $SHEET_TABLE_VERSION" "$ROOT/crates/turkuaz-office-format-adapters/src/services/sheet_csv_service.rs"
 
@@ -1196,7 +1287,6 @@ for desktop_ui_refresh_file in \
   "$ROOT/apps/desktop/src/views/start-center.tsx" \
   "$ROOT/apps/desktop/src/views/suite-icon.tsx" \
   "$ROOT/apps/desktop/src/views/suite-titlebar.tsx" \
-  "$ROOT/apps/desktop/src/views/writer-ribbon.tsx" \
   "$ROOT/apps/desktop/src/views/writer-shell.tsx" \
   "$ROOT/apps/desktop/src/views/sheet-menubar.tsx" \
   "$ROOT/apps/desktop/src/views/sheet-shell.tsx" \
@@ -1207,6 +1297,8 @@ for desktop_ui_refresh_file in \
   "$ROOT/apps/desktop/src-tauri/src/tools/desktop_launch_tool.rs"; do
   grep -q "Version: $DESKTOP_UI_REFRESH_VERSION" "$desktop_ui_refresh_file"
 done
+
+grep -q "Version: $WRITER_RIBBON_VERSION" "$ROOT/apps/desktop/src/views/writer-ribbon.tsx"
 
 grep -q 'DesktopLaunchModule::Home' "$ROOT/apps/desktop/src-tauri/src/tools/desktop_launch_tool.rs"
 grep -q 'writer-editor-layout' "$ROOT/apps/desktop/src/views/writer-shell.tsx"
@@ -1223,4 +1315,4 @@ grep -q 'benchmark_100k_sorted_row_query' "$ROOT/crates/turkuaz-office-sheet/tes
 grep -q '#\[ignore = "performance profile; run explicitly with --ignored --nocapture"\]' "$ROOT/crates/turkuaz-office-sheet/tests/sheet_100k_benchmark.rs"
 grep -q 'M2 feature kapsaminda planlanan alt fazlar tamamlandi' "$ROOT/docs/05-roadmap/roadmap.md"
 
-echo "Turkuaz Office v0.3.1 Community Preview contract verification BASARILI."
+echo "Turkuaz Office v$CURRENT_VERSION Community Preview contract verification BASARILI."

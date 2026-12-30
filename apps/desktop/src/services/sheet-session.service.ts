@@ -1,11 +1,17 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/services/sheet-session.service.ts
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/services/sheet-session.service.ts
 // # 📌 Amac: Desktop Sheet oturum ve cell edit is akisini koordine eder
 // # 📌 Modul - FileType: Service - TypeScript
 // Version: 0.11.0
+// Sheet close guard revision: 0.11.2 (shared chart milestone unchanged)
 // Aciklama: Dirty-state korumali create, cell edit/format, chart, function draft, table object, conditional formatting, range summary, freeze-pane ve filter-sort akislarini koordine eder
 // Bagimli Oldugu Katman: Service -> Repo -> Tool -> Language
 
+import { sheetPrintPageSettings, SHEET_PRINT_DEFAULT_ORIENTATION, type SheetPrintOrientation } from "../config/sheet-print";
+import type { PrintTool } from "../tools/print.tool";
+import { SheetPrintLayoutError, SheetPrintLayoutService } from "./sheet-print-layout.service";
+import { sheetErrorMessage } from "../language/sheet-error-message";
 import { ERROR_CODES } from "../config/error-codes";
+import { SHEET_AUTOSAVE_INTERVAL_MS } from "../config/runtime-config";
 import { SHEET_CHART_REQUIRED_COLUMN_COUNT, type SheetChartType } from "../config/sheet-charts";
 import type { SheetFunctionId } from "../config/sheet-functions";
 import {
@@ -41,53 +47,460 @@ import type {
 } from "../views/sheet-types";
 
 export class SheetSessionService {
+  private printGeneration = 0;
   private mutationQueue: Promise<void> = Promise.resolve();
+  private pendingOperations = 0;
+  private operationGeneration = 0;
+  private closeConfirmationPending = false;
+  private closeApproval: {
+    readonly generation: number;
+    readonly document: SheetDocumentView | null;
+    readonly draft: boolean;
+    readonly dirty: boolean;
+  } | null = null;
   private rowQueryGeneration = 0;
   private rangeSummaryGeneration = 0;
   private conditionalFormatGeneration = 0;
   private chartDataGeneration = 0;
+  private worksheetGeneration = 0;
+  private selectionGeneration = 0;
+  private autosavePending = false;
+  private autosaveTimer: ReturnType<typeof globalThis.setInterval> | null = null;
 
   public constructor(
     private readonly repository: SheetSessionRepository,
     private readonly sheetTool: TauriSheetTool,
     private readonly formulaHelperTool: SheetFormulaHelperTool,
-    private readonly fileDialogTool: Pick<NativeFileDialogTool, "confirmDiscard">,
+    private readonly fileDialogTool: Pick<NativeFileDialogTool, "confirmDiscard"> & Partial<Pick<NativeFileDialogTool, "openTko" | "saveTko">>,
     private readonly language: LanguageService,
+    private readonly printTool?: Pick<PrintTool, "print">,
   ) {}
+
+  public async openPrintPreview(orientation: SheetPrintOrientation = SHEET_PRINT_DEFAULT_ORIENTATION): Promise<boolean> {
+    if (this.repository.printBusy()) return false;
+    const document = this.repository.document();
+    const worksheet = this.repository.activeWorksheet();
+    if (document === null || worksheet === undefined || this.pendingOperations > 0 ||
+        this.repository.pendingDraft() || this.repository.recoveryBusy() || this.closeConfirmationPending) {
+      this.repository.setPrintError("busy");
+      return false;
+    }
+    this.repository.setPrintError(null);
+    this.repository.setPrintPreview(null);
+    this.repository.setPrintBusy(true);
+    const generation = ++this.printGeneration;
+    const isCurrent = () => generation === this.printGeneration &&
+      this.repository.document()?.id === document.id &&
+      this.repository.document()?.revision === document.revision &&
+      this.repository.activeWorksheet()?.id === worksheet.id &&
+      !this.repository.pendingDraft() && this.pendingOperations === 0;
+    try {
+      const snapshot = await new SheetPrintLayoutService(this.sheetTool).layout(
+        document, worksheet.id, this.repository.selectionRange(), isCurrent,
+        code => sheetErrorMessage(this.language, code), orientation,
+      );
+      if (!isCurrent()) throw new SheetPrintLayoutError("stale");
+      this.repository.setPrintPreview(snapshot);
+      return true;
+    } catch (error) {
+      if (generation === this.printGeneration) this.repository.setPrintError(
+        error instanceof SheetPrintLayoutError ? error.reason : "read",
+      );
+      return false;
+    } finally {
+      if (generation === this.printGeneration) this.repository.setPrintBusy(false);
+    }
+  }
+
+  public closePrintPreview(): void {
+    this.printGeneration++;
+    this.repository.setPrintBusy(false);
+    this.repository.setPrintPreview(null);
+    this.repository.setPrintError(null);
+  }
+
+  public printDocument(): boolean {
+    const preview = this.repository.printPreview();
+    if (!preview || this.repository.printBusy() || this.repository.pendingDraft() || this.pendingOperations > 0 ||
+        this.repository.document()?.id !== preview.documentId || this.repository.document()?.revision !== preview.revision ||
+        this.repository.activeWorksheet()?.id !== preview.worksheetId) {
+      this.repository.setPrintError("stale");
+      return false;
+    }
+    this.repository.setPrintError(null);
+    try {
+      if (!this.printTool) throw new Error("PrintTool missing");
+      this.printTool.print(sheetPrintPageSettings(preview.orientation));
+      return true;
+    } catch {
+      this.repository.setPrintError("unavailable");
+      return false;
+    }
+  }
 
   public async initializeSession(): Promise<void> {
     if (this.repository.document() !== null) {
+      await this.refreshHistory();
       return;
     }
-    await this.createDocument();
+    // Inspect crash snapshots before allocating a new document ID.
+    await this.scanRecovery();
+    if ((this.repository.recoveryScan()?.candidates.length ?? 0) === 0) {
+      await this.createDocument();
+    }
+  }
+
+  public async canCloseApplication(holdForSuite = false): Promise<boolean> {
+    // Reject repeated close requests and in-flight native writes.
+    if (this.closeConfirmationPending) {
+      return false;
+    }
+    this.closeConfirmationPending = true;
+    this.repository.setCloseError(null);
+    let approved = false;
+    try {
+      if (this.pendingOperations > 0 || this.repository.recoveryBusy()) {
+        this.repository.setCloseError(ERROR_CODES.sheetCloseBusy);
+        return false;
+      }
+      this.closeApproval = {
+        generation: this.operationGeneration,
+        document: this.repository.document(),
+        draft: this.repository.pendingDraft(),
+        dirty: this.repository.dirty(),
+      };
+      if (this.closeApproval.dirty || this.closeApproval.draft) {
+        const confirmed = await this.fileDialogTool.confirmDiscard(
+          this.language.text("sheetCloseUnsavedMessage"),
+          this.language.text("unsavedChangesTitle"),
+        );
+        if (!confirmed) {
+          return false;
+        }
+      }
+      approved = this.validateWindowClose();
+      return approved;
+    } catch (error: unknown) {
+      this.repository.setCloseError(this.errorCode(error));
+      return false;
+    } finally {
+      if (!approved || !holdForSuite) {
+        this.cancelWindowClose();
+      }
+    }
+  }
+
+  // The suite checks again after Writer's asynchronous close decision.
+  // Keep autosave/navigation paused while the approval is held.
+  public validateWindowClose(): boolean {
+    const approval = this.closeApproval;
+    const unchanged = this.closeConfirmationPending && approval !== null &&
+      this.pendingOperations === 0 && !this.repository.recoveryBusy() &&
+      approval.generation === this.operationGeneration &&
+      approval.document === this.repository.document() &&
+      approval.draft === this.repository.pendingDraft() &&
+      approval.dirty === this.repository.dirty();
+    if (!unchanged) {
+      this.repository.setCloseError(ERROR_CODES.sheetCloseBusy);
+    }
+    return unchanged;
+  }
+
+  public cancelWindowClose(): void {
+    this.closeApproval = null;
+    this.closeConfirmationPending = false;
+  }
+
+  public canLeaveSheetView(): boolean {
+    this.repository.setCloseError(null);
+    if (this.closeConfirmationPending || this.pendingOperations > 0 ||
+        this.repository.pendingDraft() || this.repository.recoveryBusy()) {
+      this.repository.setCloseError(ERROR_CODES.sheetCloseBusy);
+      return false;
+    }
+    return true;
+  }
+
+  public startAutosave(): () => void {
+    if (this.autosaveTimer !== null) {
+      return () => undefined;
+    }
+    const timer = globalThis.setInterval(() => void this.autosaveTick(), SHEET_AUTOSAVE_INTERVAL_MS);
+    this.autosaveTimer = timer;
+    return () => {
+      if (this.autosaveTimer === timer) {
+        globalThis.clearInterval(timer);
+        this.autosaveTimer = null;
+      }
+    };
+  }
+
+  public autosaveTick(): Promise<void> {
+    const id = this.repository.document()?.id;
+    if (id === undefined || !this.repository.dirty() || this.autosavePending || this.closeConfirmationPending) {
+      return Promise.resolve();
+    }
+    this.autosavePending = true;
+    return this.enqueue(async () => {
+      try {
+        const document = this.repository.document();
+        if (document === null || document.id !== id || !this.repository.dirty()) {
+          return;
+        }
+        const receipt = await this.sheetTool.autosaveDocument(id, document.revision);
+        if (receipt !== null) {
+          this.repository.setAutosaveReceipt(receipt);
+        }
+        this.repository.setAutosaveError(
+          receipt !== null && !receipt.previousSnapshotCleared
+            ? ERROR_CODES.sheetRecoveryCleanupRequired : null,
+        );
+      } catch (error: unknown) {
+        this.repository.setAutosaveError(this.errorCode(error));
+      } finally {
+        this.autosavePending = false;
+      }
+    });
+  }
+
+  public scanRecovery(): Promise<void> {
+    return this.enqueue(async () => {
+      this.repository.setRecoveryBusy(true);
+      this.repository.setRecoveryError(null);
+      try {
+        this.repository.setRecoveryScan(await this.sheetTool.scanRecovery());
+      } catch (error: unknown) {
+        this.repository.setRecoveryScan(null);
+        this.repository.setRecoveryError(this.errorCode(error));
+      } finally {
+        this.repository.setRecoveryBusy(false);
+      }
+    });
+  }
+
+  public restoreRecovery(snapshotId: string): Promise<boolean> {
+    return this.enqueue(async () => {
+      const candidate = this.repository.recoveryScan()?.candidates.find(
+        (item) => item.snapshotId === snapshotId,
+      );
+      if (candidate === undefined) {
+        return false;
+      }
+      this.repository.setRecoveryBusy(true);
+      this.repository.setRecoveryError(null);
+      try {
+        if (!(await this.confirmDiscardIfNeeded())) {
+          return false;
+        }
+        const previous = this.repository.document();
+        // Duplicate canonical identities are rejected by the native engine.
+        const restored = await this.sheetTool.restoreRecovery(snapshotId, candidate.recoveryRevision);
+        await this.replaceDocument(previous, restored, null);
+        this.repository.markDirty();
+        return true;
+      } catch (error: unknown) {
+        this.repository.setRecoveryError(this.errorCode(error));
+        return false;
+      } finally {
+        this.repository.setRecoveryBusy(false);
+      }
+    });
   }
 
   public createDocument(): Promise<boolean> {
     return this.enqueue(async () => {
-      if (!(await this.confirmDiscardIfNeeded())) {
-        return false;
-      }
-
-      this.repository.setLoading();
       try {
+        if (!(await this.confirmDiscardIfNeeded())) {
+          return false;
+        }
+        this.repository.setLoading();
+        const previous = this.repository.document();
         const document = await this.sheetTool.createDocument();
-        this.invalidateRowQueryRequests();
-        this.repository.setSelection(null);
-        this.invalidateRangeSummaryRequests();
-        this.repository.clearSelectionRange();
-        this.repository.clearFreezeState();
-        this.invalidateConditionalFormatRequests();
-        this.repository.clearConditionalFormats();
-        this.invalidateChartDataRequests();
-        this.repository.clearChartSelection();
-        this.repository.clearCellFormats();
-        this.repository.clearRowQuery();
-        this.repository.setDocument(document);
-        this.repository.markClean();
+        await this.replaceDocument(previous, document, null);
         return true;
       } catch (error: unknown) {
         this.repository.setError(this.errorCode(error));
         return false;
+      }
+    });
+  }
+
+  public openDocument(): Promise<boolean> {
+    return this.enqueue(async () => {
+      try {
+        const path = await this.fileDialogTool.openTko?.(this.language.text("tkoFileFilter"));
+        if (!path || !(await this.confirmDiscardIfNeeded())) {
+          return false;
+        }
+        const previous = this.repository.document();
+        this.repository.setLoading();
+        const opened = await this.sheetTool.openDocument(path);
+        await this.replaceDocument(previous, opened.document, opened.path);
+        return true;
+      } catch (error: unknown) {
+        this.repository.setError(this.errorCode(error));
+        return false;
+      }
+    });
+  }
+
+  public saveDocument(saveAs = false): Promise<boolean> {
+    return this.enqueue(async () => {
+      const document = this.repository.document();
+      if (document === null) {
+        return false;
+      }
+      try {
+        const path = saveAs || this.repository.filePath() === null
+          ? await this.fileDialogTool.saveTko?.(this.language.text("tkoFileFilter"))
+          : this.repository.filePath();
+        if (!path) {
+          return false;
+        }
+        this.repository.setLoading();
+        const receipt = saveAs
+          ? await this.sheetTool.saveDocumentAs(document.id, document.revision, path)
+          : await this.sheetTool.saveDocument(document.id, document.revision, path);
+        this.repository.setFilePath(receipt.path);
+        this.repository.setDocument(document);
+        if (receipt.revision === document.revision) {
+          this.repository.markClean();
+        }
+        if (!receipt.lockOwned || !receipt.previousLockReleased || !receipt.recoveryCleared) {
+          this.repository.setError(ERROR_CODES.sheetSaveCleanupWarning);
+        }
+        return true;
+      } catch (error: unknown) {
+        this.repository.setError(this.errorCode(error));
+        return false;
+      }
+    });
+  }
+
+  private async replaceDocument(
+    previous: SheetDocumentView | null,
+    document: SheetDocumentView,
+    path: string | null,
+  ): Promise<void> {
+    // Stage the next document before closing the previous one. Failure leaves the old view intact.
+    if (previous !== null && previous.id !== document.id) {
+      try {
+        const discard = this.repository.dirty() ||
+          (this.repository.filePath() === null && previous.revision === 0);
+        await this.sheetTool.closeDocument(previous.id, previous.revision, discard);
+      } catch (error: unknown) {
+        await this.sheetTool.closeDocument(document.id, document.revision, path === null);
+        throw error;
+      }
+    }
+    this.resetWorksheetState();
+    this.repository.setDocument(document);
+    this.repository.setFilePath(path);
+    this.repository.markClean();
+    await this.refreshHistory();
+  }
+
+  private resetWorksheetState(): void {
+    this.worksheetGeneration += 1;
+    this.selectionGeneration += 1;
+    this.invalidateRowQueryRequests();
+    this.repository.setSelection(null);
+    this.invalidateRangeSummaryRequests();
+    this.repository.clearSelectionRange();
+    this.repository.clearFreezeState();
+    this.invalidateConditionalFormatRequests();
+    this.repository.clearConditionalFormats();
+    this.invalidateChartDataRequests();
+    this.repository.clearChartSelection();
+    this.repository.clearCellFormats();
+    this.repository.clearRowQuery();
+  }
+
+  public selectWorksheet(id: string): Promise<boolean> {
+    const documentId = this.repository.document()?.id;
+    return this.enqueue(async () => {
+      if (this.repository.document()?.id !== documentId || documentId === undefined) {
+        return false;
+      }
+      if (this.repository.activeWorksheet()?.id === id) {
+        return true;
+      }
+      if (!this.repository.document()?.worksheets.some((sheet) => sheet.id === id)) {
+        return false;
+      }
+      this.resetWorksheetState();
+      this.repository.setActiveWorksheet(id);
+      await this.refreshConditionalFormatMatches();
+      return true;
+    });
+  }
+
+  private enqueueWorksheet(operation: () => Promise<void>): Promise<void> {
+    const generation = this.worksheetGeneration;
+    return this.enqueue(async () => {
+      if (generation === this.worksheetGeneration) {
+        try {
+          await operation();
+        } finally {
+          await this.refreshHistory();
+        }
+      }
+    });
+  }
+
+  private async refreshHistory(): Promise<void> {
+    const document = this.repository.document();
+    if (document === null) {
+      this.repository.setHistory({ canUndo: false, canRedo: false });
+      return;
+    }
+    try {
+      const history = await this.sheetTool.historyAvailability(document.id);
+      const current = this.repository.document();
+      if (current?.id === document.id && current.revision === document.revision) {
+        this.repository.setHistory(history);
+      }
+    } catch {
+      if (this.repository.document() === document) {
+        this.repository.setHistory({ canUndo: false, canRedo: false });
+      }
+    }
+  }
+
+  public undo(): Promise<boolean> {
+    return this.stepHistory(false);
+  }
+
+  public redo(): Promise<boolean> {
+    return this.stepHistory(true);
+  }
+
+  private stepHistory(redo: boolean): Promise<boolean> {
+    const documentId = this.repository.document()?.id;
+    return this.enqueue(async () => {
+      const document = this.repository.document();
+      if (document === null || document.id !== documentId) {
+        return false;
+      }
+      const history = this.repository.history();
+      if (!(redo ? history.canRedo : history.canUndo)) {
+        return false;
+      }
+      this.repository.setLoading();
+      try {
+        const updated = redo
+          ? await this.sheetTool.redo(document.id, document.revision)
+          : await this.sheetTool.undo(document.id, document.revision);
+        this.resetWorksheetState();
+        this.repository.setDocument(updated);
+        this.repository.markDirty();
+        await this.refreshConditionalFormatMatches();
+        return true;
+      } catch (error: unknown) {
+        this.repository.setError(this.errorCode(error));
+        return false;
+      } finally {
+        await this.refreshHistory();
       }
     });
   }
@@ -98,14 +511,14 @@ export class SheetSessionService {
     visibleRows: readonly number[],
   ): readonly SheetFindMatch[] {
     const document = this.repository.document();
-    return document === null ? [] : findSheetMatches(document, query, locale, visibleRows);
+    return document === null ? [] : findSheetMatches(document, query, locale, visibleRows, this.repository.activeWorksheet()?.id);
   }
 
   public async selectCell(reference: string, row: number, column: number): Promise<void> {
+    this.selectionGeneration += 1;
     this.invalidateRangeSummaryRequests();
     this.repository.clearSelectionRange();
-    const document = this.requireDocument();
-    const worksheet = document.worksheets[0];
+    const worksheet = this.repository.activeWorksheet();
     if (worksheet === undefined) {
       this.repository.setError(ERROR_CODES.sheetWorksheetNotFound);
       return;
@@ -132,7 +545,7 @@ export class SheetSessionService {
   public async extendSelection(row: number, column: number): Promise<void> {
     const anchor = this.repository.selection();
     const document = this.repository.document();
-    const worksheet = document?.worksheets[0];
+    const worksheet = this.repository.activeWorksheet();
     if (anchor === null || document === null || worksheet === undefined) {
       return;
     }
@@ -171,10 +584,10 @@ export class SheetSessionService {
   }
 
   public createTableFromSelection(): Promise<void> {
-    return this.enqueue(async () => {
+    return this.enqueueWorksheet(async () => {
       const range = this.repository.selectionRange();
       const document = this.requireDocument();
-      const worksheet = document.worksheets[0];
+      const worksheet = this.repository.activeWorksheet();
       if (range === null || worksheet === undefined) {
         return;
       }
@@ -196,7 +609,7 @@ export class SheetSessionService {
   }
 
   public removeTableAtSelection(): Promise<void> {
-    return this.enqueue(async () => {
+    return this.enqueueWorksheet(async () => {
       const selection = this.repository.selection();
       const document = this.requireDocument();
       const table =
@@ -227,10 +640,10 @@ export class SheetSessionService {
     rawValue: string,
     style: SheetConditionalFormatStyleView,
   ): Promise<void> {
-    return this.enqueue(async () => {
+    return this.enqueueWorksheet(async () => {
       const selection = this.repository.selection();
       const document = this.requireDocument();
-      const worksheet = document.worksheets[0];
+      const worksheet = this.repository.activeWorksheet();
       if (selection === null || worksheet === undefined) {
         return;
       }
@@ -283,10 +696,10 @@ export class SheetSessionService {
   }
 
   public removeConditionalFormatAtSelection(): Promise<void> {
-    return this.enqueue(async () => {
+    return this.enqueueWorksheet(async () => {
       const selection = this.repository.selection();
       const document = this.requireDocument();
-      const worksheet = document.worksheets[0];
+      const worksheet = this.repository.activeWorksheet();
       if (selection === null || worksheet === undefined) {
         return;
       }
@@ -322,10 +735,10 @@ export class SheetSessionService {
 
   public createChartFromSelection(chartType: SheetChartType, title: string): Promise<void> {
     const chartSelectionGeneration = this.chartDataGeneration;
-    return this.enqueue(async () => {
+    return this.enqueueWorksheet(async () => {
       const range = this.repository.selectionRange();
       const document = this.requireDocument();
-      const worksheet = document.worksheets[0];
+      const worksheet = this.repository.activeWorksheet();
       const normalizedTitle = title.trim();
 
       if (
@@ -381,9 +794,9 @@ export class SheetSessionService {
   }
 
   public removeChart(chartId: string): Promise<void> {
-    return this.enqueue(async () => {
+    return this.enqueueWorksheet(async () => {
       const document = this.requireDocument();
-      if (!document.charts.some((chart) => chart.id === chartId)) {
+      if (!document.charts.some((chart) => chart.id === chartId && chart.worksheetId === this.repository.activeWorksheet()?.id)) {
         this.repository.setChartError(chartId, ERROR_CODES.sheetChartNotFound);
         return;
       }
@@ -409,7 +822,7 @@ export class SheetSessionService {
 
   public async selectChart(chartId: string): Promise<void> {
     const document = this.repository.document();
-    const chart = document?.charts.find((item) => item.id === chartId);
+    const chart = document?.charts.find((item) => item.id === chartId && item.worksheetId === this.repository.activeWorksheet()?.id);
     if (document === null || chart === undefined) {
       this.repository.setChartError(chartId, ERROR_CODES.sheetChartNotFound);
       return;
@@ -531,12 +944,12 @@ export class SheetSessionService {
       return Promise.resolve();
     }
 
-    return this.enqueue(async () => {
+    return this.enqueueWorksheet(async () => {
       const document = this.requireDocument();
       if (document.id !== expectedDocumentId) {
         return;
       }
-      const worksheet = document.worksheets[0];
+      const worksheet = this.repository.activeWorksheet();
       if (worksheet === undefined) {
         this.repository.setError(ERROR_CODES.sheetWorksheetNotFound);
         return;
@@ -592,7 +1005,7 @@ export class SheetSessionService {
   ): Promise<void> {
     const document = this.requireDocument();
     const documentId = document.id;
-    const worksheet = document.worksheets[0];
+    const worksheet = this.repository.activeWorksheet();
     if (worksheet === undefined) {
       this.repository.setError(ERROR_CODES.sheetWorksheetNotFound);
       return;
@@ -671,7 +1084,7 @@ export class SheetSessionService {
   private async refreshConditionalFormatMatches(): Promise<void> {
     const generation = this.nextConditionalFormatGeneration();
     const document = this.repository.document();
-    const worksheet = document?.worksheets[0];
+    const worksheet = this.repository.activeWorksheet();
     if (document === null || worksheet === undefined) {
       this.repository.clearConditionalFormats();
       return;
@@ -760,7 +1173,7 @@ export class SheetSessionService {
 
   private queryRangeForSelection(selection: SheetSelectionView): SheetRangeView {
     const document = this.repository.document();
-    const worksheet = document?.worksheets[0];
+    const worksheet = this.repository.activeWorksheet();
     if (document !== null && worksheet !== undefined) {
       const table = document.tables.find(
         (item) =>
@@ -795,6 +1208,7 @@ export class SheetSessionService {
     return (
       tables.find(
         (table) =>
+          table.worksheetId === this.repository.activeWorksheet()?.id &&
           row >= table.startRow &&
           row <= table.endRow &&
           column >= table.startColumn &&
@@ -806,11 +1220,16 @@ export class SheetSessionService {
   private async refreshSelectionFormat(): Promise<void> {
     const selection = this.repository.selection();
     const document = this.repository.document();
-    const worksheet = document?.worksheets[0];
+    const worksheet = this.repository.activeWorksheet();
     if (selection === null || document === null || worksheet === undefined) {
       return;
     }
 
+    const generation = this.selectionGeneration;
+    const isCurrent = () => generation === this.selectionGeneration &&
+      this.repository.document()?.id === document.id &&
+      this.repository.activeWorksheet()?.id === worksheet.id &&
+      this.repository.document()?.revision === document.revision;
     const input = {
       documentId: document.id,
       worksheetId: worksheet.id,
@@ -819,7 +1238,7 @@ export class SheetSessionService {
     try {
       const format = await this.sheetTool.getCellFormat(input);
       const current = this.repository.selection();
-      if (current?.reference !== selection.reference) {
+      if (!isCurrent() || current?.reference !== selection.reference) {
         return;
       }
       this.repository.setCellFormat(worksheet.id, selection.reference, format);
@@ -828,17 +1247,19 @@ export class SheetSessionService {
         format,
       });
     } catch (error: unknown) {
-      this.repository.setError(this.errorCode(error));
+      if (isCurrent()) {
+        this.repository.setError(this.errorCode(error));
+      }
     }
   }
 
   private updateSelectedFormat(
     transform: (format: SheetCellFormatView) => SheetCellFormatView,
   ): Promise<void> {
-    return this.enqueue(async () => {
+    return this.enqueueWorksheet(async () => {
       const selection = this.repository.selection();
       const document = this.requireDocument();
-      const worksheet = document.worksheets[0];
+      const worksheet = this.repository.activeWorksheet();
       if (selection === null || selection.format === null || worksheet === undefined) {
         return;
       }
@@ -869,11 +1290,16 @@ export class SheetSessionService {
   private async refreshSelectionEvaluation(): Promise<void> {
     const selection = this.repository.selection();
     const document = this.repository.document();
-    const worksheet = document?.worksheets[0];
+    const worksheet = this.repository.activeWorksheet();
     if (selection === null || document === null || worksheet === undefined) {
       return;
     }
 
+    const generation = this.selectionGeneration;
+    const isCurrent = () => generation === this.selectionGeneration &&
+      this.repository.document()?.id === document.id &&
+      this.repository.activeWorksheet()?.id === worksheet.id &&
+      this.repository.document()?.revision === document.revision;
     const input = {
       documentId: document.id,
       worksheetId: worksheet.id,
@@ -882,7 +1308,7 @@ export class SheetSessionService {
     try {
       const evaluated = await this.sheetTool.getEvaluatedCell(input);
       const current = this.repository.selection();
-      if (current?.reference !== selection.reference) {
+      if (!isCurrent() || current?.reference !== selection.reference) {
         return;
       }
       this.repository.setSelection({
@@ -891,7 +1317,7 @@ export class SheetSessionService {
         evaluationErrorCode: null,
       });
     } catch (error: unknown) {
-      if (this.repository.selection()?.reference === selection.reference) {
+      if (isCurrent() && this.repository.selection()?.reference === selection.reference) {
         this.repository.setSelectionEvaluationError(this.errorCode(error));
       }
     }
@@ -962,7 +1388,11 @@ export class SheetSessionService {
   }
 
   private enqueue<T>(operation: () => Promise<T>): Promise<T> {
-    const next = this.mutationQueue.then(operation, operation);
+    this.pendingOperations += 1;
+    this.operationGeneration += 1;
+    const next = this.mutationQueue.then(operation, operation).finally(() => {
+      this.pendingOperations -= 1;
+    });
     this.mutationQueue = next.then(
       () => undefined,
       () => undefined,

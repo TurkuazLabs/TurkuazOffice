@@ -1,11 +1,12 @@
-# 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src-tauri/capabilities/main-capability.toml
-# 📌 Amac: Main Writer window icin minimum Tauri core capability sinirini tanimlar
+# 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/capabilities/main-capability.toml
+# 📌 Amac: Main suite window icin minimum Tauri core capability sinirini tanimlar
 # 📌 Modul - FileType: Config - TOML
-# Version: 0.2.0
+# Version: 0.2.1
 # Aciklama: Main window icin core ve yalniz gerekli open/save/message dialog permissionlarini verir
 # Bagimli Oldugu Katman: Config
 
 identifier = "main-capability"
-description = "Turkuaz Office main Writer window desktop capability with scoped native open/save dialogs"
+description = "Turkuaz Office main suite window desktop capability with scoped native open/save dialogs"
 windows = ["main"]
-permissions = ["core:default", "dialog:allow-open", "dialog:allow-save", "dialog:allow-message"]
+# Tauri onCloseRequested calls destroy internally only after the handler allows closing.
+permissions = ["core:default", "core:window:allow-destroy", "dialog:allow-open", "dialog:allow-save", "dialog:allow-message"]

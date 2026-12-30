@@ -1,7 +1,7 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/views/writer-statusbar.tsx
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/views/writer-statusbar.tsx
 // # 📌 Amac: Writer Desktop oturum, font fallback ve zoom durumunu alt bilgi cubugunda gosterir
 // # 📌 Modul - FileType: View - TSX
-// # Version: 0.2.0
+// # Version: 0.2.1
 // # Aciklama: File path, dirty state, revision, fallback bilgisi ve session-only zoom kontrollerini render eder
 // Bagimli Oldugu Katman: View -> Controller -> Language
 
@@ -23,6 +23,7 @@ interface WriterStatusbarProps {
   readonly dirty: boolean;
   readonly recoveryRevision: number | null;
   readonly recoveryErrorCode: string | null;
+  readonly journalDegraded?: boolean;
   readonly fileSession: WriterFileSessionView | null;
   readonly zoomPercent: number;
   readonly fontResolutions: readonly WriterResolvedFontView[];
@@ -45,6 +46,9 @@ export function WriterStatusbar(props: WriterStatusbarProps) {
       )}
       {props.recoveryErrorCode !== null && (
         <span>{props.language.text("autosaveRecoveryFailed")}</span>
+      )}
+      {props.journalDegraded === true && (
+        <span role="status">{props.language.text("journalRecoveryDegraded")}</span>
       )}
       {hasSubstitution() && <span>{props.language.text("fontSubstituted")}</span>}
       {props.document !== null && (

@@ -1,10 +1,12 @@
-# 📄 Dosya Yolu: E:/Projects/TurkuazOffice/docs/06-adr/0017-autosave-recovery-snapshot.md
-# 📌 Amac: Writer autosave ve crash recovery snapshot mimarisi kararini kaydeder
-# 📌 Modul - FileType: Docs - Markdown
-# Version: 0.2.0
-# Aciklama: Explicit Save'den bagimsiz TKO snapshot + YAML metadata, retention ve startup recovery kararini sabitler
+<!--
+📄 Dosya Yolu: REPO_ROOT/docs/06-adr/0017-autosave-recovery-snapshot.md
+📌 Amac: Writer autosave ve crash recovery snapshot mimarisi kararini kaydeder
+📌 Modul - FileType: Docs - Markdown
+Version: 0.2.1
+Aciklama: Explicit Save'den bagimsiz TKO snapshot + YAML metadata, retention ve startup recovery kararini sabitler
 
 Bagimli Oldugu Katman: Service -> Tool -> View
+-->
 
 # ADR 0017 - Autosave Recovery Snapshot
 
@@ -14,9 +16,9 @@ Kabul edildi.
 
 ## Karar
 
-Writer autosave, kullanicinin hedef `.tko` dosyasini sessizce overwrite etmez. Dirty canonical document belirli araliklarla local recovery dizinine snapshot olarak yazilir.
+Writer autosave, kullanicinin hedef `.tko` dosyasini sessizce overwrite etmez. Dirty canonical document belirli araliklarla local recovery dizinine snapshot olarak yazilir. Interval 5 saniyedir; ayni revision tekrar yazilmaz. Bekleyen recovery islemi varken yeni tick ayni promise'i paylasir.
 
-Snapshot content normal TKO v1 serializer kullanir. Recovery icin ikinci bir document schema veya ikinci bir serializer olusturulmaz.
+Snapshot content normal TKO v1 serializer kullanir. Recovery icin ikinci bir document schema veya ikinci bir serializer olusturulmaz. Snapshot ID'ye process-local sequence eklenir; eski ID bicimi gecerlidir. Operation journal ayri tasarim ve crash replay kaniti gerektirir.
 
 Her snapshot icin ayri YAML metadata tutulur:
 

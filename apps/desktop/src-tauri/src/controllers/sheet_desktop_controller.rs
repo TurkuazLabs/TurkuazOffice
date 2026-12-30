@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src-tauri/src/controllers/sheet_desktop_controller.rs
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/controllers/sheet_desktop_controller.rs
 // # 📌 Amac: Tauri Sheet IPC requestlerini alip yalnizca SheetDesktopService cagirir
 // # 📌 Modul - FileType: Controller - Rust
 // Version: 0.11.0
@@ -19,6 +19,11 @@ use crate::views::sheet_dto::{
     SheetConditionalFormatRemoveRequestDto, SheetDocumentDto, SheetRangeSummaryDto,
     SheetRangeSummaryRequestDto, SheetRowQueryRequestDto, SheetRowQueryResultDto,
     SheetTableCreateRequestDto, SheetTableRemoveRequestDto,
+};
+
+use crate::views::sheet_dto::{
+    SheetAutosaveReceiptDto, SheetHistoryAvailabilityDto, SheetOpenDto, SheetRecoveryScanDto,
+    SheetSaveReceiptDto,
 };
 
 pub type SheetDesktopState = Mutex<SheetDesktopService>;
@@ -350,6 +355,150 @@ pub fn sheet_clear_cell(
         .map_err(|_| DesktopErrorDto::new(ERROR_STATE_LOCK))?;
     service
         .clear_cell(&document_id, &worksheet_id, &reference)
+        .map(Into::into)
+        .map_err(Into::into)
+}
+
+#[tauri::command]
+pub fn sheet_open_document(
+    state: State<'_, SheetDesktopState>,
+    path: String,
+) -> Result<SheetOpenDto, DesktopErrorDto> {
+    let mut service = state
+        .lock()
+        .map_err(|_| DesktopErrorDto::new(ERROR_STATE_LOCK))?;
+    let (document, path) = service.open_document(&path)?;
+    Ok(SheetOpenDto {
+        document: document.into(),
+        path,
+    })
+}
+
+#[tauri::command]
+pub fn sheet_save_document(
+    state: State<'_, SheetDesktopState>,
+    document_id: String,
+    expected_revision: u64,
+    path: String,
+) -> Result<SheetSaveReceiptDto, DesktopErrorDto> {
+    let mut service = state
+        .lock()
+        .map_err(|_| DesktopErrorDto::new(ERROR_STATE_LOCK))?;
+    service
+        .save_document(&document_id, expected_revision, &path)
+        .map(Into::into)
+        .map_err(Into::into)
+}
+
+#[tauri::command]
+pub fn sheet_save_document_as(
+    state: State<'_, SheetDesktopState>,
+    document_id: String,
+    expected_revision: u64,
+    path: String,
+) -> Result<SheetSaveReceiptDto, DesktopErrorDto> {
+    let mut service = state
+        .lock()
+        .map_err(|_| DesktopErrorDto::new(ERROR_STATE_LOCK))?;
+    service
+        .save_document_as(&document_id, expected_revision, &path)
+        .map(Into::into)
+        .map_err(Into::into)
+}
+
+#[tauri::command]
+pub fn sheet_close_document(
+    state: State<'_, SheetDesktopState>,
+    document_id: String,
+    expected_revision: u64,
+    discard_unsaved: bool,
+) -> Result<bool, DesktopErrorDto> {
+    let mut service = state
+        .lock()
+        .map_err(|_| DesktopErrorDto::new(ERROR_STATE_LOCK))?;
+    service
+        .close_document(&document_id, expected_revision, discard_unsaved)
+        .map_err(Into::into)
+}
+
+#[tauri::command]
+pub fn sheet_history_availability(
+    state: State<'_, SheetDesktopState>,
+    document_id: String,
+) -> Result<SheetHistoryAvailabilityDto, DesktopErrorDto> {
+    let service = state
+        .lock()
+        .map_err(|_| DesktopErrorDto::new(ERROR_STATE_LOCK))?;
+    let (can_undo, can_redo) = service.history_availability(&document_id)?;
+    Ok(SheetHistoryAvailabilityDto { can_undo, can_redo })
+}
+
+#[tauri::command]
+pub fn sheet_undo(
+    state: State<'_, SheetDesktopState>,
+    document_id: String,
+    expected_revision: u64,
+) -> Result<SheetDocumentDto, DesktopErrorDto> {
+    let mut service = state
+        .lock()
+        .map_err(|_| DesktopErrorDto::new(ERROR_STATE_LOCK))?;
+    service
+        .undo(&document_id, expected_revision)
+        .map(Into::into)
+        .map_err(Into::into)
+}
+
+#[tauri::command]
+pub fn sheet_redo(
+    state: State<'_, SheetDesktopState>,
+    document_id: String,
+    expected_revision: u64,
+) -> Result<SheetDocumentDto, DesktopErrorDto> {
+    let mut service = state
+        .lock()
+        .map_err(|_| DesktopErrorDto::new(ERROR_STATE_LOCK))?;
+    service
+        .redo(&document_id, expected_revision)
+        .map(Into::into)
+        .map_err(Into::into)
+}
+
+#[tauri::command]
+pub fn sheet_autosave_document(
+    state: State<'_, SheetDesktopState>,
+    document_id: String,
+    expected_revision: u64,
+) -> Result<Option<SheetAutosaveReceiptDto>, DesktopErrorDto> {
+    let mut service = state
+        .lock()
+        .map_err(|_| DesktopErrorDto::new(ERROR_STATE_LOCK))?;
+    service
+        .autosave_document(&document_id, expected_revision)
+        .map(|receipt| receipt.map(Into::into))
+        .map_err(Into::into)
+}
+
+#[tauri::command]
+pub fn sheet_scan_recovery(
+    state: State<'_, SheetDesktopState>,
+) -> Result<SheetRecoveryScanDto, DesktopErrorDto> {
+    let service = state
+        .lock()
+        .map_err(|_| DesktopErrorDto::new(ERROR_STATE_LOCK))?;
+    service.scan_recovery().map(Into::into).map_err(Into::into)
+}
+
+#[tauri::command]
+pub fn sheet_restore_recovery(
+    state: State<'_, SheetDesktopState>,
+    snapshot_id: String,
+    expected_revision: u64,
+) -> Result<SheetDocumentDto, DesktopErrorDto> {
+    let mut service = state
+        .lock()
+        .map_err(|_| DesktopErrorDto::new(ERROR_STATE_LOCK))?;
+    service
+        .restore_recovery(&snapshot_id, expected_revision)
         .map(Into::into)
         .map_err(Into::into)
 }

@@ -1,30 +1,8 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/crates/turkuaz-office-writer/src/tools/tko_yaml_tool.rs
-// # 📌 Amac: TKO format DTO'larini YAML byte akimina ceviren dis format adaptorunu saglar
-// # 📌 Modul - FileType: Tool - Rust
-// # Version: 0.2.0
-// # Aciklama: Noyalib serde-yaml compatibility detayini Service katmanindan gizleyen serialize/deserialize Tool siniridir
-// Bagimli Oldugu Katman: Tool
+// Dosya Yolu: REPO_ROOT/crates/turkuaz-office-writer/src/tools/tko_yaml_tool.rs
+// Amac: Mevcut Writer public TKO Tool girisini korur
+// Modul - Tool Rust
+// Version: 0.2.0
+// Aciklama: Tek Core implementasyonuna compatibility re-export
+// Bagimli Oldugu Katman: Core -> Tool
 
-use serde::Serialize;
-use serde::de::DeserializeOwned;
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum TkoYamlError {
-    SerializeFailed,
-    DeserializeFailed,
-}
-
-pub struct TkoYamlTool;
-
-impl TkoYamlTool {
-    pub fn serialize<T: Serialize>(value: &T) -> Result<Vec<u8>, TkoYamlError> {
-        noyalib::compat::serde_yaml::to_string(value)
-            .map(String::into_bytes)
-            .map_err(|_| TkoYamlError::SerializeFailed)
-    }
-
-    pub fn deserialize<T: DeserializeOwned + 'static>(bytes: &[u8]) -> Result<T, TkoYamlError> {
-        let text = std::str::from_utf8(bytes).map_err(|_| TkoYamlError::DeserializeFailed)?;
-        noyalib::compat::serde_yaml::from_str(text).map_err(|_| TkoYamlError::DeserializeFailed)
-    }
-}
+pub use turkuaz_office_core::tools::tko_yaml_tool::{TkoYamlError, TkoYamlTool};

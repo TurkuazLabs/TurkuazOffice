@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/crates/turkuaz-office-writer/src/controllers/writer_controller.rs
+// # 📄 Dosya Yolu: REPO_ROOT/crates/turkuaz-office-writer/src/controllers/writer_controller.rs
 // # 📌 Amac: Writer request girdilerini alip yalnizca WriterEditorService cagirir
 // # 📌 Modul - FileType: Writer - Rust
 // # Version: 0.2.0
@@ -86,6 +86,17 @@ where
     ) -> Result<WriterDocumentView, WriterEditorError> {
         self.service
             .execute_batch(&DocumentId::new(id), commands)
+            .map(WriterDocumentView::from)
+    }
+
+    pub fn execute_batch_with_typing_group(
+        &mut self,
+        id: &str,
+        commands: &[WriterCommand],
+        typing_group: Option<&str>,
+    ) -> Result<WriterDocumentView, WriterEditorError> {
+        self.service
+            .execute_batch_with_typing_group(&DocumentId::new(id), commands, typing_group)
             .map(WriterDocumentView::from)
     }
 

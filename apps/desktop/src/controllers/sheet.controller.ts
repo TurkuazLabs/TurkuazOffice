@@ -1,10 +1,11 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/controllers/sheet.controller.ts
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/controllers/sheet.controller.ts
 // # 📌 Amac: Sheet View requestlerini alip yalnizca SheetSessionService cagirir
 // # 📌 Modul - FileType: Controller - TypeScript
 // Version: 0.11.0
 // Aciklama: Session, chart, function draft, secili hucre/range, table, conditional format, format, filter-sort ve cell commit requestleri icin ince Controller siniridir
 // Bagimli Oldugu Katman: Controller -> Service
 
+import type { SheetPrintOrientation } from "../config/sheet-print";
 import type { SheetChartType } from "../config/sheet-charts";
 import type { SheetFunctionId } from "../config/sheet-functions";
 import type { SheetFindMatch } from "../tools/sheet-find.tool";
@@ -34,12 +35,66 @@ export class SheetController {
     return this.keyboardShortcutService.resolve(input);
   }
 
+  public openPrintPreview(orientation?: SheetPrintOrientation): Promise<boolean> { return this.service.openPrintPreview(orientation); }
+
+  public closePrintPreview(): void { this.service.closePrintPreview(); }
+
+  public printDocument(): boolean { return this.service.printDocument(); }
+
   public initializeSession(): Promise<void> {
     return this.service.initializeSession();
   }
 
+  public canCloseApplication(holdForSuite = false): Promise<boolean> {
+    return this.service.canCloseApplication(holdForSuite);
+  }
+
+  public validateWindowClose(): boolean {
+    return this.service.validateWindowClose();
+  }
+
+  public cancelWindowClose(): void {
+    this.service.cancelWindowClose();
+  }
+
+  public canLeaveSheetView(): boolean {
+    return this.service.canLeaveSheetView();
+  }
+
+  public startAutosave(): () => void {
+    return this.service.startAutosave();
+  }
+
+  public scanRecovery(): Promise<void> {
+    return this.service.scanRecovery();
+  }
+
+  public restoreRecovery(snapshotId: string): Promise<boolean> {
+    return this.service.restoreRecovery(snapshotId);
+  }
+
   public createDocument(): Promise<boolean> {
     return this.service.createDocument();
+  }
+
+  public openDocument(): Promise<boolean> {
+    return this.service.openDocument();
+  }
+
+  public saveDocument(saveAs = false): Promise<boolean> {
+    return this.service.saveDocument(saveAs);
+  }
+
+  public undo(): Promise<boolean> {
+    return this.service.undo();
+  }
+
+  public redo(): Promise<boolean> {
+    return this.service.redo();
+  }
+
+  public selectWorksheet(id: string): Promise<boolean> {
+    return this.service.selectWorksheet(id);
   }
 
   public findMatches(

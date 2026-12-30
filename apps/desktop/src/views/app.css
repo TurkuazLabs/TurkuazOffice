@@ -1,8 +1,10 @@
 /*
-# 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/views/app.css
+# 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/views/app.css
 # 📌 Amac: Turkuaz Office Desktop Writer ve Sheet shell, ribbon, grid, page ve statusbar stillerini tanimlar
 # 📌 Modul - FileType: View - CSS
 # Version: 0.12.0
+# Writer recovery UI revision: P0.67
+# Writer menu viewport revision: 0.12.1 (shared UI milestone unchanged)
 # Aciklama: Modern Start Center, ayri Writer/Sheet kimligi, Writer pages/properties layout ve Sheet productivity yuzeylerini ortak UI tokenlariyla tanimlar
 # Bagimli Oldugu Katman: View -> Config
 */
@@ -219,7 +221,7 @@ input {
 
 .toolbar-button--primary {
   background: var(--to-accent);
-  color: #ffffff;
+  color: var(--to-on-primary);
 }
 
 .toolbar-button--primary:hover:not(:disabled) {
@@ -287,10 +289,7 @@ input {
   white-space: pre;
 }
 
-.writer-paragraph:focus {
-  box-shadow: inset 3px 0 0 var(--to-accent);
-}
-
+/* Editable text uses the native caret; do not draw a second paragraph marker. */
 .writer-paragraph:focus-visible {
   outline: none;
 }
@@ -393,6 +392,7 @@ input {
 
 
 .writer-recovery {
+  min-height: 0;
   overflow: auto;
   padding: var(--to-space-6);
   background: var(--to-bg-app);
@@ -423,14 +423,35 @@ input {
   border-radius: var(--to-radius-sm);
 }
 
+.writer-recovery__group {
+  display: grid;
+  gap: var(--to-space-2);
+  min-width: 0;
+}
+
+.writer-recovery__history {
+  padding: var(--to-space-2) var(--to-space-3);
+  border: 1px solid var(--to-border-soft);
+  border-radius: var(--to-radius-sm);
+}
+
+.writer-recovery__history > summary {
+  cursor: pointer;
+}
+
+.writer-recovery__history > .writer-recovery__item {
+  margin-top: var(--to-space-2);
+}
+
 .writer-recovery__actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--to-space-2);
 }
 
 .writer-recovery__comparison {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: var(--to-space-4);
 }
 
@@ -599,7 +620,7 @@ input {
     display: block;
   }
 
-  .office-shell > :not(.writer-print-preview) {
+  .office-shell--writer > :not(.writer-print-preview) {
     display: none !important;
   }
 
@@ -688,7 +709,7 @@ input {
 
 .office-module-switcher__button--active {
   background: var(--to-accent);
-  color: #ffffff;
+  color: var(--to-on-primary);
   font-weight: 600;
 }
 
@@ -2127,7 +2148,7 @@ button.start-center__module-card:focus-visible {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  background: #edf3f7;
+  background: var(--to-bg-app);
 }
 
 .writer-editor-layout > .writer-workspace {
@@ -2299,7 +2320,7 @@ button.start-center__module-card:focus-visible {
 }
 
 .office-shell--sheet .sheet-sidebar {
-  background: #f9fcfb;
+  background: var(--to-bg-surface);
 }
 
 .office-shell--sheet .sheet-sidebar__header {
@@ -2589,7 +2610,9 @@ button.start-center__module-card:focus-visible {
 
 @media (max-width: 900px) {
   .writer-menubar {
-    overflow-x: auto;
+    /* A horizontal scroll container clips the vertically positioned menu popups. */
+    flex-wrap: wrap;
+    overflow: visible;
   }
 
   .writer-toolbar__font {
@@ -2664,4 +2687,390 @@ button.start-center__module-card:focus-visible {
 .sheet-find-bar button:disabled {
   opacity: 0.55;
   cursor: not-allowed;
+}
+
+.office-shell--sheet {
+  grid-template-rows: 42px auto minmax(0, 1fr) auto;
+}
+.sheet-bottom-bar {
+  min-width: 0;
+}
+.sheet-bottom-bar .sheet-statusbar {
+  min-height: var(--to-status-height);
+}
+.sheet-worksheet-tabs {
+  display: flex;
+  overflow-x: auto;
+  gap: 4px;
+  padding: 4px 12px;
+  background: var(--to-bg-toolbar);
+  border-top: 1px solid var(--to-border-soft);
+}
+.sheet-worksheet-tabs button {
+  flex: 0 0 auto;
+  color: var(--to-text-primary);
+  background: var(--to-bg-surface);
+  border: 1px solid var(--to-border-soft);
+  border-radius: 4px;
+  padding: 4px 12px;
+}
+.sheet-worksheet-tabs button[aria-pressed="true"] {
+  border-color: var(--to-accent);
+  font-weight: 700;
+}
+
+.sheet-recovery-panel {
+  grid-column: 1 / -1;
+  min-width: 0;
+  min-height: 0;
+}
+.sheet-recovery-panel .writer-recovery__item > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sheet-recovery-panel__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--to-space-3);
+}
+
+/* Suite quick actions P0.13: single-column rail, canonical commands, no new palette. */
+.office-shell--quick-actions {
+  grid-template-rows: 42px minmax(0, 1fr) auto;
+}
+
+.suite-work-area {
+  display: grid;
+  grid-template-columns: var(--to-quick-actions-width) minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+
+.suite-work-content {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+
+.suite-quick-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--to-space-2);
+  min-height: 0;
+  padding: var(--to-space-2) var(--to-space-1);
+  overflow-y: auto;
+  background: var(--to-bg-toolbar);
+  border-inline-end: 1px solid var(--to-border-soft);
+}
+
+.suite-quick-actions__group {
+  display: grid;
+  flex: 0 0 auto;
+  gap: var(--to-space-1);
+  justify-items: center;
+}
+
+.suite-quick-actions__group + .suite-quick-actions__group {
+  border-top: 1px solid var(--to-border-soft);
+  padding-top: var(--to-space-2);
+}
+
+.suite-quick-actions__button {
+  display: grid;
+  place-items: center;
+  width: var(--to-quick-actions-target);
+  height: var(--to-quick-actions-target);
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--to-radius-sm);
+  background: transparent;
+  color: var(--to-text-primary);
+  cursor: pointer;
+}
+
+.suite-quick-actions__button svg {
+  width: var(--to-quick-actions-icon);
+  height: var(--to-quick-actions-icon);
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+
+.suite-quick-actions__button:hover:not(:disabled),
+.suite-quick-actions__button:active:not(:disabled) {
+  background: var(--to-bg-toolbar-hover);
+  border-color: var(--to-border-focus);
+}
+
+.suite-quick-actions__button:focus-visible {
+  outline: 2px solid var(--to-border-focus);
+  outline-offset: -2px;
+}
+
+.suite-quick-actions__button:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.sheet-menu:not([open]) > .sheet-menu__popup,
+.writer-menu:not([open]) > .writer-menu__popup {
+  display: none;
+}
+
+.office-shell--quick-actions .sheet-toolbar {
+  min-height: var(--to-toolbar-height);
+  flex-wrap: wrap;
+}
+
+.sheet-menubar,
+.writer-menubar {
+  flex-wrap: wrap;
+}
+
+.sheet-menu__popup button:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.sheet-menu__popup button:focus-visible:not(:disabled),
+.writer-menu__popup button:focus-visible:not(:disabled),
+.sheet-menu > summary:focus-visible,
+.writer-menu > summary:focus-visible {
+  outline: 2px solid var(--to-border-focus);
+  outline-offset: -2px;
+}
+
+@media print {
+  .office-shell--quick-actions {
+    display: block;
+  }
+}
+
+/* Keep the formula field usable after the rail consumes one column. */
+.office-shell--quick-actions .sheet-formula-bar {
+  grid-template-columns: 82px 28px minmax(80px, 1fr) minmax(100px, auto);
+}
+.office-shell--quick-actions .sheet-formula-bar__input {
+  min-width: 0;
+}
+.office-shell--quick-actions .sheet-formula-bar__evaluated {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Shared theme binding; colors remain in ui-tokens.css. */
+:root[data-office-theme] .office-shell--writer,
+:root[data-office-theme] .office-shell--sheet {
+  --to-accent: var(--to-theme-primary);
+  --to-accent-strong: var(--to-theme-primary);
+  --to-border-focus: var(--to-theme-focus);
+}
+:root[data-office-theme="turkuaz"] .office-shell {
+  color-scheme: dark;
+  --to-bg-app: var(--to-office-chrome-app);
+  --to-bg-surface: var(--to-office-chrome-surface);
+  --to-bg-toolbar: var(--to-office-chrome-toolbar);
+  --to-bg-toolbar-hover: var(--to-office-chrome-hover);
+  --to-border-soft: var(--to-office-chrome-border);
+  --to-border-focus: var(--to-office-chrome-focus);
+  --to-text-primary: var(--to-office-chrome-text);
+  --to-text-secondary: var(--to-office-chrome-muted);
+  --to-text-heading: var(--to-office-chrome-text);
+  --to-accent: var(--to-office-chrome-primary);
+  --to-accent-strong: var(--to-office-chrome-primary);
+  --to-on-primary: var(--to-office-chrome-on-primary);
+  --to-danger: var(--to-office-chrome-error);
+  background: var(--to-bg-app);
+  color: var(--to-text-primary);
+}
+:root[data-office-theme="turkuaz"] .sheet-grid,
+:root[data-office-theme="turkuaz"] .writer-page {
+  color-scheme: light;
+  --to-bg-surface: var(--to-theme-surface);
+  --to-bg-toolbar: var(--to-theme-surface-muted);
+  --to-bg-toolbar-hover: var(--to-theme-surface-muted);
+  --to-border-soft: var(--to-document-border);
+  --to-border-focus: var(--to-theme-focus);
+  --to-accent: var(--to-theme-accent);
+  --to-text-primary: var(--to-theme-text);
+  --to-text-secondary: var(--to-theme-text-muted);
+  background: var(--to-bg-surface);
+  color: var(--to-text-primary);
+}
+:root[data-office-theme="turkuaz"] .sheet-grid__column-header,
+:root[data-office-theme="turkuaz"] .sheet-grid__row-header,
+:root[data-office-theme="turkuaz"] .sheet-grid__corner {
+  background: var(--to-office-chrome-toolbar);
+  color: var(--to-office-chrome-text);
+}
+:root[data-office-theme] .sheet-grid__cell--selected {
+  box-shadow: inset 0 0 0 2px var(--to-border-focus);
+}
+:root[data-office-theme] .toolbar-button--primary,
+:root[data-office-theme] .office-module-switcher__button--active {
+  color: var(--to-on-primary);
+}
+:root[data-office-theme] .start-center,
+:root[data-office-theme] .start-center__sidebar,
+:root[data-office-theme] .start-center__module-card,
+:root[data-office-theme] .start-center__search,
+:root[data-office-theme] .start-center__empty-card,
+:root[data-office-theme] .start-center__template-grid button {
+  background: var(--to-bg-surface);
+  border-color: var(--to-border-soft);
+  color: var(--to-text-primary);
+}
+:root[data-office-theme] .start-center__content {
+  background: var(--to-bg-app);
+}
+:root[data-office-theme] .start-center__eyebrow,
+:root[data-office-theme] .start-center__nav-item--active,
+:root[data-office-theme] .start-center__module-arrow {
+  color: var(--to-text-primary);
+  background: var(--to-bg-toolbar);
+}
+:root[data-office-theme] .start-center__template-grid button:hover,
+:root[data-office-theme] .start-center__template-grid button:focus-visible {
+  background: var(--to-bg-toolbar-hover);
+  border-color: var(--to-border-focus);
+}
+.theme-settings {
+  position: relative;
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--to-text-primary);
+}
+.theme-settings > summary {
+  padding: 6px 10px;
+  border: 1px solid var(--to-border-soft);
+  border-radius: var(--to-radius-sm);
+  cursor: pointer;
+}
+.theme-settings__panel {
+  position: absolute;
+  top: calc(100% + 4px);
+  inset-inline-end: 0;
+  z-index: 80;
+  display: grid;
+  gap: var(--to-space-2);
+  width: min(270px, calc(100vw - 24px));
+  padding: var(--to-space-3);
+  border: 1px solid var(--to-border-soft);
+  border-radius: var(--to-radius-md);
+  background: var(--to-bg-surface);
+  box-shadow: var(--to-shadow-page);
+}
+.theme-settings:not([open]) > .theme-settings__panel { display: none; }
+.theme-settings__panel label {
+  display: grid;
+  gap: var(--to-space-1);
+}
+.theme-settings__panel select,
+.theme-settings__panel input,
+.theme-settings__actions button {
+  min-height: 30px;
+  min-width: 0;
+  padding: var(--to-space-1);
+  border: 1px solid var(--to-border-soft);
+  border-radius: var(--to-radius-sm);
+  color: var(--to-text-primary);
+  background: var(--to-bg-toolbar);
+}
+.theme-settings__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--to-space-1);
+}
+.theme-settings :focus-visible {
+  outline: 2px solid var(--to-border-focus);
+  outline-offset: 1px;
+}
+.office-titlebar:has(.theme-settings[open]),
+.start-center__hero:has(.theme-settings[open]) {
+  position: relative;
+  z-index: 80;
+}
+
+/* The printable document must not inherit a dark screen palette. */
+@media print {
+  :root[data-office-theme] .writer-print-preview .writer-page {
+    background: #ffffff;
+    color: #000000;
+  }
+  :root[data-office-theme] .writer-print-preview .writer-paragraph {
+    color: #000000;
+  }
+}
+
+/* P0.13.2 Sheet read-only print projection. Physical page is always white. */
+.sheet-print-preview {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  background: var(--to-bg-app);
+  color: var(--to-text-primary);
+}
+.sheet-print-preview__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--to-space-3);
+  padding: var(--to-space-3) var(--to-space-4);
+  background: var(--to-bg-surface);
+  border-bottom: 1px solid var(--to-border-soft);
+}
+.sheet-print-preview__summary { display: grid; gap: var(--to-space-1); min-width: 0; }
+.sheet-print-preview__summary span { font-size: 12px; }
+.sheet-print-preview__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--to-space-2); }
+.sheet-print-preview__orientation { display: flex; gap: var(--to-space-2); align-items: center; }
+.sheet-print-preview__orientation select { color: var(--to-text-primary); background: var(--to-bg-toolbar); border: 1px solid var(--to-border-soft); padding: var(--to-space-2); border-radius: var(--to-radius-sm); }
+.sheet-print-preview__surface { overflow: auto; padding: var(--to-space-4); }
+.sheet-print-page {
+  box-sizing: border-box;
+  color-scheme: light;
+  background: #fff;
+  color: #000;
+  margin: 0 auto var(--to-space-4);
+  box-shadow: var(--to-shadow-page);
+  font: 12px/16px monospace;
+  overflow-wrap: anywhere;
+}
+.sheet-print-page__header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.sheet-print-page__footer { margin-top: 12px; text-align: right; }
+.sheet-print-page table { border-collapse: collapse; table-layout: fixed; width: auto; }
+
+.sheet-print-page th, .sheet-print-page td {
+  padding: 3px 6px;
+  border: 1px solid #a0a0a0;
+  vertical-align: top;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.sheet-print-page th { background: #efefef; font-weight: 600; text-align: center; }
+@media print {
+  .office-shell--sheet > :not(.sheet-print-preview) { display: none !important; }
+  .sheet-print-preview { display: block; position: static; background: #fff; color: #000; }
+  .sheet-print-preview__toolbar { display: none !important; }
+  .sheet-print-preview__surface { display: block; overflow: visible; padding: 0; }
+  .sheet-print-page {
+    width: 100% !important;
+    min-height: 0 !important;
+    margin: 0;
+    box-shadow: none;
+    break-after: page;
+    page-break-after: always;
+    break-inside: avoid;
+    print-color-adjust: exact;
+  }
+  .sheet-print-page:last-child { break-after: auto; page-break-after: auto; }
 }

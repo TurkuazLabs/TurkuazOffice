@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/crates/turkuaz-office-sheet/src/controllers/sheet_controller.rs
+// # 📄 Dosya Yolu: REPO_ROOT/crates/turkuaz-office-sheet/src/controllers/sheet_controller.rs
 // # 📌 Amac: Sheet request girdilerini alip yalnizca SheetService cagirir
 // # 📌 Modul - FileType: Controller - Rust
 // Version: 0.7.0
@@ -9,10 +9,11 @@ use turkuaz_office_core::DocumentId;
 
 use crate::repositories::sheet_document_repository::SheetDocumentRepository;
 use crate::services::sheet_service::{SheetError, SheetService};
+use crate::services::sheet_tko_service::SheetTkoPackageError;
 use crate::services::sheet_types::{
     CellFormat, CellValue, ChartId, ChartType, ConditionalFormatRuleId,
-    SheetConditionalFormatCondition, SheetConditionalFormatStyle, SheetFilter, SheetRange,
-    SheetSort, TableId, WorksheetId,
+    SheetConditionalFormatCondition, SheetConditionalFormatStyle, SheetDocument, SheetFilter,
+    SheetRange, SheetSort, TableId, WorksheetId,
 };
 use crate::tools::sheet_id_tool::SheetIdTool;
 use crate::views::sheet_view::{
@@ -41,9 +42,46 @@ where
         self.service.create_document(title).into()
     }
 
+    pub fn load_tko(&mut self, bytes: &[u8]) -> Result<SheetDocumentView, SheetTkoPackageError> {
+        self.service.load_tko(bytes).map(SheetDocumentView::from)
+    }
+
+    pub fn close(&mut self, document_id: &str) {
+        self.service.close_document(&DocumentId::new(document_id));
+    }
+
+    pub fn snapshot(&self, document_id: &str) -> Option<SheetDocument> {
+        self.service.get_document(&DocumentId::new(document_id))
+    }
+
     pub fn get(&self, document_id: &str) -> Option<SheetDocumentView> {
         self.service
             .get_document(&DocumentId::new(document_id))
+            .map(SheetDocumentView::from)
+    }
+
+    pub fn history_availability(&self, document_id: &str) -> Result<(bool, bool), SheetError> {
+        self.service
+            .history_availability(&DocumentId::new(document_id))
+    }
+
+    pub fn undo(
+        &mut self,
+        document_id: &str,
+        expected_revision: u64,
+    ) -> Result<SheetDocumentView, SheetError> {
+        self.service
+            .undo(&DocumentId::new(document_id), expected_revision)
+            .map(SheetDocumentView::from)
+    }
+
+    pub fn redo(
+        &mut self,
+        document_id: &str,
+        expected_revision: u64,
+    ) -> Result<SheetDocumentView, SheetError> {
+        self.service
+            .redo(&DocumentId::new(document_id), expected_revision)
             .map(SheetDocumentView::from)
     }
 

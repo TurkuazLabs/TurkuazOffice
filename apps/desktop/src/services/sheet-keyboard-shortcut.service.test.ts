@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/services/sheet-keyboard-shortcut.service.test.ts
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/services/sheet-keyboard-shortcut.service.test.ts
 // # 📌 Amac: Sheet keyboard shortcut routing ve context kurallarini regression testiyle dogrular
 // # 📌 Modul - FileType: Test - TypeScript
 // Version: 0.1.1
@@ -35,6 +35,9 @@ describe("SheetKeyboardShortcutService", () => {
 
   it.each([
     ["n", SHEET_SHORTCUT_ACTIONS.newDocument],
+    ["p", SHEET_SHORTCUT_ACTIONS.print],
+    ["z", SHEET_SHORTCUT_ACTIONS.undo],
+    ["y", SHEET_SHORTCUT_ACTIONS.redo],
     ["f", SHEET_SHORTCUT_ACTIONS.find],
     ["b", SHEET_SHORTCUT_ACTIONS.bold],
     ["i", SHEET_SHORTCUT_ACTIONS.italic],
@@ -43,6 +46,22 @@ describe("SheetKeyboardShortcutService", () => {
     ["1", SHEET_SHORTCUT_ACTIONS.toggleProperties],
   ])("maps Ctrl+%s to %s", (key, expected) => {
     expect(service.resolve(input(key))).toBe(expected);
+  });
+
+  it("maps redo alternatives and preserves active text editing", () => {
+    expect(service.resolve(input("z", { shiftKey: true }))).toBe(SHEET_SHORTCUT_ACTIONS.redo);
+    expect(service.resolve(input("z", { ctrlKey: false, metaKey: true }))).toBe(SHEET_SHORTCUT_ACTIONS.undo);
+    expect(service.resolve(input("z", { editingActive: true }))).toBeNull();
+    expect(service.resolve(input("y", { historyEditingActive: true }))).toBeNull();
+    expect(service.resolve(input("z", { editingActive: true, historyEditingActive: false }))).toBe(SHEET_SHORTCUT_ACTIONS.undo);
+    expect(service.resolve(input("z", { isComposing: true }))).toBeNull();
+    expect(service.resolve(input("y", { shiftKey: true }))).toBeNull();
+  });
+
+  it("maps Ctrl+Shift+P without intercepting IME or AltGr", () => {
+    expect(service.resolve(input("p", { shiftKey: true }))).toBe(SHEET_SHORTCUT_ACTIONS.printPreview);
+    expect(service.resolve(input("p", { isComposing: true }))).toBeNull();
+    expect(service.resolve(input("p", { altGraphKey: true }))).toBeNull();
   });
 
   it("maps Ctrl+Shift+L to the filter and sort panel", () => {

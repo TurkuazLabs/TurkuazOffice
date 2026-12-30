@@ -2,14 +2,20 @@
 // # 📌 Amac: Turkuaz Office masaustu icin modern suite Baslangic Merkezi arayuzunu render eder
 // # 📌 Modul - FileType: View - TSX
 // Version: 0.12.0
+// Version visibility revision: 0.12.2 (shared UI milestone unchanged)
 // Aciklama: Writer ve Sheet'e hizli gecis, son belgeler/sablon alanlari ve gelecek modul kartlarini konsept tasarima uygun sunar
 // Bagimli Oldugu Katman: View -> Language
 
+import { Show } from "solid-js";
+import { ThemeSettings } from "./theme-settings";
+import type { ThemePreferenceService } from "../services/theme-preference.service";
+import { DESKTOP_APP_VERSION } from "../config/runtime-config";
 import type { LanguageService } from "../language/language-service";
 import { SuiteIcon } from "./suite-icon";
 
 interface StartCenterProps {
   readonly language: LanguageService;
+  readonly theme?: ThemePreferenceService;
   readonly onOpenWriter: () => void;
   readonly onOpenSheet: () => void;
 }
@@ -21,7 +27,7 @@ export function StartCenter(props: StartCenterProps) {
         <div class="start-center__brand">
           <SuiteIcon kind="brand" size={52} decorative />
           <div>
-            <strong>{props.language.text("appName")}</strong>
+            <strong>{props.language.text("appName")} v{DESKTOP_APP_VERSION}</strong>
             <span>{props.language.text("startCenterBrandTagline")}</span>
           </div>
         </div>
@@ -48,6 +54,7 @@ export function StartCenter(props: StartCenterProps) {
             <h1>{props.language.text("startCenterTitle")}</h1>
             <p>{props.language.text("startCenterSubtitle")}</p>
           </div>
+          <Show when={props.theme}>{service => <ThemeSettings service={service()} language={props.language} />}</Show>
           <div class="start-center__search" aria-hidden="true">
             <span>⌕</span>
             <span>{props.language.text("startCenterSearch")}</span>

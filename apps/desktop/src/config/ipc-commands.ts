@@ -1,12 +1,23 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src/config/ipc-commands.ts
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src/config/ipc-commands.ts
 // # 📌 Amac: Tauri IPC command adlarini tek merkezi kontratta toplar
 // # 📌 Modul - FileType: Config - TypeScript
 // # Version: 0.11.0
+// Writer recovery revision: P0.40 (shared module contract unchanged)
 // # Aciklama: Frontend Tool katmaninda Writer ve Sheet IPC magic string kullanilmasini engeller
 // Bagimli Oldugu Katman: Config
 
 export const IPC_COMMANDS = {
   sheetCreateDocument: "sheet_create_document",
+  sheetOpenDocument: "sheet_open_document",
+  sheetSaveDocument: "sheet_save_document",
+  sheetSaveDocumentAs: "sheet_save_document_as",
+  sheetCloseDocument: "sheet_close_document",
+  sheetHistoryAvailability: "sheet_history_availability",
+  sheetUndo: "sheet_undo",
+  sheetRedo: "sheet_redo",
+  sheetAutosaveDocument: "sheet_autosave_document",
+  sheetScanRecovery: "sheet_scan_recovery",
+  sheetRestoreRecovery: "sheet_restore_recovery",
   sheetGetDocument: "sheet_get_document",
   sheetGetEvaluatedCell: "sheet_get_evaluated_cell",
   sheetGetCellFormat: "sheet_get_cell_format",
@@ -40,6 +51,8 @@ export const IPC_COMMANDS = {
   writerGetFileSession: "writer_get_file_session",
   writerAcknowledgeExternalChange: "writer_acknowledge_external_change",
   writerReloadFromDisk: "writer_reload_from_disk",
+  writerListJournalSegments: "writer_list_journal_segments",
+  writerPrepareJournalRecovery: "writer_prepare_journal_recovery",
   writerListRecoverySnapshots: "writer_list_recovery_snapshots",
   writerCreateRecoverySnapshot: "writer_create_recovery_snapshot",
   writerRestoreRecoverySnapshot: "writer_restore_recovery_snapshot",
@@ -50,6 +63,7 @@ export const IPC_COMMANDS = {
   writerInsertImageData: "writer_insert_image_data",
   writerReplaceParagraphText: "writer_replace_paragraph_text",
   writerReplaceRangeWithStyledRuns: "writer_replace_range_with_styled_runs",
+  writerReplaceAllRanges: "writer_replace_all_ranges",
   writerApplyCharacterStyle: "writer_apply_character_style",
   writerApplyParagraphAlignment: "writer_apply_paragraph_alignment",
   writerSplitParagraph: "writer_split_paragraph",

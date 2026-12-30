@@ -4,12 +4,14 @@
 // # 📌 Amac: Desktop Start Center modul gecisi ve ayri Writer/Sheet ikon kimligini dogrular
 // # 📌 Modul - FileType: Test - TSX
 // Version: 0.12.0
+// Version visibility regression revision: 0.12.2
 // Aciklama: Writer/Sheet kart click delegasyonu, menu metni ve ayri suite ikon class'larini jsdom ile sabitler
 // Bagimli Oldugu Katman: View -> Language
 
 import { render } from "solid-js/web";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import packageMetadata from "../../package.json";
 import { LanguageService } from "../language/language-service";
 import { StartCenter } from "./start-center";
 
@@ -51,6 +53,13 @@ describe("StartCenter", () => {
 
     expect(onOpenWriter).toHaveBeenCalledTimes(1);
     expect(onOpenSheet).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders the Desktop package version in the suite brand", () => {
+    const { root } = mount();
+    expect(root.querySelector(".start-center__brand strong")?.textContent).toContain(
+      `v${packageMetadata.version}`,
+    );
   });
 
   it("renders distinct Writer and Sheet product icon identities", () => {

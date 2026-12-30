@@ -6,3 +6,6 @@
 // Bagimli Oldugu Katman: Repo
 
 pub mod sheet_document_repository;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub mod sheet_collaboration_journal;

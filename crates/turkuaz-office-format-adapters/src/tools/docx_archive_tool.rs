@@ -1,7 +1,7 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/crates/turkuaz-office-format-adapters/src/tools/docx_archive_tool.rs
+// # 📄 Dosya Yolu: REPO_ROOT/crates/turkuaz-office-format-adapters/src/tools/docx_archive_tool.rs
 // # 📌 Amac: DOCX ZIP paketlerini traversal ve zip-bomb limitleri ile guvenli okur/yazar
 // # 📌 Modul - FileType: Tool - Rust
-// # Version: 0.2.0
+// # Version: 0.2.1
 // # Aciklama: Stored/Deflate entry destegi, path validation, entry count ve acilmis boyut limitlerini uygular
 // Bagimli Oldugu Katman: Tool -> Config
 
@@ -77,7 +77,11 @@ impl DocxArchiveTool {
             let mut file = archive
                 .by_index(index)
                 .map_err(|_| DocxArchiveError::ReadFailed)?;
-            let raw_name = file.name().trim_end_matches('/').to_owned();
+            let raw_name = file
+                .name()
+                .map_err(|_| DocxArchiveError::UnsafeEntryName)?
+                .trim_end_matches('/')
+                .to_owned();
             Self::validate_entry_name(&raw_name)?;
 
             if file.is_dir() {

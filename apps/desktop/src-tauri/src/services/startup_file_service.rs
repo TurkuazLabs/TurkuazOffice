@@ -1,4 +1,4 @@
-// # 📄 Dosya Yolu: E:/Projects/TurkuazOffice/apps/desktop/src-tauri/src/services/startup_file_service.rs
+// # 📄 Dosya Yolu: REPO_ROOT/apps/desktop/src-tauri/src/services/startup_file_service.rs
 // # 📌 Amac: Windows/Linux file association startup argumentlarindan ilk gecerli native TKO belgesini secer
 // # 📌 Modul - FileType: Service - Rust
 // # Version: 0.2.0
@@ -28,6 +28,11 @@ impl StartupFileService {
     {
         let pending_path = arguments.into_iter().find_map(Self::native_file_path);
         Self { pending_path }
+    }
+
+    #[must_use]
+    pub fn has_pending_file(&self) -> bool {
+        self.pending_path.is_some()
     }
 
     pub fn take(&mut self) -> Option<String> {
