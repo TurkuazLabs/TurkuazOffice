@@ -12,6 +12,7 @@ use std::fs::{self, File, OpenOptions};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use turkuaz_office_sheet::repositories::sheet_collaboration_journal::JournalError;
 use turkuaz_office_sheet::services::sheet_collaboration_host_service::{
     HostCollaborationError as Error, SheetCollaborationHostService as Host,
 };
@@ -28,6 +29,7 @@ const SHARED: &str = "0123456789abcdef0123456789abcdef";
 const OTHER: &str = "1123456789abcdef0123456789abcdef";
 const UNKNOWN: &str = "2123456789abcdef0123456789abcdef";
 const OP: &str = "3123456789abcdef0123456789abcdef";
+const LATER_OP: &str = "4123456789abcdef0123456789abcdef";
 const A1: CellAddress = CellAddress { row: 0, column: 0 };
 const B1: CellAddress = CellAddress { row: 0, column: 1 };
 
@@ -243,4 +245,96 @@ fn recovery_requires_fresh_connection_and_explicit_acl_before_retry() {
     assert_eq!(host.snapshot(fresh, SHARED).unwrap(), expected);
     host.close_document(fresh, SHARED);
     assert_eq!(host.snapshot(fresh, SHARED), Err(Error::NotOpen));
+}
+
+#[test]
+fn backup_restores_committed_prefix_and_receipts_without_copying_active_locks() {
+    let journal = Journal::new();
+    let backup = Journal::new();
+    let (bytes, ws) = workbook();
+    let mut host = Host::new();
+    host.initialize_document(SHARED, journal.file(), &bytes)
+        .unwrap();
+    set_writer(&mut host, SHARED, "alice");
+    let user = host.attach_authenticated("alice").unwrap();
+    host.open_document(user, SHARED).unwrap();
+    let lease = host.begin_edit(user, SHARED, &ws, &[A1], 0).unwrap();
+    host.commit(user, SHARED, Some(lease.id), OP, &ws, changes())
+        .unwrap();
+    let expected = host.snapshot(user, SHARED).unwrap();
+    let later = host.begin_edit(user, SHARED, &ws, &[B1], 1).unwrap();
+    let receipt = host.backup_document(SHARED, backup.file()).unwrap();
+    let saved_bytes = fs::read(&backup.path).unwrap();
+    assert_eq!(receipt.bytes, fs::metadata(&journal.path).unwrap().len());
+    assert_eq!(receipt.bytes, saved_bytes.len() as u64);
+    assert_eq!(receipt.sequence, 1);
+    assert_eq!(
+        host.backup_document(SHARED, backup.file()),
+        Err(Error::Durable(DurableCollaborationError::Journal(
+            JournalError::BackupTargetNotEmpty
+        )))
+    );
+    assert_eq!(
+        host.backup_document(SHARED, journal.file()),
+        Err(Error::Durable(DurableCollaborationError::Journal(
+            JournalError::BackupTargetNotEmpty
+        )))
+    );
+    assert_eq!(fs::read(&backup.path).unwrap(), saved_bytes);
+    assert_eq!(fs::metadata(&journal.path).unwrap().len(), receipt.bytes);
+    host.commit(
+        user,
+        SHARED,
+        Some(later.id),
+        LATER_OP,
+        &ws,
+        BTreeMap::from([(B1, Some(CellValue::Text("later".to_owned())))]),
+    )
+    .unwrap();
+    assert_eq!(host.snapshot(user, SHARED).unwrap().revision, 2);
+    assert_eq!(fs::read(&backup.path).unwrap(), saved_bytes);
+    drop(host);
+
+    let source_bytes = fs::read(&journal.path).unwrap();
+    assert!(source_bytes.starts_with(&saved_bytes));
+    assert!(source_bytes.len() > saved_bytes.len());
+    // Restore is offline: the former authority must be stopped first.
+    let mut restored = Host::new();
+    restored.recover_document(SHARED, backup.file()).unwrap();
+    let fresh = restored.attach_authenticated("alice").unwrap();
+    assert_eq!(
+        restored.open_document(fresh, SHARED),
+        Err(Error::Unauthorized)
+    );
+    set_writer(&mut restored, SHARED, "alice");
+    restored.open_document(fresh, SHARED).unwrap();
+    assert_eq!(restored.snapshot(fresh, SHARED).unwrap(), expected);
+    assert_eq!(restored.lock_owner(fresh, SHARED, &ws, B1).unwrap(), None);
+    let replay = restored
+        .commit(fresh, SHARED, None, OP, &ws, changes())
+        .unwrap();
+    assert!(replay.replayed);
+    assert_eq!(replay.sequence, 1);
+    assert_eq!(restored.snapshot(fresh, SHARED).unwrap().revision, 1);
+}
+
+#[test]
+fn failed_backup_does_not_poison_live_document_or_mutate_source() {
+    let journal = Journal::new();
+    let target = Journal::new();
+    let (bytes, ws) = workbook();
+    let mut host = Host::new();
+    host.initialize_document(SHARED, journal.file(), &bytes)
+        .unwrap();
+    let before = fs::metadata(&journal.path).unwrap().len();
+    let read_only = File::open(&target.path).unwrap();
+    assert!(host.backup_document(SHARED, read_only).is_err());
+    assert_eq!(fs::metadata(&journal.path).unwrap().len(), before);
+    set_writer(&mut host, SHARED, "alice");
+    let user = host.attach_authenticated("alice").unwrap();
+    host.open_document(user, SHARED).unwrap();
+    let lease = host.begin_edit(user, SHARED, &ws, &[A1], 0).unwrap();
+    host.commit(user, SHARED, Some(lease.id), OP, &ws, changes())
+        .unwrap();
+    assert_eq!(host.snapshot(user, SHARED).unwrap().revision, 1);
 }

@@ -514,7 +514,10 @@ Durum: Basladi. Ilk browser foundation dilimi aktiftir; milestone tamamlanmamist
 ## M7 - Collaboration v0.8.0+
 
 P0.13.4a: Sheet lease/domain CI PASS (0a639859).
-P0.13.4b1: Host-owned operation journal ve retry/replay kod adayi.
+P0.13.4b1: Host-owned operation journal ve retry/replay (Windows/Linux test PASS).
+P0.13.4b2a: Process-ici ACL, host routing ve revoke (Windows/Linux test PASS).
+P0.13.4b2b: Sync/readback journal backup ve offline recovery test adayi.
+Kalici ACL/registry, otomatik backup publication/retention ve transport bekliyor.
 Karar ve kapsam: [ADR 0022](../06-adr/0022-sheet-cell-edit-leases.md).
 Transport, host storage provisioning, auth ve iki istemci E2E kapilari bekliyor; mevcut
 tek kullanicili mod ve M7 teslim sirasi degismiyor.

@@ -14,6 +14,7 @@ use crate::config::constants::SHEET_COLLAB_JOURNAL_MAX_BYTES;
 
 const LENGTH_BYTES: u64 = 8;
 const FRAME_OVERHEAD: u64 = 2 * LENGTH_BYTES;
+const BACKUP_BUFFER_BYTES: usize = 8 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum JournalError {
@@ -23,6 +24,8 @@ pub enum JournalError {
     Capacity,
     Io,
     Poisoned,
+    BackupTargetNotEmpty,
+    BackupVerificationFailed,
 }
 
 /// Host supplies an exclusively owned, read/write, non-append file in its
@@ -130,6 +133,75 @@ impl CollaborationJournal {
         }
         self.offset = end;
         Ok(())
+    }
+
+    /// Copy a stable committed prefix to a trusted, new, private read/write file.
+    /// Never overwrite an existing backup; a failed copy is not publishable.
+    // @dev-id TO-COLLAB-007
+    // @purpose Sync and verify a byte-identical recovery journal before publishing.
+    // @reason A partial backup must not be mistaken for a restorable document.
+    pub(crate) fn backup_to(&mut self, destination: File) -> Result<u64, JournalError> {
+        self.ensure_healthy()?;
+        if self.offset == 0
+            || self.file.metadata().map_err(|_| JournalError::Io)?.len() != self.offset
+        {
+            self.poisoned = true;
+            return Err(JournalError::Corrupt);
+        }
+        // Before locking, reject even aliases of the live nonempty journal.
+        if destination.metadata().map_err(|_| JournalError::Io)?.len() != 0 {
+            return Err(JournalError::BackupTargetNotEmpty);
+        }
+        let mut target = Self::lock(destination)?;
+        if target.file.metadata().map_err(|_| JournalError::Io)?.len() != 0 {
+            return Err(JournalError::BackupTargetNotEmpty);
+        }
+        self.file.sync_all().map_err(|_| JournalError::Io)?;
+        self.file
+            .seek(SeekFrom::Start(0))
+            .map_err(|_| JournalError::Io)?;
+        target
+            .file
+            .seek(SeekFrom::Start(0))
+            .map_err(|_| JournalError::Io)?;
+        let copied = std::io::copy(&mut (&mut self.file).take(self.offset), &mut target.file)
+            .map_err(|_| JournalError::Io)?;
+        if copied != self.offset
+            || target.file.metadata().map_err(|_| JournalError::Io)?.len() != self.offset
+        {
+            return Err(JournalError::BackupVerificationFailed);
+        }
+        target.file.sync_all().map_err(|_| JournalError::Io)?;
+        self.file
+            .seek(SeekFrom::Start(0))
+            .map_err(|_| JournalError::Io)?;
+        target
+            .file
+            .seek(SeekFrom::Start(0))
+            .map_err(|_| JournalError::Io)?;
+        let mut source_bytes = [0; BACKUP_BUFFER_BYTES];
+        let mut target_bytes = [0; BACKUP_BUFFER_BYTES];
+        let mut remaining = self.offset;
+        while remaining > 0 {
+            let count = usize::try_from(remaining.min(BACKUP_BUFFER_BYTES as u64))
+                .map_err(|_| JournalError::Capacity)?;
+            self.file
+                .read_exact(&mut source_bytes[..count])
+                .map_err(|_| JournalError::Io)?;
+            target
+                .file
+                .read_exact(&mut target_bytes[..count])
+                .map_err(|_| JournalError::Io)?;
+            if source_bytes[..count] != target_bytes[..count] {
+                return Err(JournalError::BackupVerificationFailed);
+            }
+            remaining -= count as u64;
+        }
+        if self.file.metadata().map_err(|_| JournalError::Io)?.len() != self.offset {
+            self.poisoned = true;
+            return Err(JournalError::Corrupt);
+        }
+        Ok(copied)
     }
 
     /// Recovered complete frames are flushed before accepting an idempotent reply.

@@ -69,5 +69,11 @@ uygulanir. Gercek authentication, ACL/registry persistence ve transport
 henuz uygulanmaz. Opaque handle network token olarak cikartilamaz.
 Trusted storage provisioning ve ACL reload production kabul kosuludur.
 
+P0.13.4b2b trusted admin icin journal prefix backup, sync ve readback
+ekler. Mevcut hedef overwrite edilemez. ACL/registry ve aktif lease yedege
+dahil degildir; restore yalniz offline, canonical recovery ve guncel
+trusted ACL ile yapilir. Schedule, atomic backup publish, directory
+durability ve eski backup sonrasi kayip ACK reconciliation bekler.
+
 Ayrintili kod/test ve sonraki entegrasyon kapilari:
 [Collaboration Service](../../services/collaboration/README.md).

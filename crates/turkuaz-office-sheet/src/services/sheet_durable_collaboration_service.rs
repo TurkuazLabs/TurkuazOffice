@@ -45,6 +45,12 @@ pub struct OperationReceipt {
     pub replayed: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BackupReceipt {
+    pub bytes: u64,
+    pub sequence: u64,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DurableCollaborationError {
     InvalidIdentity,
@@ -311,6 +317,18 @@ impl DurableSheetCollaborationService {
     pub fn advance(&mut self, now_ms: u64) -> Result<(), DurableCollaborationError> {
         self.journal.ensure_healthy()?;
         Ok(self.inner.advance(now_ms)?)
+    }
+
+    /// Trusted maintenance only; includes all acknowledged operations and receipts.
+    pub fn backup_to(
+        &mut self,
+        destination: File,
+    ) -> Result<BackupReceipt, DurableCollaborationError> {
+        let bytes = self.journal.backup_to(destination)?;
+        Ok(BackupReceipt {
+            bytes,
+            sequence: self.operations.len() as u64,
+        })
     }
 
     pub fn shared_id(&self) -> &str {

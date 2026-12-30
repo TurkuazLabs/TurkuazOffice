@@ -3,7 +3,7 @@ Dosya Yolu: REPO_ROOT/services/collaboration/README.md
 Amac: Ortak Sheet duzenleme yetkisi, hucre lease ve transport sinirini tanimlar
 Modul - FileType: Docs - Markdown
 Version: 0.13.4
-Aciklama: P0.13.4b2a host otoritesi adayi ve M7 transport kabul kapilari
+Aciklama: P0.13.4b2b dogrulanabilir journal yedegi ve M7 transport kabul kapilari
 Bagimli Oldugu Katman: Documentation
 -->
 
@@ -13,7 +13,7 @@ Collaboration servisi presence, live cursor, operation stream, conflict resoluti
 
 ## P0.13.4a - Sheet hucre duzenleme otoritesi
 
-Durum: P0.13.4a CI PASS (0a639859); P0.13.4b1 Windows/Linux Rust testleri PASS (005a9cd3); fmt duzeltmesi ve P0.13.4b2a host adayi.
+Durum: P0.13.4a CI PASS (0a639859); P0.13.4b1 Windows/Linux Rust testleri PASS (005a9cd3); P0.13.4b2a Windows/Linux Rust testleri PASS (fbbc1cf6); fmt duzeltmesi; P0.13.4b2b yedek adayi.
 Henuz Desktop/Web runtime entegrasyonu yok.
 Karar: [ADR 0022](../../docs/06-adr/0022-sheet-cell-edit-leases.md).
 Hedef PR: [#94](https://github.com/TurkuazLabs/TurkuazOffice/pull/94).
@@ -58,7 +58,7 @@ Hedef PR: [#94](https://github.com/TurkuazLabs/TurkuazOffice/pull/94).
   otorite poisoned; yeniden acma ve kontrol gerekir.
 - Pilot limitleri 64 MiB journal, 4096 operation ve mevcut batch/TKO limitleri.
   Kapasite asildiginda yeni yazma reddedilir, eski kayitlar korunur.
-  Compaction ve backup/restore proseduru henuz yoktur.
+  Compaction henuz yoktur; P0.13.4b2b yedek API adayi asagidadir.
 - Host global shared/operation ID'lerini cakismaya dayanikli uretecek,
   gercek kimlik dogrulama ve belge ACL kararini uygulayacak, revoke aninda
   session'lari disconnect edecektir. Domain'e verilen read/write yetkisi
@@ -92,7 +92,29 @@ Hedef PR: [#94](https://github.com/TurkuazLabs/TurkuazOffice/pull/94).
   veya host disk/memory quota olarak degerlendirilmez.
 - Test: [sheet_collaboration_host_tests.rs](../../crates/turkuaz-office-sheet/tests/sheet_collaboration_host_tests.rs).
   Bu dilimde gercek network authentication, persistence of ACL/registry,
-  TLS, wire session epoch, compaction ve backup/restore yoktur.
+  TLS, wire session epoch ve compaction yoktur.
+
+## P0.13.4b2b - Dogrulanabilir journal yedegi
+
+- Trusted admin `backup_document` ile host tarafindan provision edilmis yeni,
+  bos, private, read/write ve non-append file handle'i saglar. Client path,
+  backup RPC veya mevcut hedefin overwrite edilmesi yoktur.
+- Seri host otoritesi tum ACK alinmis operation prefix'ini bounded streaming
+  ile kopyalar, sync_all ve byte-by-byte readback yapar. Receipt byte sayisi
+  ve son operation sequence'i icerir. Aktif, commit edilmemis edit/lease ve
+  ACL yedege girmez. Kaynak belge degismez; hedef hatasi yasayan aktif
+  otorite yazmaya devam edebilir. Basarisiz hedef publish edilmez.
+- Yedek dosyasi host'un ozel depolamasinda kalir; veriler ve principal
+  kimlikleri hassastir. Host, ACL/registry yedegini ayri saklamali, dosya
+  ve dizin durability, atomik publish, schedule/retention ve sifreleme
+  politikasini saglamalidir. Bu dilim otomatik backup scheduler degildir.
+- Restore yalniz offline kontrollu kurtarma: eski otorite durdurulur,
+  yeni authority ile ayni shared ID ve canonical recovery dogrulanir;
+  yeni baglanti, guncel trusted ACL ve open gerekir. Daha eski yedek
+  sonraki ACK'leri icermez; kayip aralik/retry reconcile edilmeden
+  production cutover yoktur. Ayni shared ID icin iki aktif otorite yoktur.
+- Test: yedek sonrasi yeni commit, eski yedekten replay, aktif lease
+  kaybolmasi, nonempty/alias ve read-only hedef reddi.
 
 ## Kabul ve kalan kapilar
 
@@ -102,7 +124,8 @@ Hedef PR: [#94](https://github.com/TurkuazLabs/TurkuazOffice/pull/94).
   Test komutu: `cargo test -p turkuaz-office-sheet --locked`.
 - P0.13.4b2a: Process-ici host registration, session routing, ACL ve
   monotonik clock adayi. P0.13.4b2 sonrasi: durable global ID registry,
-  credential verification, persistent ACL, compaction, repair/backup,
+  credential verification, persistent ACL, compaction, atomic backup
+  publication/retention ve offline repair runbook,
   transport ve wire restart namespace. Bos lease tek basina yetki degildir.
 - P0.13.4c: Mevcut Sheet hucre/editor giris noktalarinda begin/renew/
   commit/cancel; range, clear, paste, format, undo/redo ve dis degisiklik

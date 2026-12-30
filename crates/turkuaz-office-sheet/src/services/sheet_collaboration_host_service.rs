@@ -17,8 +17,8 @@ use crate::config::constants::{
 };
 use crate::services::sheet_collaboration_service::{CellLeaseGrant, CellLeaseId, EditSessionId};
 use crate::services::sheet_durable_collaboration_service::{
-    DocumentAccess, DurableCollaborationError, DurableSheetCollaborationService, OperationReceipt,
-    valid_principal,
+    BackupReceipt, DocumentAccess, DurableCollaborationError, DurableSheetCollaborationService,
+    OperationReceipt, valid_principal,
 };
 use crate::services::sheet_types::{CellAddress, CellValue, SheetDocument, WorksheetId};
 
@@ -278,6 +278,19 @@ impl SheetCollaborationHostService {
         Ok(service.commit(session, lease, operation_id, worksheet_id, changes, now)?)
     }
 
+    /// Trusted admin backup; destination is provisioned outside the client API.
+    pub fn backup_document(
+        &mut self,
+        shared_id: &str,
+        destination: File,
+    ) -> Result<BackupReceipt, HostCollaborationError> {
+        let document = self
+            .documents
+            .get_mut(shared_id)
+            .ok_or(HostCollaborationError::UnknownDocument)?;
+        Ok(document.service.backup_to(destination)?)
+    }
+
     /// Trusted maintenance tick; expiration also happens on lease operations.
     pub fn advance_document(&mut self, shared_id: &str) -> Result<(), HostCollaborationError> {
         let now = self.now()?;
@@ -319,7 +332,8 @@ impl SheetCollaborationHostService {
         connection: HostConnectionId,
         shared_id: &str,
         write: bool,
-    ) -> Result<(&mut DurableSheetCollaborationService, EditSessionId), HostCollaborationError> {
+    ) -> Result<(&mut DurableSheetCollaborationService, EditSessionId), HostCollaborationError>
+    {
         let principal = self
             .connections
             .get(&connection)
